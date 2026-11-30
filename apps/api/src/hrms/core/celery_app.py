@@ -18,6 +18,7 @@ from celery.signals import (
     task_unknown,
 )
 from kombu import Queue  # type: ignore[import-untyped]
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from hrms.core.config.settings import get_settings
 from hrms.core.observability.logging import configure_logging, get_logger, safe_error, safe_log
@@ -126,6 +127,18 @@ def create_celery_app() -> Celery:
                 "task": "attendance.run_incomplete_reminders",
                 "schedule": crontab(minute=0, hour=10),
             },
+            # Attendance digests (`attendance/digests.py`) - both no-ops unless
+            # ATTENDANCE_DIGESTS_ENABLED. 11:00 is after the 09:30 calculation and the 10:00
+            # reminders, so "not checked in" is read after the working day has begun; each run is
+            # recorded per business date, so a repeated firing sends nothing twice.
+            "attendance-run-manager-daily-digest": {
+                "task": "attendance.run_manager_daily_digest",
+                "schedule": crontab(minute=0, hour=11, day_of_week="mon-fri"),
+            },
+            "attendance-run-hr-weekly-digest": {
+                "task": "attendance.run_hr_weekly_digest",
+                "schedule": crontab(minute=30, hour=10, day_of_week="mon"),
+            },
             # Face-record retention. A no-op until retention periods are configured (a privacy/legal
             # decision, none defaulted) and report-only until FACE_CLEANUP_DRY_RUN=false. Idempotent
             # and bounded per run, so a missed or repeated firing is harmless.
@@ -145,6 +158,19 @@ def create_celery_app() -> Celery:
             "email-outbox-sweep": {
                 "task": "email_outbox.sweep",
                 "schedule": 60.0,
+            },
+            # Automation Centre: every 15 minutes, for every company. Each company's enabled rules
+            # run only once that company's local time has passed the rule's configured time, and
+            # at most once per rule per business date (`modules/automation/engine.py`). Beat has
+            # no leader election; a second firing is a no-op by idempotency key and lease.
+            "automation-run-due": {
+                "task": "automation.run_due",
+                "schedule": crontab(minute="*/15"),
+            },
+            # Drops automation execution history older than the retention period (180 days).
+            "automation-run-retention": {
+                "task": "automation.run_retention",
+                "schedule": crontab(minute=45, hour=3),
             },
             # Mission Phase 7 — proves the whole scheduling path (Beat -> broker -> worker) is
             # alive. `python -m hrms.ops.job_health` alerts when its timestamp goes stale, which
@@ -166,6 +192,25 @@ celery_app = create_celery_app()
 #: `SoftTimeLimitExceeded` inside the task so it can stop cleanly; the hard limit kills it.
 COMPANY_TASK_LIMITS: dict[str, Any] = {"soft_time_limit": 1500, "time_limit": 1800}
 FANOUT_TASK_LIMITS: dict[str, Any] = {"soft_time_limit": 120, "time_limit": 180}
+
+#: EH-B-04 — options for a task that is safe to run twice with the same result (a full-row
+#: recalculation, an outbox that only processes what is still pending, an enforcement sweep that
+#: skips what it already did). Only such a task may use them: `acks_late` + `reject_on_worker_lost`
+#: make a worker killed mid-run redeliver the task instead of losing it, and the retry covers only
+#: connection-level database failures (`OperationalError`, `InterfaceError`) - never a logic error,
+#: which would fail identically every time. Same policy Leave already applies to its own tasks.
+#: A task with an outward side effect (e-mail, push, creating records) must NOT use this; it is
+#: listed with its reason in `hrms.core.task_policy.NO_RETRY_TASKS`, and a test fails for any task
+#: that is in neither place.
+IDEMPOTENT_TASK_OPTIONS: dict[str, Any] = {
+    "acks_late": True,
+    "reject_on_worker_lost": True,
+    "autoretry_for": (OperationalError, InterfaceError),
+    "retry_backoff": 30,
+    "retry_backoff_max": 600,
+    "retry_jitter": True,
+    "max_retries": 3,
+}
 
 
 def dispatch_per_company(task: Any, company_ids: Iterable[UUID], *args: Any) -> int:
@@ -280,6 +325,13 @@ ENQUEUED_AT_HEADER = "hrms_enqueued_at"
 #: Application-Redis key holding the last time `health.scheduler_heartbeat` ran on a worker
 #: (ISO-8601, UTC). Written by that task, read by `hrms.ops.job_health`.
 SCHEDULER_HEARTBEAT_KEY = "hrms:health:scheduler_heartbeat"
+#: Automation Centre heartbeats in the application Redis. A running Celery process is not proof
+#: that automation works, so each stage writes its own key: `automation.run_due` after it has
+#: queued the per-company tasks (value `<iso time>|<companies queued>`), and
+#: `automation.run_company` after any company's run finished without raising (value `<iso time>`).
+#: Read by `hrms.ops.job_health`.
+AUTOMATION_TICK_KEY = "hrms:automation:tick"
+AUTOMATION_COMPLETION_KEY = "hrms:automation:completion"
 
 
 @setup_logging.connect  # type: ignore[untyped-decorator]

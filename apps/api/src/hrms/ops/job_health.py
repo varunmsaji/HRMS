@@ -12,6 +12,12 @@ Checks (thresholds are provisional until a production baseline exists; override 
 * `scheduler_heartbeat` — age of the last `health.scheduler_heartbeat` run. Stale means Beat is
   not scheduling, the broker is not delivering, or no worker is consuming.
   `HRMS_HEARTBEAT_MAX_AGE_SECONDS` (default 300).
+* `automation_tick`, `automation_dispatched`, `automation_completion` - the Automation Centre, one
+  stage each, because a running Celery process is not proof that automation works: the last time
+  `automation.run_due` ran, how many companies it queued (0 means it found none to run), and the
+  last time any company's `automation.run_company` finished without raising.
+  `HRMS_AUTOMATION_MAX_AGE_SECONDS` (default 1800: two missed 15-minute ticks). A key that has
+  never been written reads as failing, which is expected for up to one tick after a deploy.
 * `queue_depth:<queue>` — messages waiting. `HRMS_QUEUE_MAX_DEPTH` (default 100).
 * `queue_oldest_age:<queue>` — age of the oldest waiting message, from the `hrms_enqueued_at`
   header the publisher adds. Messages published before that header existed report `null` age
@@ -27,7 +33,13 @@ from typing import Any, Protocol, cast
 
 import redis
 
-from hrms.core.celery_app import ENQUEUED_AT_HEADER, SCHEDULER_HEARTBEAT_KEY, celery_app
+from hrms.core.celery_app import (
+    AUTOMATION_COMPLETION_KEY,
+    AUTOMATION_TICK_KEY,
+    ENQUEUED_AT_HEADER,
+    SCHEDULER_HEARTBEAT_KEY,
+    celery_app,
+)
 from hrms.core.config.settings import get_settings
 
 
@@ -64,6 +76,23 @@ def _oldest_age(client: _SyncRedis, queue: str, now: float) -> float | None:
     return round(max(0.0, now - enqueued), 1)
 
 
+def _stamp(raw: bytes | None, now: float) -> tuple[float | None, int | None]:
+    """`(age in seconds, count)` from `<iso time>` or `<iso time>|<count>`; `None` when unset or
+    unreadable (an unreadable stamp must read as failing, never as fresh)."""
+    if raw is None:
+        return None, None
+    head, _, tail = raw.decode(errors="replace").partition("|")
+    try:
+        age = round(now - datetime.fromisoformat(head).timestamp(), 1)
+    except ValueError:
+        return None, None
+    try:
+        count = int(tail) if tail else None
+    except ValueError:
+        count = None
+    return age, count
+
+
 def collect(
     *,
     app_client: _SyncRedis,
@@ -85,6 +114,29 @@ def collect(
         "ok": beat_age is not None and beat_age <= max_heartbeat,
         "value": beat_age,
         "threshold": max_heartbeat,
+    })  # fmt: skip
+
+    max_automation = _threshold("HRMS_AUTOMATION_MAX_AGE_SECONDS", 1800)
+    tick_age, dispatched = _stamp(app_client.get(AUTOMATION_TICK_KEY), now)
+    done_age, _ = _stamp(app_client.get(AUTOMATION_COMPLETION_KEY), now)
+    checks.append({
+        "name": "automation_tick",
+        "ok": tick_age is not None and tick_age <= max_automation,
+        "value": tick_age,
+        "threshold": max_automation,
+    })  # fmt: skip
+    checks.append({
+        "name": "automation_dispatched",
+        # Unknown (no tick yet) is the tick check's failure, not a second one.
+        "ok": dispatched is None or dispatched > 0,
+        "value": dispatched,
+        "threshold": 1,
+    })  # fmt: skip
+    checks.append({
+        "name": "automation_completion",
+        "ok": done_age is not None and done_age <= max_automation,
+        "value": done_age,
+        "threshold": max_automation,
     })  # fmt: skip
 
     queues: dict[str, Any] = {}

@@ -90,6 +90,18 @@ DASHBOARDS = {
         panel("Employee-import tasks", [('sum by (state) (increase(hrms_celery_tasks_finished_total{task=~"employee_import\\\\..*"}[24h]))', "{{state}}")]),
         panel("Email / face provider errors", [("sum by (dependency, category) (increase(hrms_dependency_errors_total[1h]))", "{{dependency}}/{{category}}")], zero_when_empty=True),
         panel("Login failures / lockouts", [('sum by (event) (increase(hrms_security_events_total{event=~"login.failed|platform.login.failed|account.locked|rate_limited"}[1h]))', "{{event}}")], zero_when_empty=True),
+        # Automation Centre (Phase 1.1): labels are template, status, outcome and reason only.
+        panel("Automation sweeps by status", [("sum by (template, status) (increase(hrms_automation_sweeps_total[24h]))", "{{template}} {{status}}")],
+              desc="One per rule per day: SUCCEEDED is healthy, PARTIAL is retried, FAILED is retried up to three times, DEAD is final for the day.", zero_when_empty=True),
+        panel("Automation people outcomes", [("sum by (template, outcome) (increase(hrms_automation_executions_total[24h]))", "{{template}} {{outcome}}")], zero_when_empty=True),
+        panel("Rules that could not run", [("sum by (reason) (increase(hrms_automation_rule_skips_total[24h]))", "{{reason}}")],
+              desc="Once per rule, reason and day. See the Needs attention list in the Automation Centre.", zero_when_empty=True),
+        panel("Automation sweep duration p95", [("histogram_quantile(0.95, sum by (le, template) (rate(hrms_automation_sweep_duration_seconds_bucket[1h])))", "{{template}}")], "s",
+              desc="The sweep lease is 1200 s."),
+        panel("Automation heartbeat ages", [("hrms_automation_tick_age_seconds", "last tick"), ("hrms_automation_completion_age_seconds", "last company run finished")], "s",
+              desc="A tick is due every 15 minutes; over 1800 s is an alert. Absent means the stage has never run."),
+        panel("Companies queued by the last tick", [("hrms_automation_last_tick_companies_queued", "companies")]),
+        panel("Automation task failures", [('sum by (task) (increase(hrms_celery_task_failures_total{task=~"automation\\\\..*"}[24h]))', "{{task}}")], zero_when_empty=True),
     ]),
 }
 

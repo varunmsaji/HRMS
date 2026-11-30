@@ -10,6 +10,7 @@ import {
   CalendarDays,
   CalendarHeart,
   CalendarOff,
+  Mail,
   CalendarRange,
   ClipboardCheck,
   ClipboardEdit,
@@ -39,6 +40,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -52,6 +54,9 @@ export interface NavItem {
    * can't access yet are absent, not disabled) rather than per-permission filtering, which this
    * one item doesn't fit: it's gated on data (an Employee link), not a permission code. */
   requiresEmployeeId?: boolean;
+  /** Only shown to a user who holds this permission code (from `/auth/me`). Hiding the link is a
+   * convenience; the API is what enforces access. */
+  permission?: string;
   /** Highlight this item for every path under this prefix, when it differs from `href` (the landing view). */
   matchPrefix?: string;
   /** Rarely needed. The Settings hub tucks these behind "Show more" until searched for. */
@@ -100,7 +105,10 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
   },
   {
     label: "Administration",
-    items: [{ href: "/app/settings", label: "Settings", icon: Settings }],
+    items: [
+      { href: "/app/automation", label: "Automation", icon: Workflow, permission: "AUTOMATION.VIEW" },
+      { href: "/app/settings", label: "Settings", icon: Settings },
+    ],
   },
 ];
 
@@ -231,6 +239,11 @@ export const SETTINGS_MODULES: SettingsModule[] = [
         label: "Closing the month",
         description: "Lock a month once attendance is final, before payroll uses it.",
         items: [{ href: "/app/attendance-periods", label: "Attendance Periods", icon: Lock }],
+      },
+      {
+        label: "Attendance emails",
+        description: "The summaries your company receives by email: a daily team note for managers and a weekly one for HR.",
+        items: [{ href: "/app/attendance-digests", label: "Attendance Emails", icon: Mail }],
       },
     ],
   },

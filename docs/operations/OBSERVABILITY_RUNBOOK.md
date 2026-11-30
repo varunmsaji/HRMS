@@ -471,3 +471,50 @@ docker compose -f docker-compose.prod.yml exec -T api sh -c 'tail -n 20000 /app/
 ## 17. Where metrics volumes live and how to reset them
 
 Counters live in the `metrics_mp` volume (`/app/metrics`). They are small (about 64 KB per process ever started) and **safe to wipe during a full redeploy while api, worker and beat are stopped** - counters simply restart from zero, which Prometheus treats as a reset, and "last success" timestamps repopulate when the tasks next run (hence the 26 h grace on `HrmsScheduledTaskNeverSucceeded`). Wiping while the containers run is *not* safe; this runbook does not automate it.
+
+## 18. Automation Centre
+
+The Automation Centre sends in-app reminders on a 15-minute tick (`automation.run_due`, which queues `automation.run_company` for every active company; `automation.run_retention` purges history at 03:45). The full operating procedure, including reading Needs attention and the History screen, is `docs/audits/automation-centre/OPERATOR_RUNBOOK.md`. The sections below are the entry points the alerts link to.
+
+<a id="automation-scheduler"></a>
+### 18.1 Automation is not ticking or not completing
+
+**Symptoms.** `AutomationTickStale`, `AutomationTickMissing`, `AutomationCompletionStale`, `AutomationNothingQueued`, `AutomationTaskFailing`. No automation reminders go out.
+
+**Inspect first.** `docker compose -f docker-compose.prod.yml exec -T worker python -m hrms.ops.job_health` and read the three automation checks: `automation_tick` (last `run_due`), `automation_dispatched` (companies it queued, 0 means none), `automation_completion` (last company run that finished). A green `scheduler_heartbeat` with a stale `automation_tick` means Beat is alive but is not scheduling the automation entry (Beat was not restarted after the deploy that added it).
+
+**Logs and metrics.** `hrms_automation_tick_age_seconds`, `hrms_automation_completion_age_seconds`, `hrms_automation_last_tick_companies_queued`, `hrms_celery_task_failures_total{task=~"automation..."}`; worker log events `celery_task_failed`, `automation.heartbeat_failed`.
+
+**Safe recovery.** Restart `beat` and `worker` (all automation tasks are idempotent and a repeated tick is a no-op). Run exactly one `beat`.
+
+**Verify after recovery.** `automation_tick` and `automation_completion` ages fall under 900 s within one tick.
+
+<a id="automation-failed-sweeps"></a>
+### 18.2 A rule's daily check failed, died or is slow
+
+**Symptoms.** `AutomationSweepDead`, `AutomationSweepsFailing`, `AutomationDeliveryFailing`, `AutomationSweepSlow`.
+
+**Inspect first.** The `template` label names the automation. Worker log event `automation.sweep_unhealthy` carries `company_id`, `rule_id`, `template`, `status` and counts (no employee data); `automation.sweep_error` carries the cause. In the product, the company administrator sees the rule under Needs attention and the failed rows under History.
+
+**Safe recovery.** A failed check is retried on the next tick, three attempts in all; a DEAD check does not run again that day. After fixing the cause, retry a failed person from History. Never edit execution rows by hand.
+
+**Verify after recovery.** The next tick's check is `SUCCEEDED`; `hrms_automation_sweeps_total{status="FAILED"}` stops increasing.
+
+<a id="automation-rules-skipped"></a>
+### 18.3 A rule could not run, or many notifications were skipped
+
+**Symptoms.** `AutomationRuleCannotRun`, `AutomationExcessiveSkips`.
+
+**Inspect first.** The `reason` label: `no_valid_company_timezone` (company settings), `unknown_template`, `unsupported_template_version` (the rule was switched off and audited; an administrator reviews and turns it on), `invalid_params`, `invalid_configuration`. Worker log event `automation.rule_skipped` names the company and rule. Skipped notifications (`outcome="skipped"`) usually mean people with no active login or no reporting manager.
+
+**Safe recovery.** The administrator corrects the settings in the Automation Centre; the next due tick runs normally for the same business date. No database change is needed.
+
+<a id="automation-retention"></a>
+### 18.4 History purge is stale or failing
+
+**Symptoms.** `AutomationRetentionStale`, `AutomationRetentionFailing`.
+
+**Inspect first.** `hrms_celery_task_last_success_timestamp_seconds{task="automation.run_retention"}` and worker failures for `automation.purge_company`. History older than 180 days stays until the purge succeeds; nothing is lost and no notification is affected.
+
+**Safe recovery.** Fix the underlying database or worker problem; the purge is idempotent and runs again at 03:45.
+

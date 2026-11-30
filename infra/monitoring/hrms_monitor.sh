@@ -150,6 +150,13 @@ n=$(cat "$TMP/api.jsonl" "$TMP/worker.jsonl" | count /dev/stdin '.event == "log_
 check log_writes_dropped "$(bool test "$n" -eq 0)" "$n" 0 high
 n=$(count "$TMP/worker.jsonl" '.event == "celery_task_failed" or .event == "celery_task_unknown" or .event == "celery_fanout_incomplete"')
 check task_failures "$(bool test "$n" -eq 0)" "$n" 0 high
+# Automation Centre (company-safe fields only: company_id, rule_id, template, status). A failed or
+# dead daily check, and a rule that could not run (invalid settings, unsupported template version,
+# unusable company time zone). The stage-by-stage heartbeat is inside `job_health` above.
+n=$(count "$TMP/worker.jsonl" '.event == "automation.sweep_unhealthy" and (.status == "FAILED" or .status == "DEAD")')
+check automation_sweep_failures "$(bool test "$n" -eq 0)" "$n" 0 high
+n=$(count "$TMP/worker.jsonl" '.event == "automation.rule_skipped"')
+check automation_rules_skipped "$(bool test "$n" -eq 0)" "$n" 0 medium
 n=$(count "$TMP/worker.jsonl" '(.event // "") | test("_incomplete$")')
 check partial_runs "$(bool test "$n" -eq 0)" "$n" 0 high
 n=$(cat "$TMP/api.jsonl" "$TMP/worker.jsonl" | count /dev/stdin '(.event // "") | test("^(employee_import\\.batch\\.storage_failed|face_review_photo_delete_failed|face_enrollment_orphaned_provider_person)$")')

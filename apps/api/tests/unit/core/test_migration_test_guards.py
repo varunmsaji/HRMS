@@ -47,6 +47,7 @@ def test_the_new_migration_tests_are_sandbox_only_in_a_plain_run() -> None:
     from tests import conftest as root_conftest
 
     assert "test_attendance_r2_migrations.py" in root_conftest._QA_SANDBOX_ONLY
+    assert "test_automation_migration.py" in root_conftest._QA_SANDBOX_ONLY
 
 
 def test_the_required_run_fails_on_a_skip_or_too_few_tests(
@@ -56,6 +57,8 @@ def test_the_required_run_fails_on_a_skip_or_too_few_tests(
         exitstatus = 0
 
     monkeypatch.setenv("HRMS_REQUIRE_MIGRATION_TESTS", "1")
+    good_automation = {"passed": migration_conftest.MIN_REQUIRED_AUTOMATION_PASSES, "skipped": 0}
+    monkeypatch.setattr(migration_conftest, "_automation_counts", dict(good_automation))
     for counts, expect_fail in (
         ({"passed": migration_conftest.MIN_REQUIRED_PASSES, "skipped": 0}, False),
         ({"passed": migration_conftest.MIN_REQUIRED_PASSES, "skipped": 1}, True),
@@ -66,6 +69,24 @@ def test_the_required_run_fails_on_a_skip_or_too_few_tests(
         session = _Session()
         migration_conftest.pytest_sessionfinish(session, 0)  # type: ignore[arg-type]
         assert (session.exitstatus == 1) is expect_fail, counts
+    capsys.readouterr()
+    # The automation file has its own floor: dropping it from the command, or skipping a test in
+    # it, fails the required run even when the attendance migration tests are all fine.
+    monkeypatch.setattr(
+        migration_conftest,
+        "_counts",
+        {"passed": migration_conftest.MIN_REQUIRED_PASSES, "skipped": 0},
+    )
+    for automation, expect_fail in (
+        (dict(good_automation), False),
+        ({"passed": good_automation["passed"], "skipped": 1}, True),
+        ({"passed": good_automation["passed"] - 1, "skipped": 0}, True),
+        ({"passed": 0, "skipped": 0}, True),
+    ):
+        monkeypatch.setattr(migration_conftest, "_automation_counts", dict(automation))
+        session = _Session()
+        migration_conftest.pytest_sessionfinish(session, 0)  # type: ignore[arg-type]
+        assert (session.exitstatus == 1) is expect_fail, automation
     capsys.readouterr()
     # and it does nothing when the run is not required
     monkeypatch.delenv("HRMS_REQUIRE_MIGRATION_TESTS")

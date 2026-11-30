@@ -365,3 +365,138 @@ groups:
           summary: 'Queue/heartbeat probe cannot read Redis'
           description: 'Queue and heartbeat alerts are blind while this fires.'
           runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#redis-outage'
+  # Automation Centre (Phase 1.1). Labels are bounded code values (template, status, reason, task);
+  # no company, employee or notification identifier is ever in a label. Find the company in the
+  # worker log events named in each description. docs/audits/automation-centre/MONITORING_AND_ALERTING.md
+  - name: hrms-automation
+    rules:
+      - alert: AutomationTickStale
+        expr: 'hrms_automation_tick_age_seconds > 1800'
+        for: 5m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'automation.run_due has not run for over 30 minutes'
+          description: 'Beat should queue automation.run_due every 15 minutes. Beat, the broker or a worker path is stopped, or the task is failing. The generic scheduler heartbeat can still be green.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
+      - alert: AutomationTickMissing
+        expr: 'absent(hrms_automation_tick_age_seconds) and on() hrms_jobs_probe_up == 1'
+        for: 30m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'automation.run_due has never written its heartbeat'
+          description: 'Redis is reachable but no automation tick was ever recorded: the Beat entry is not registered (Beat not restarted after the deploy), or the task never ran. Expected for up to 15 minutes after a deploy.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
+      - alert: AutomationCompletionStale
+        expr: 'hrms_automation_completion_age_seconds > 1800'
+        for: 5m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'No automation run has finished for any company for over 30 minutes'
+          description: 'Ticks may be running but the per-company tasks are not completing: a worker is stopped, the queue is backed up or every run is raising.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
+      - alert: AutomationNothingQueued
+        expr: 'hrms_automation_last_tick_companies_queued == 0'
+        for: 30m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'automation.run_due ran but queued no company'
+          description: 'The tick found no active company, or listing companies failed. No rule can run while this fires.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
+      - alert: AutomationSweepDead
+        expr: 'sum by (template) (increase(hrms_automation_sweeps_total{status="DEAD"}[1h])) > 0'
+        for: 0m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'An automation rule used all its attempts today'
+          description: 'The daily check of a rule failed three times and will not run again until tomorrow. The template label names the automation; find the company in the worker log event automation.sweep_unhealthy (status DEAD).'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps'
+      - alert: AutomationSweepsFailing
+        expr: 'sum by (template) (increase(hrms_automation_sweeps_total{status="FAILED"}[1h])) >= 2'
+        for: 0m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'The daily check of an automation rule keeps failing'
+          description: 'Two or more failed checks in an hour for one template. Each is retried on the next tick, three attempts in all, then DEAD. Find the company in automation.sweep_unhealthy and the cause in automation.sweep_error.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps'
+      - alert: AutomationDeliveryFailing
+        expr: 'sum by (template) (increase(hrms_automation_executions_total{outcome=~"failed|dead"}[1h])) >= 3'
+        for: 0m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Automation notifications are failing for individual people'
+          description: 'Three or more per-person deliveries failed or gave up in an hour for one template. No employee data is in the alert; the History screen lists the failed rows.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps'
+      - alert: AutomationRuleCannotRun
+        expr: 'sum by (reason) (increase(hrms_automation_rule_skips_total[1h])) > 0'
+        for: 0m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'An automation rule could not run'
+          description: 'A rule was skipped and a marker written (once per rule, reason and day). The reason label is one of: no_valid_company_timezone, unknown_template, unsupported_template_version, invalid_params, invalid_configuration. The rule shows under Needs attention for administrators.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-rules-skipped'
+      - alert: AutomationExcessiveSkips
+        expr: 'sum by (template) (increase(hrms_automation_executions_total{outcome="skipped"}[6h])) >= 25'
+        for: 0m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Many automation notifications were skipped'
+          description: '25 or more per-person executions were skipped in 6 hours for one template, normally because the person has no active login or no reporting manager. Provisional threshold.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-rules-skipped'
+      - alert: AutomationSweepSlow
+        expr: 'histogram_quantile(0.95, sum by (le, template) (rate(hrms_automation_sweep_duration_seconds_bucket[1h]))) > 900'
+        for: 15m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Automation sweeps are slow'
+          description: 'The 95th percentile sweep for this template is over 15 minutes; the lease is 20 minutes and a longer sweep can be taken over by the next tick.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps'
+      - alert: AutomationTaskFailing
+        expr: 'sum by (task) (increase(hrms_celery_task_failures_total{task=~"automation\\..*"}[30m])) > 0'
+        for: 0m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'An automation Celery task failed'
+          description: 'The task label names it. run_company failures are caught per rule, so this is an unexpected error in the task itself (database, broker, code).'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
+      - alert: AutomationRetentionStale
+        expr: 'time() - hrms_celery_task_last_success_timestamp_seconds{task="automation.run_retention"} > 129600'
+        for: 30m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'automation.run_retention has not succeeded in over 36 h'
+          description: 'Scheduled daily 03:45. History older than 180 days is not being deleted. Fires only after the task has succeeded once since the metrics volume was created.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-retention'
+      - alert: AutomationRetentionFailing
+        expr: 'sum(increase(hrms_celery_task_failures_total{task=~"automation\\.purge_.*"}[1d])) > 0'
+        for: 0m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Automation history purge is failing'
+          description: 'A per-company purge task failed in the last day.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-retention'

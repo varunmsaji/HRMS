@@ -64,6 +64,12 @@ ALLOWED_LABELS: Final = frozenset(
         "limiter",
         "dependency",
         "queue",
+        # Automation Centre: each is a closed, code-defined set - `template` the registered
+        # template codes (never a stored or user-supplied value), `status` the sweep statuses
+        # SUCCEEDED/PARTIAL/FAILED/DEAD, `reason` the skip reasons in `engine.MARKER_REASONS`.
+        "template",
+        "status",
+        "reason",
     }
 )
 
@@ -202,6 +208,30 @@ CELERY_LAST_SUCCESS = Gauge(
     multiprocess_mode="max",
 )
 
+#: Automation Centre. Labels are bounded code values (template code, outcome, status, reason):
+#: never a company, employee, user or notification identifier (`test_observability_config.py`).
+AUTOMATION_EXECUTIONS = Counter(
+    "hrms_automation_executions_total",
+    "Automation subject executions by template and outcome.",
+    ["template", "outcome"],
+)
+AUTOMATION_SWEEPS = Counter(
+    "hrms_automation_sweeps_total",
+    "Automation rule sweeps by template and final status (SUCCEEDED, PARTIAL, FAILED, DEAD).",
+    ["template", "status"],
+)
+AUTOMATION_RULE_SKIPS = Counter(
+    "hrms_automation_rule_skips_total",
+    "Rules that could not run, by reason (recorded once per rule, reason and day).",
+    ["reason"],
+)
+AUTOMATION_SWEEP_SECONDS = Histogram(
+    "hrms_automation_sweep_duration_seconds",
+    "Time one rule's sweep took, from claim to final status (the sweep lease is 1200 s).",
+    ["template"],
+    buckets=(1, 5, 15, 30, 60, 120, 300, 600, 900, 1200, 1800),
+)
+
 ALL_METRICS: tuple[Any, ...] = (
     HTTP_REQUESTS,
     HTTP_DURATION,
@@ -230,6 +260,10 @@ ALL_METRICS: tuple[Any, ...] = (
     CELERY_DURATION,
     CELERY_QUEUE_WAIT,
     CELERY_LAST_SUCCESS,
+    AUTOMATION_EXECUTIONS,
+    AUTOMATION_SWEEPS,
+    AUTOMATION_RULE_SKIPS,
+    AUTOMATION_SWEEP_SECONDS,
 )
 
 _STATUS_CLASSES: Final = {1: "1xx", 2: "2xx", 3: "3xx", 4: "4xx", 5: "5xx"}

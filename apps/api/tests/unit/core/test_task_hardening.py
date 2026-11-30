@@ -17,6 +17,8 @@ import structlog
 from structlog.testing import capture_logs
 
 from hrms.core.celery_app import (
+    AUTOMATION_COMPLETION_KEY,
+    AUTOMATION_TICK_KEY,
     ENQUEUED_AT_HEADER,
     SCHEDULER_HEARTBEAT_KEY,
     _propagate_request_id,
@@ -131,15 +133,26 @@ def _beat(age_seconds: float) -> bytes:
     return datetime.fromtimestamp(NOW - age_seconds, tz=UTC).isoformat().encode()
 
 
+def _healthy(beat_age: float) -> dict[str, bytes]:
+    """A fresh scheduler heartbeat plus fresh Automation Centre heartbeats (`job_health` also
+    reports those; these tests are about the queue and scheduler checks, so keep them quiet)."""
+    stamp = _beat(60)
+    return {
+        SCHEDULER_HEARTBEAT_KEY: _beat(beat_age),
+        AUTOMATION_TICK_KEY: stamp + b"|3",
+        AUTOMATION_COMPLETION_KEY: stamp,
+    }
+
+
 def test_healthy_when_heartbeat_is_fresh_and_queues_are_empty() -> None:
-    app = _ReadOnlyRedis({SCHEDULER_HEARTBEAT_KEY: _beat(30)}, {})
+    app = _ReadOnlyRedis(_healthy(30), {})
     report = job_health.collect(app_client=app, broker_client=_ReadOnlyRedis({}, {}), now=NOW)
     assert report["ok"] is True
     assert report["queues"]["default"]["depth"] == 0
 
 
 def test_stale_or_missing_heartbeat_fails() -> None:
-    stale = _ReadOnlyRedis({SCHEDULER_HEARTBEAT_KEY: _beat(900)}, {})
+    stale = _ReadOnlyRedis(_healthy(900), {})
     report = job_health.collect(app_client=stale, broker_client=_ReadOnlyRedis({}, {}), now=NOW)
     (beat,) = [c for c in report["checks"] if c["name"] == "scheduler_heartbeat"]
     assert beat["ok"] is False and beat["value"] == 900.0
@@ -150,7 +163,7 @@ def test_stale_or_missing_heartbeat_fails() -> None:
 
 
 def test_old_and_unknown_age_messages_are_reported_without_consuming() -> None:
-    app = _ReadOnlyRedis({SCHEDULER_HEARTBEAT_KEY: _beat(10)}, {})
+    app = _ReadOnlyRedis(_healthy(10), {})
     # LPUSH order: index 0 newest, index -1 oldest.
     broker = _ReadOnlyRedis(
         {},
@@ -174,7 +187,7 @@ def test_old_and_unknown_age_messages_are_reported_without_consuming() -> None:
 
 def test_depth_threshold_is_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HRMS_QUEUE_MAX_DEPTH", "1")
-    app = _ReadOnlyRedis({SCHEDULER_HEARTBEAT_KEY: _beat(10)}, {})
+    app = _ReadOnlyRedis(_healthy(10), {})
     broker = _ReadOnlyRedis({}, {"default": [_message(NOW), _message(NOW)]})
     report = job_health.collect(app_client=app, broker_client=broker, now=NOW)
     assert {c["name"] for c in report["checks"] if not c["ok"]} == {"queue_depth:default"}
