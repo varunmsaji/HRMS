@@ -159,6 +159,7 @@ export default function AutomationPage() {
                   canManage={canManage}
                   busy={busyCode === template.code}
                   showRunStatus={canSeeStatus}
+                  attention={stats?.rules_needing_attention.includes(template.code) ?? false}
                   onOpen={() => {
                     setNotice(null);
                     setEditing(template.code);

@@ -128,3 +128,274 @@ tests:
               summary: Object storage is refusing calls (full disk, bad credentials or missing bucket)
               description: "These answers are deterministic, not transient: nothing retries its way out of a full MinIO volume (XMinioStorageFull), rejected credentials or a missing bucket. Document uploads and bulk imports fail until an operator acts. Missing objects (NoSuchKey) never count."
               runbook: docs/operations/OBSERVABILITY_RUNBOOK.md#external-provider
+
+  - name: "automation - a stale tick fires after five minutes, a fresh one never does"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '100 100 2000x12'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AutomationTickStale
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: AutomationTickStale
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "automation.run_due has not run for over 30 minutes"
+              description: "Beat should queue automation.run_due every 15 minutes. Beat, the broker or a worker path is stopped, or the task is failing. The generic scheduler heartbeat can still be green."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation - a healthy tick and completion raise nothing"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '60x30'
+      - series: 'hrms_automation_completion_age_seconds'
+        values: '90x30'
+      - series: 'hrms_automation_last_tick_companies_queued'
+        values: '3x30'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AutomationTickStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AutomationNothingQueued
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AutomationTickMissing
+        exp_alerts: []
+
+  - name: "automation - a tick that never wrote its heartbeat fires once the probe can read Redis"
+    interval: 1m
+    input_series:
+      - series: 'hrms_jobs_probe_up'
+        values: '1x45'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AutomationTickMissing
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: AutomationTickMissing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "automation.run_due has never written its heartbeat"
+              description: "Redis is reachable but no automation tick was ever recorded: the Beat entry is not registered (Beat not restarted after the deploy), or the task never ran. Expected for up to 15 minutes after a deploy."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation - a tick that queued no company fires after 30 minutes"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_last_tick_companies_queued'
+        values: '0x45'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AutomationNothingQueued
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: AutomationNothingQueued
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "automation.run_due ran but queued no company"
+              description: "The tick found no active company, or listing companies failed. No rule can run while this fires."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation - completion going stale fires"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_completion_age_seconds'
+        values: '60 60 3000x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AutomationCompletionStale
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "No automation run has finished for any company for over 30 minutes"
+              description: "Ticks may be running but the per-company tasks are not completing: a worker is stopped, the queue is backed up or every run is raising."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation - a dead sweep fires at once and names only the template"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_sweeps_total{template="PROBATION_ENDING",status="DEAD"}'
+        values: '0 0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AutomationSweepDead
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AutomationSweepDead
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms", template: "PROBATION_ENDING"}
+            exp_annotations:
+              summary: "An automation rule used all its attempts today"
+              description: "The daily check of a rule failed three times and will not run again until tomorrow. The template label names the automation; find the company in the worker log event automation.sweep_unhealthy (status DEAD)."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps"
+
+  - name: "automation - one failed sweep is retried quietly, two in an hour alert"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_sweeps_total{template="MISSING_PUNCH",status="FAILED"}'
+        values: '0 0 1 1 1 1 2 2'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AutomationSweepsFailing
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AutomationSweepsFailing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms", template: "MISSING_PUNCH"}
+            exp_annotations:
+              summary: "The daily check of an automation rule keeps failing"
+              description: "Two or more failed checks in an hour for one template. Each is retried on the next tick, three attempts in all, then DEAD. Find the company in automation.sweep_unhealthy and the cause in automation.sweep_error."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps"
+
+  - name: "automation - a rule that cannot run alerts with its reason, and succeeded sweeps do not"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_rule_skips_total{reason="invalid_params"}'
+        values: '0 0 1 1 1'
+      - series: 'hrms_automation_sweeps_total{template="MISSING_PUNCH",status="SUCCEEDED"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationRuleCannotRun
+        exp_alerts:
+          - exp_labels: {severity: "warning", service: "hrms", reason: "invalid_params"}
+            exp_annotations:
+              summary: "An automation rule could not run"
+              description: "A rule was skipped and a marker written (once per rule, reason and day). The reason label is one of: no_valid_company_timezone, unknown_template, unsupported_template_version, invalid_params, invalid_configuration. The rule shows under Needs attention for administrators."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-rules-skipped"
+      - eval_time: 10m
+        alertname: AutomationSweepDead
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: AutomationSweepsFailing
+        exp_alerts: []
+
+  - name: "automation - a slow sweep fires only when the 95th percentile is over 15 minutes"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_sweep_duration_seconds_bucket{template="ABSENCE_PATTERN",le="900"}'
+        values: '0x90'
+      - series: 'hrms_automation_sweep_duration_seconds_bucket{template="ABSENCE_PATTERN",le="1200"}'
+        values: '0+1x90'
+      - series: 'hrms_automation_sweep_duration_seconds_bucket{template="ABSENCE_PATTERN",le="+Inf"}'
+        values: '0+1x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: AutomationSweepSlow
+        exp_alerts:
+          - exp_labels: {severity: "warning", service: "hrms", template: "ABSENCE_PATTERN"}
+            exp_annotations:
+              summary: "Automation sweeps are slow"
+              description: "The 95th percentile sweep for this template is over 15 minutes; the lease is 20 minutes and a longer sweep can be taken over by the next tick."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps"
+
+  - name: "automation - quick sweeps never fire the slow alert"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_sweep_duration_seconds_bucket{template="ABSENCE_PATTERN",le="900"}'
+        values: '0+1x90'
+      - series: 'hrms_automation_sweep_duration_seconds_bucket{template="ABSENCE_PATTERN",le="1200"}'
+        values: '0+1x90'
+      - series: 'hrms_automation_sweep_duration_seconds_bucket{template="ABSENCE_PATTERN",le="+Inf"}'
+        values: '0+1x90'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: AutomationSweepSlow
+        exp_alerts: []
+
+  - name: "automation - a failed automation task alerts by task name, other tasks do not"
+    interval: 1m
+    input_series:
+      - series: 'hrms_celery_task_failures_total{task="automation.run_company",category="db"}'
+        values: '0 0 1 1'
+      - series: 'hrms_celery_task_failures_total{task="attendance.run_x",category="db"}'
+        values: '0 0 5 5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationTaskFailing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms", task: "automation.run_company"}
+            exp_annotations:
+              summary: "An automation Celery task failed"
+              description: "The task label names it. run_company failures are caught per rule, so this is an unexpected error in the task itself (database, broker, code)."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation - retention not succeeding for 36 hours alerts, a recent success does not"
+    interval: 1m
+    input_series:
+      - series: 'hrms_celery_task_last_success_timestamp_seconds{task="automation.run_retention"}'
+        values: '0x2500'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: AutomationRetentionStale
+        exp_alerts: []
+      - eval_time: 37h
+        alertname: AutomationRetentionStale
+        exp_alerts:
+          - exp_labels: {severity: "warning", service: "hrms", task: "automation.run_retention"}
+            exp_annotations:
+              summary: "automation.run_retention has not succeeded in over 36 h"
+              description: "Scheduled daily 03:45. History older than 180 days is not being deleted. Fires only after the task has succeeded once since the metrics volume was created."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-retention"
+
+  - name: "automation - a failed purge alerts"
+    interval: 1m
+    input_series:
+      - series: 'hrms_celery_task_failures_total{task="automation.purge_company",category="db"}'
+        values: '0 0 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationRetentionFailing
+        exp_alerts:
+          - exp_labels: {severity: "warning", service: "hrms"}
+            exp_annotations:
+              summary: "Automation history purge is failing"
+              description: "A per-company purge task failed in the last day."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-retention"
+
+  - name: "automation - many skipped notifications alert per template"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_executions_total{template="PENDING_APPROVAL",outcome="skipped"}'
+        values: '0 0 30 30'
+      - series: 'hrms_automation_executions_total{template="MISSING_PUNCH",outcome="succeeded"}'
+        values: '0+50x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationExcessiveSkips
+        exp_alerts:
+          - exp_labels: {severity: "warning", service: "hrms", template: "PENDING_APPROVAL"}
+            exp_annotations:
+              summary: "Many automation notifications were skipped"
+              description: "25 or more per-person executions were skipped in 6 hours for one template, normally because the person has no active login or no reporting manager. Provisional threshold."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-rules-skipped"
+      - eval_time: 3m
+        alertname: AutomationDeliveryFailing
+        exp_alerts: []
+
+  - name: "automation - repeated delivery failures alert per template"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_executions_total{template="MISSING_PUNCH",outcome="failed"}'
+        values: '0 0 2 4'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationDeliveryFailing
+        exp_alerts:
+          - exp_labels: {severity: "warning", service: "hrms", template: "MISSING_PUNCH"}
+            exp_annotations:
+              summary: "Automation notifications are failing for individual people"
+              description: "Three or more per-person deliveries failed or gave up in an hour for one template. No employee data is in the alert; the History screen lists the failed rows."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps"

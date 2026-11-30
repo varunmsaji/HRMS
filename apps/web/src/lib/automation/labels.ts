@@ -28,12 +28,21 @@ export function needsAttention(status: RunStatus, skipReason?: string | null): b
     status === "FAILED" ||
     status === "PARTIAL" ||
     status === "DEAD" ||
-    (status === "SKIPPED" && skipReason === NO_TIMEZONE)
+    (status === "SKIPPED" && skipReason != null && MARKER_REASONS.includes(skipReason))
   );
 }
 
 /** The company's time zone is missing or not valid, so the check could not decide today's date. */
 export const NO_TIMEZONE = "no_valid_company_timezone";
+
+/** Every reason a rule could not run that the scheduler records as a visible marker. */
+export const MARKER_REASONS: readonly string[] = [
+  NO_TIMEZONE,
+  "unknown_template",
+  "unsupported_template_version",
+  "invalid_params",
+  "invalid_configuration",
+];
 
 const REASONS: Record<string, string> = {
   delivery_incomplete: "The notification could not be created.",
@@ -43,6 +52,11 @@ const REASONS: Record<string, string> = {
   discovery_or_delivery_error: "Something went wrong while checking who to tell.",
   no_recipient: "There was nobody to notify.",
   no_longer_applicable: "No longer applies.",
+  unknown_template: "This automation no longer exists in this version of the product, so it could not run.",
+  unsupported_template_version:
+    "This automation was updated. It has been switched off: review its settings and turn it on again.",
+  invalid_params: "Its saved settings are no longer valid, so it could not run. Open the settings, correct them and save.",
+  invalid_configuration: "Its saved settings are damaged, so it could not run. Open the settings and save them again.",
   [NO_TIMEZONE]: "The company's time zone is missing or not valid, so this check could not run. Set it in company settings.",
 };
 

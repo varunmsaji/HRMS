@@ -218,6 +218,19 @@ async def _gather() -> list[Metric]:
                         _gauge("hrms_celery_scheduler_heartbeat_age_seconds",
                                "Age of the last health.scheduler_heartbeat run.", check["value"])
                     )  # fmt: skip
+        # Automation Centre stages (see `ops/job_health.py`). Each age is absent, not 0, until the
+        # stage has run once, so "never ran" and "ran just now" cannot be confused.
+        for check, series, help_text in (
+            ("automation_tick", "hrms_automation_tick_age_seconds",
+             "Age of the last automation.run_due run."),
+            ("automation_completion", "hrms_automation_completion_age_seconds",
+             "Age of the last automation.run_company run that finished without raising."),
+            ("automation_dispatched", "hrms_automation_last_tick_companies_queued",
+             "Companies the last automation.run_due run queued."),
+        ):  # fmt: skip
+            for row in job_report["checks"]:
+                if row["name"] == check and row["value"] is not None:
+                    families.append(_gauge(series, help_text, row["value"]))
     families.extend(_storage_families())
     families.append(
         _gauge("hrms_build_info", "Build/runtime identity.", 1,

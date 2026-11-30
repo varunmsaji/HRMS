@@ -30,6 +30,10 @@ class RuleRead(BaseModel):
     #: Optimistic-concurrency token: send it back as `If-Match` on the next change.
     version: int
     updated_at: datetime
+    #: True when the rule was saved under another template version than this build supports. The
+    #: scheduler switched it off and will not run it until an administrator reviews the settings
+    #: and turns it on again, which re-validates them and re-stamps the version.
+    outdated: bool = False
 
 
 class LastRunRead(BaseModel):
@@ -58,6 +62,8 @@ class TemplateRead(BaseModel):
     defaults: dict[str, Any]
     #: The company's time zone: what `local_time` is measured in.
     company_timezone: str
+    #: False when the stored time zone is blank or unknown (shown as stored); rules cannot run.
+    company_timezone_valid: bool = True
     rule: RuleRead | None = None
     last_run: LastRunRead | None = None
 

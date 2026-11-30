@@ -73,6 +73,13 @@ File: `hrms-d-hrms-operations.json`
 | Employee-import tasks | `sum by (state) (increase(hrms_celery_tasks_finished_total{task=~"employee_import\..*"}[24h]))` |  |
 | Email / face provider errors | `sum by (dependency, category) (increase(hrms_dependency_errors_total[1h]))` |  |
 | Login failures / lockouts | `sum by (event) (increase(hrms_security_events_total{event=~"login.failed\|platform.login.failed\|account.locked\|rate_limited"}[1h]))` |  |
+| Automation sweeps by status | `sum by (template, status) (increase(hrms_automation_sweeps_total[24h]))` | One per rule per day. SUCCEEDED healthy, PARTIAL retried, FAILED retried up to three times, DEAD final for the day. |
+| Automation people outcomes | `sum by (template, outcome) (increase(hrms_automation_executions_total[24h]))` | succeeded, skipped, failed, dead, done. |
+| Rules that could not run | `sum by (reason) (increase(hrms_automation_rule_skips_total[24h]))` | Once per rule, reason and day; matches Needs attention in the product. |
+| Automation sweep duration p95 | `histogram_quantile(0.95, sum by (le, template) (rate(hrms_automation_sweep_duration_seconds_bucket[1h])))` | The sweep lease is 1200 s. |
+| Automation heartbeat ages | `hrms_automation_tick_age_seconds`, `hrms_automation_completion_age_seconds` | A tick is due every 15 minutes; over 1800 s alerts. Absent means the stage never ran. |
+| Companies queued by the last tick | `hrms_automation_last_tick_companies_queued` | 0 means the tick found no active company. |
+| Automation task failures | `sum by (task) (increase(hrms_celery_task_failures_total{task=~"automation\..*"}[24h]))` | Unexpected errors in the automation tasks themselves. |
 
 ## E. Logs and incidents
 

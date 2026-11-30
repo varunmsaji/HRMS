@@ -21,19 +21,27 @@ Safety properties (each has a test in `tests/integration/modules/automation/test
 """
 
 import json
+import time as _time
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from prometheus_client import Counter
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hrms.core.audit.service import AuditService
 from hrms.core.db.session import session_scope
 from hrms.core.observability.logging import get_logger, safe_error, safe_log
+from hrms.core.observability.metrics import (
+    AUTOMATION_EXECUTIONS,
+    AUTOMATION_RULE_SKIPS,
+    AUTOMATION_SWEEP_SECONDS,
+    AUTOMATION_SWEEPS,
+)
+from hrms.modules.automation.lookups import TimezoneUnavailableError
 from hrms.modules.automation.templates import (
     DRY_RUN_LIMIT,
     MAX_SUBJECTS_PER_SWEEP,
@@ -50,23 +58,34 @@ MAX_ATTEMPTS = 3
 #: How long a claimed sweep is treated as alive. A sweep that outlives it may be taken over by
 #: another worker; that is safe because delivery is claimed per subject, not per sweep.
 SWEEP_LEASE_SECONDS = 1200
+#: A running sweep pushes its lease out at least this often, so a sweep that is alive and making
+#: progress is never taken over, however long it runs (the task's own hard limit is 1800 s). A
+#: worker that dies stops renewing and its lease lapses `SWEEP_LEASE_SECONDS` after the last
+#: renewal, at which point the next tick retakes the sweep.
+LEASE_RENEW_SECONDS = 30
 ACTION_NOTIFY = "notify_in_app"
 #: Recorded on a rule's history when the company has no usable time zone, so "today" cannot be
 #: decided and the rule cannot run. Never a success.
 SKIP_NO_TIMEZONE = "no_valid_company_timezone"
+#: Other reasons a rule cannot run, each recorded as a visible `SKIPPED` marker on the rule's
+#: history (one per rule, reason and day) and listed under "needs attention". The rule stays as it
+#: is, except an unsupported template version, which also switches the rule off (see `_check_rule`).
+SKIP_UNKNOWN_TEMPLATE = "unknown_template"
+SKIP_UNSUPPORTED_VERSION = "unsupported_template_version"
+SKIP_INVALID_PARAMS = "invalid_params"
+SKIP_INVALID_CONFIGURATION = "invalid_configuration"
+#: Every marker reason. Used to list a rule as needing attention and to label the date: only
+#: `SKIP_NO_TIMEZONE` is dated with the UTC day it was noticed, because the company's own date is
+#: unknowable then; the others carry the company-local business date.
+MARKER_REASONS = (
+    SKIP_NO_TIMEZONE,
+    SKIP_UNKNOWN_TEMPLATE,
+    SKIP_UNSUPPORTED_VERSION,
+    SKIP_INVALID_PARAMS,
+    SKIP_INVALID_CONFIGURATION,
+)
 RETENTION_DAYS = 180
 _MAX_KEY_LENGTH = 190
-
-AUTOMATION_EXECUTIONS = Counter(
-    "hrms_automation_executions_total",
-    "Automation subject executions by template and outcome.",
-    ["template", "outcome"],
-)
-AUTOMATION_SWEEPS = Counter(
-    "hrms_automation_sweeps_total",
-    "Automation rule sweeps by template and final status.",
-    ["template", "status"],
-)
 
 
 class AutomationError(Exception):
@@ -87,15 +106,14 @@ class TemplateUnavailableError(AutomationError):
     """The template code is not registered in this build."""
 
 
-class TimezoneUnavailableError(AutomationError):
-    """The company has no usable timezone, so "today" cannot be decided."""
-
-
 @dataclass(frozen=True)
 class RuleSnapshot:
     id: UUID
     template_code: str
-    params: dict[str, Any]
+    #: `None` when the stored value is not a JSON object (a malformed configuration).
+    params: dict[str, Any] | None
+    #: The template version the rule was last saved or enabled under.
+    template_version: int
 
 
 @dataclass
@@ -128,19 +146,26 @@ class DryRunResult:
     items: list[DryRunItem]
 
 
-def _key(rule_id: UUID, template: AutomationTemplate, kind: str, ident: object, period: str) -> str:
-    key = f"{rule_id}:{template.version}:{kind}:{ident}:{period}"
+def _key(rule_id: UUID, kind: str, ident: object, period: str) -> str:
+    """The identity of one unit of work: this rule, this kind of thing, this period.
+
+    **The template version is deliberately not part of it.** A key that changed with the version
+    would let a version bump re-send everything already sent for the same business date. The
+    version is kept as metadata on the execution (`trace.template_version`) and gated separately:
+    a rule saved under another version than the code supports does not run until an administrator
+    turns it on again (`_check_rule`); see `IDEMPOTENCY_AND_VERSIONING.md` in the audit docs."""
+    key = f"{rule_id}:{kind}:{ident}:{period}"
     if len(key) > _MAX_KEY_LENGTH:
         raise ValueError("idempotency key too long")
     return key
 
 
-def sweep_key(rule_id: UUID, template: AutomationTemplate, business_date: date) -> str:
-    return _key(rule_id, template, "RULE", "-", business_date.isoformat())
+def sweep_key(rule_id: UUID, business_date: date) -> str:
+    return _key(rule_id, "RULE", "-", business_date.isoformat())
 
 
-def subject_key(rule_id: UUID, template: AutomationTemplate, subject: Subject) -> str:
-    return _key(rule_id, template, subject.subject_type, subject.subject_id, subject.period)
+def subject_key(rule_id: UUID, subject: Subject) -> str:
+    return _key(rule_id, subject.subject_type, subject.subject_id, subject.period)
 
 
 async def _read_only(session: AsyncSession) -> None:
@@ -187,13 +212,21 @@ async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSu
         rows = (
             await session.execute(
                 text(
-                    "SELECT id, template_code, params FROM automation_rule "
+                    "SELECT id, template_code, template_version, params FROM automation_rule "
                     "WHERE company_id = :cid AND enabled ORDER BY created_at, id"
                 ),
                 {"cid": company_id},
             )
         ).all()
-    rules = [RuleSnapshot(r.id, r.template_code, dict(r.params or {})) for r in rows]
+    rules = [
+        RuleSnapshot(
+            r.id,
+            r.template_code,
+            dict(r.params) if isinstance(r.params, dict) else None,
+            int(r.template_version),
+        )
+        for r in rows
+    ]
     summary.rules_considered = len(rules)
     if not rules:
         return summary
@@ -217,74 +250,159 @@ async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSu
     return summary
 
 
+async def _record_marker(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    rule_id: UUID,
+    reason: str,
+    day: date,
+    summary: RunSummary,
+) -> bool:
+    """Writes the visible "this rule could not run" marker: a `SKIPPED` sweep carrying the reason.
+
+    One row per rule, reason and day, however many 15-minute ticks find the same problem, so
+    neither the history nor the log fills up. Its key kind (`SKIP-<reason>`) can never equal a real
+    sweep's key, so correcting the problem lets the rule run normally for the same business date.
+    It is never a success, sends nothing, and the rule is listed as needing attention."""
+    inserted = (
+        await session.execute(
+            text(
+                "INSERT INTO automation_execution (id, company_id, rule_id, idempotency_key, "
+                "subject_type, subject_id, business_date, status, skip_reason, started_at, "
+                "finished_at) VALUES (:id, :cid, :rid, :key, 'RULE', NULL, :bd, 'SKIPPED', "
+                ":why, now(), now()) ON CONFLICT (company_id, idempotency_key) DO NOTHING"
+            ),
+            {
+                "id": uuid4(),
+                "cid": company_id,
+                "rid": rule_id,
+                "key": _key(rule_id, f"SKIP-{reason}", "-", day.isoformat()),
+                "bd": day,
+                "why": reason,
+            },
+        )
+    ).rowcount  # type: ignore[attr-defined]
+    if inserted:
+        AUTOMATION_RULE_SKIPS.labels(reason).inc()
+        summary.count("rule_skip_recorded")
+        safe_log(
+            _logger.warning,
+            "automation.rule_skipped",
+            company_id=str(company_id),
+            rule_id=str(rule_id),
+            reason=reason,
+        )
+    return bool(inserted)
+
+
 async def _record_timezone_skips(
     company_id: UUID, rules: list[RuleSnapshot], now: datetime, summary: RunSummary
 ) -> None:
     """Makes "this company's rules cannot run" visible on each enabled rule's history.
 
     The business date is undecidable without a time zone, and UTC is never substituted for it. The
-    history row is therefore only an operational marker: a `SKIPPED` sweep carrying the reason,
-    dated with the UTC calendar day on which it was noticed, under its own key kind (`TZSKIP`) so
-    it can never occupy a real sweep's key. One row per rule per day, however many 15-minute ticks
-    find the same problem, so neither the history nor the log fills up. It is not a success, and
-    the stats screen lists the rule as needing attention. Once the zone is fixed the rule runs
-    normally; nothing about its business dates is changed."""
+    marker is therefore dated with the UTC calendar day on which it was noticed (approved, and
+    flagged to the screen as `date_is_utc_detection`); nothing about a rule's business dates is
+    changed, and once the zone is fixed the rule runs normally."""
     day = now.astimezone(UTC).date()
     async with session_scope(company_id=str(company_id)) as session:
         for rule in rules:
-            template = get_template(rule.template_code)
-            if template is None:
-                continue
-            key = _key(rule.id, template, "TZSKIP", "-", day.isoformat())
-            inserted = (
-                await session.execute(
-                    text(
-                        "INSERT INTO automation_execution (id, company_id, rule_id, "
-                        "idempotency_key, subject_type, subject_id, business_date, status, "
-                        "skip_reason, started_at, finished_at) "
-                        "VALUES (:id, :cid, :rid, :key, 'RULE', NULL, :bd, 'SKIPPED', :why, "
-                        "now(), now()) ON CONFLICT (company_id, idempotency_key) DO NOTHING"
-                    ),
-                    {
-                        "id": uuid4(),
-                        "cid": company_id,
-                        "rid": rule.id,
-                        "key": key,
-                        "bd": day,
-                        "why": SKIP_NO_TIMEZONE,
-                    },
-                )
-            ).rowcount  # type: ignore[attr-defined]
-            if inserted:
-                summary.count("timezone_skip_recorded")
-                safe_log(
-                    _logger.warning,
-                    "automation.skipped_no_timezone",
-                    company_id=str(company_id),
-                    rule_id=str(rule.id),
-                )
+            await _record_marker(
+                session,
+                company_id=company_id,
+                rule_id=rule.id,
+                reason=SKIP_NO_TIMEZONE,
+                day=day,
+                summary=summary,
+            )
+
+
+def _check_rule(rule: RuleSnapshot) -> tuple[str | None, AutomationTemplate | None, Any]:
+    """Whether a stored rule can be run by this build: `(reason, template, params)`.
+
+    `reason` is `None` for a runnable rule. Checked in this order: the template exists; the rule
+    was saved under the version this build supports; the stored configuration is a JSON object;
+    it validates against the template's parameters."""
+    template = get_template(rule.template_code)
+    if template is None:
+        return SKIP_UNKNOWN_TEMPLATE, None, None
+    if rule.template_version != template.version:
+        return SKIP_UNSUPPORTED_VERSION, template, None
+    if rule.params is None:
+        return SKIP_INVALID_CONFIGURATION, template, None
+    params = _parse_params(template, rule.params)
+    if params is None:
+        return SKIP_INVALID_PARAMS, template, None
+    return None, template, params
+
+
+async def _switch_off_outdated_rule(
+    session: AsyncSession, company_id: UUID, rule: RuleSnapshot, supported: int
+) -> None:
+    """A rule saved under another template version is switched off and the change is audited.
+
+    An administrator must turn it on again, which re-validates its settings against the current
+    template and re-stamps the version. Idempotent: only the tick that actually flips it writes
+    the audit row, and only an enabled rule is touched."""
+    flipped = (
+        await session.execute(
+            text(
+                "UPDATE automation_rule SET enabled = false, version = version + 1, "
+                "updated_at = now() WHERE id = :id AND company_id = :cid AND enabled "
+                "AND template_version = :stored RETURNING id"
+            ),
+            {"id": rule.id, "cid": company_id, "stored": rule.template_version},
+        )
+    ).first()
+    if flipped is None:
+        return
+    await AuditService().record(
+        session,
+        company_id=company_id,
+        actor_user_id=None,
+        action="AUTOMATION_RULE_DISABLED_TEMPLATE_VERSION",
+        entity_type="automation_rule",
+        entity_id=rule.id,
+        before={"enabled": True, "template_version": rule.template_version},
+        after={
+            "enabled": False,
+            "template_code": rule.template_code,
+            "template_version": rule.template_version,
+            "supported_template_version": supported,
+        },
+    )
 
 
 async def _run_rule(
     company_id: UUID, rule: RuleSnapshot, local_now: datetime, summary: RunSummary
 ) -> None:
-    template = get_template(rule.template_code)
-    if template is None:
-        summary.count("unknown_template")
+    reason, template, params = _check_rule(rule)
+    if reason is not None:
+        # Counted under the reason's own name, kept for the run summary; and made visible.
+        summary.count(reason)
+        async with session_scope(company_id=str(company_id)) as session:
+            await _record_marker(
+                session,
+                company_id=company_id,
+                rule_id=rule.id,
+                reason=reason,
+                day=local_now.date(),
+                summary=summary,
+            )
+            if reason == SKIP_UNSUPPORTED_VERSION and template is not None:
+                await _switch_off_outdated_rule(session, company_id, rule, template.version)
         return
-    params = _parse_params(template, rule.params)
-    if params is None:
-        summary.count("invalid_params")
-        safe_log(_logger.warning, "automation.invalid_params", rule_id=str(rule.id))
-        return
+    assert template is not None and params is not None
     if not _due(local_now, params.local_time):
         summary.count("not_due")
         return
     business_date = local_now.date()
-    token = await _claim_sweep(company_id, rule.id, template, business_date)
+    token = await _claim_sweep(company_id, rule.id, business_date, template.version, template.code)
     if token is None:
         summary.count("sweep_not_claimed")
         return
+    started = _time.monotonic()
     summary.rules_run += 1
     counts: dict[str, int] = {}
     failure: str | None = None
@@ -306,7 +424,23 @@ async def _run_rule(
                 subjects=total,
             )
         else:
+            # Renew at once on the first subject: discovery may have used much of the lease.
+            renewed = _time.monotonic() - LEASE_RENEW_SECONDS
             for subject in subjects:
+                if _time.monotonic() - renewed >= LEASE_RENEW_SECONDS:
+                    if not await _renew_lease(company_id, rule.id, token):
+                        # Another worker owns the sweep now (this one stalled past its lease).
+                        # Stop at once: it will finish the work, and each person is claimed per
+                        # subject anyway, so nothing already done is repeated.
+                        summary.count("sweep_lease_lost")
+                        safe_log(
+                            _logger.warning,
+                            "automation.sweep_lease_lost",
+                            company_id=str(company_id),
+                            rule_id=str(rule.id),
+                        )
+                        return
+                    renewed = _time.monotonic()
                 outcome = await deliver_subject(
                     company_id, rule.id, template, params, subject, business_date
                 )
@@ -327,9 +461,25 @@ async def _run_rule(
         status = "PARTIAL"
     else:
         status = "SUCCEEDED"
-    trace = {"subjects": total, **counts}
+    trace = {"subjects": total, **counts, "template_version": template.version}
     await _finish_sweep(company_id, rule.id, token, status, failure, trace)
     AUTOMATION_SWEEPS.labels(template.code, status).inc()
+    AUTOMATION_SWEEP_SECONDS.labels(template.code).observe(_time.monotonic() - started)
+    if status != "SUCCEEDED":
+        # One line the host monitor and the on-call can find. Company-safe fields only: ids and
+        # counts, never an employee, a name or notification text.
+        safe_log(
+            _logger.error if status == "FAILED" else _logger.warning,
+            "automation.sweep_unhealthy",
+            company_id=str(company_id),
+            rule_id=str(rule.id),
+            template=template.code,
+            status=status,
+            failure=failure,
+            subjects=total,
+            failed=counts.get("failed", 0),
+            busy=counts.get("busy", 0),
+        )
 
 
 async def _ensure_execution(
@@ -341,13 +491,18 @@ async def _ensure_execution(
     subject_type: str,
     subject_id: UUID | None,
     business_date: date,
+    template_version: int,
 ) -> None:
+    """Creates the execution if it does not exist. The template version in force is recorded in
+    `trace` when the row is first made and never changed, so a historical row stays interpretable
+    after the template moves on."""
     await session.execute(
         text(
             "INSERT INTO automation_execution "
             "(id, company_id, rule_id, idempotency_key, subject_type, subject_id, "
-            " business_date, status) "
-            "VALUES (:id, :cid, :rid, :key, :st, :sid, :bd, 'PENDING') "
+            " business_date, status, trace) "
+            "VALUES (:id, :cid, :rid, :key, :st, :sid, :bd, 'PENDING', "
+            "jsonb_build_object('template_version', CAST(:tv AS integer))) "
             "ON CONFLICT (company_id, idempotency_key) DO NOTHING"
         ),
         {
@@ -358,15 +513,20 @@ async def _ensure_execution(
             "st": subject_type,
             "sid": subject_id,
             "bd": business_date,
+            "tv": template_version,
         },
     )
 
 
 async def _claim_sweep(
-    company_id: UUID, rule_id: UUID, template: AutomationTemplate, business_date: date
+    company_id: UUID,
+    rule_id: UUID,
+    business_date: date,
+    template_version: int,
+    template_code: str,
 ) -> str | None:
     """Returns a lease token when this worker now owns the rule's sweep for `business_date`."""
-    key = sweep_key(rule_id, template, business_date)
+    key = sweep_key(rule_id, business_date)
     token = uuid4().hex
     async with session_scope(company_id=str(company_id)) as session:
         await _ensure_execution(
@@ -377,9 +537,10 @@ async def _claim_sweep(
             subject_type="RULE",
             subject_id=None,
             business_date=business_date,
+            template_version=template_version,
         )
         # A sweep that has used all its attempts is finished for good, whatever state it died in.
-        await session.execute(
+        dead = await session.execute(
             text(
                 "UPDATE automation_execution SET status = 'DEAD', finished_at = now(), "
                 "locked_until = NULL, lease_token = NULL, updated_at = now() "
@@ -389,6 +550,17 @@ async def _claim_sweep(
             ),
             {"cid": company_id, "key": key, "max": MAX_ATTEMPTS},
         )
+        if dead.rowcount:  # type: ignore[attr-defined]
+            # Counted once, on the transition: the row is DEAD afterwards and cannot match again.
+            AUTOMATION_SWEEPS.labels(template_code, "DEAD").inc()
+            safe_log(
+                _logger.error,
+                "automation.sweep_unhealthy",
+                company_id=str(company_id),
+                rule_id=str(rule_id),
+                template=template_code,
+                status="DEAD",
+            )
         claimed = (
             await session.execute(
                 text(
@@ -411,6 +583,20 @@ async def _claim_sweep(
             )
         ).first()
     return token if claimed is not None else None
+
+
+async def _renew_lease(company_id: UUID, rule_id: UUID, token: str) -> bool:
+    """Extends this worker's lease on the rule's sweep. `False` when the lease is no longer ours."""
+    async with session_scope(company_id=str(company_id)) as session:
+        renewed = await session.execute(
+            text(
+                "UPDATE automation_execution SET locked_until = now() + make_interval(secs => :s), "
+                "updated_at = now() WHERE company_id = :cid AND rule_id = :rid "
+                "AND lease_token = :tok AND subject_type = 'RULE' AND status = 'RUNNING'"
+            ),
+            {"s": SWEEP_LEASE_SECONDS, "cid": company_id, "rid": rule_id, "tok": token},
+        )
+        return bool(renewed.rowcount)  # type: ignore[attr-defined]
 
 
 async def _finish_sweep(
@@ -475,7 +661,7 @@ async def deliver_subject(
 ) -> str:
     """Acts on one subject. Returns `succeeded`, `skipped`, `failed`, `dead`, `done` (already
     finished earlier) or `busy` (another worker holds it)."""
-    key = subject_key(rule_id, template, subject)
+    key = subject_key(rule_id, subject)
     try:
         outcome = await _deliver_once(
             company_id, rule_id, template, params, subject, business_date, key
@@ -489,7 +675,7 @@ async def deliver_subject(
             **safe_error(exc),
         )
         outcome = await _record_failure(
-            company_id, rule_id, subject, business_date, key, "delivery_error"
+            company_id, rule_id, subject, business_date, key, "delivery_error", template.version
         )
     AUTOMATION_EXECUTIONS.labels(template.code, outcome).inc()
     return outcome
@@ -513,6 +699,7 @@ async def _deliver_once(
             subject_type=subject.subject_type,
             subject_id=subject.subject_id,
             business_date=business_date,
+            template_version=template.version,
         )
         row = (
             await session.execute(
@@ -653,6 +840,7 @@ async def _record_failure(
     business_date: date,
     key: str,
     code: str,
+    template_version: int,
 ) -> str:
     """Records an unexpected error in a fresh transaction (the failed one was rolled back)."""
     async with session_scope(company_id=str(company_id)) as session:
@@ -664,6 +852,7 @@ async def _record_failure(
             subject_type=subject.subject_type,
             subject_id=subject.subject_id,
             business_date=business_date,
+            template_version=template_version,
         )
         row = (
             await session.execute(
@@ -732,7 +921,7 @@ async def retry_execution(
         await _read_only(session)
         subjects = await template.find_subjects(session, company_id, params, row.business_date)
     match = next(
-        (s for s in subjects if subject_key(row.rule_id, template, s) == row.idempotency_key),
+        (s for s in subjects if subject_key(row.rule_id, s) == row.idempotency_key),
         None,
     )
     if match is None:

@@ -54,6 +54,9 @@ export interface NavItem {
    * can't access yet are absent, not disabled) rather than per-permission filtering, which this
    * one item doesn't fit: it's gated on data (an Employee link), not a permission code. */
   requiresEmployeeId?: boolean;
+  /** Only shown to a user who holds this permission code (from `/auth/me`). Hiding the link is a
+   * convenience; the API is what enforces access. */
+  permission?: string;
   /** Highlight this item for every path under this prefix, when it differs from `href` (the landing view). */
   matchPrefix?: string;
   /** Rarely needed. The Settings hub tucks these behind "Show more" until searched for. */
@@ -103,7 +106,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
   {
     label: "Administration",
     items: [
-      { href: "/app/automation", label: "Automation", icon: Workflow },
+      { href: "/app/automation", label: "Automation", icon: Workflow, permission: "AUTOMATION.VIEW" },
       { href: "/app/settings", label: "Settings", icon: Settings },
     ],
   },

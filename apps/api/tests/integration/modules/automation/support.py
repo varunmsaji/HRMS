@@ -143,6 +143,7 @@ async def hr_admin_user(
     role_code: str = "HR_ADMIN",
     extra_permissions: tuple[str, ...] = (),
     branched: bool = False,
+    branch_ids: tuple[UUID, ...] = (),
 ) -> dict[str, str]:
     """A login holding the company's real system `HR_ADMIN` role (not a test role).
 
@@ -151,7 +152,7 @@ async def hr_admin_user(
     `extra_permissions` adds company-scope grants to that role, to prove that holding a permission
     does not unlock what the branch restriction withholds. `branched=True` assigns the user one
     branch (`user_branch_access`): a branch-limited HR administrator rather than a company-wide
-    one."""
+    one. `branch_ids` assigns existing branches instead."""
     from hrms.core.auth.jwt import create_access_token
     from hrms.core.auth.passwords import hash_password
 
@@ -214,10 +215,11 @@ async def hr_admin_user(
             ),
             {"s": sid, "u": uid, "c": world.company_id},
         )
-    if branched:
+    if branched and not branch_ids:
         from tests.integration.branch_access_support import make_branch
 
-        branch_id = await make_branch(world.company_id)
+        branch_ids = (await make_branch(world.company_id),)
+    for branch_id in branch_ids:
         async with admin.begin() as conn:
             await conn.execute(
                 text(
@@ -274,16 +276,24 @@ async def add_incomplete_day(
     *,
     status: str = "INCOMPLETE",
     locked: bool = False,
+    calendar_day_type: str | None = None,
 ) -> None:
     async with admin.begin() as conn:
         await conn.execute(text("SET LOCAL session_replication_role = replica"))
         await conn.execute(
             text(
                 "INSERT INTO attendance_day (id, company_id, employee_id, attendance_date, "
-                "timezone, attendance_status, is_locked) "
-                "VALUES (gen_random_uuid(), :c, :e, :d, 'UTC', :s, :l)"
+                "timezone, attendance_status, is_locked, calendar_day_type) "
+                "VALUES (gen_random_uuid(), :c, :e, :d, 'UTC', :s, :l, :t)"
             ),
-            {"c": world.company_id, "e": employee_id, "d": day, "s": status, "l": locked},
+            {
+                "c": world.company_id,
+                "e": employee_id,
+                "d": day,
+                "s": status,
+                "l": locked,
+                "t": calendar_day_type,
+            },
         )
 
 

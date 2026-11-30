@@ -23,6 +23,7 @@ from hrms.core.db.session import run_task, session_scope
 from hrms.modules.automation import (
     catalogue,  # noqa: F401 - registers the templates
     engine,
+    heartbeat,
 )
 
 
@@ -35,6 +36,7 @@ async def _list_active_company_ids() -> list[UUID]:
 @celery_app.task(name="automation.run_company", **COMPANY_TASK_LIMITS)  # type: ignore[untyped-decorator]
 def run_company(company_id: str) -> dict[str, object]:
     summary = run_task(engine.run_company(UUID(company_id)))
+    heartbeat.record_completion()  # reached only when the run finished without raising
     return {
         "rules_considered": summary.rules_considered,
         "rules_run": summary.rules_run,
@@ -46,7 +48,9 @@ def run_company(company_id: str) -> dict[str, object]:
 @celery_app.task(name="automation.run_due", **FANOUT_TASK_LIMITS)  # type: ignore[untyped-decorator]
 def run_due() -> int:
     """Beat-scheduled every 15 minutes."""
-    return dispatch_per_company(run_company, run_task(_list_active_company_ids()))
+    queued = dispatch_per_company(run_company, run_task(_list_active_company_ids()))
+    heartbeat.record_tick(queued)
+    return queued
 
 
 @celery_app.task(  # type: ignore[untyped-decorator]

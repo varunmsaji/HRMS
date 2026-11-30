@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { CompanyDate } from "@/components/common/company-date";
 import { RunStatusBadge } from "@/components/automation/run-status-badge";
-import { lastRunSummary, needsAttention } from "@/lib/automation/labels";
+import { lastRunSummary } from "@/lib/automation/labels";
 import type { AutomationTemplate } from "@/lib/automation/types";
 
 interface TemplateCardProps {
@@ -14,13 +14,16 @@ interface TemplateCardProps {
   busy: boolean;
   /** False for a caller who may not see any run status (branch-limited HR, branch managers). */
   showRunStatus?: boolean;
+  /** The API lists this automation as needing attention (a failed or unfinished check, a rule that
+   * could not run, or settings that need review). */
+  attention?: boolean;
   onOpen: () => void;
   onTurnOn: () => void;
   onTurnOff: () => void;
 }
 
 /** One automation in the library: what it does, whether it is on, and what it last did. */
-export function TemplateCard({ template, canManage, busy, showRunStatus = true, onOpen, onTurnOn, onTurnOff }: TemplateCardProps) {
+export function TemplateCard({ template, canManage, busy, showRunStatus = true, attention = false, onOpen, onTurnOn, onTurnOff }: TemplateCardProps) {
   const { rule, last_run: run } = template;
   const state = !rule ? "Not set up" : rule.enabled ? "On" : "Off";
   const tone = !rule ? "secondary" : rule.enabled ? "success" : "outline";
@@ -33,7 +36,8 @@ export function TemplateCard({ template, canManage, busy, showRunStatus = true, 
             {template.title}
           </h3>
           <Badge variant={tone}>{state}</Badge>
-          {showRunStatus && run && needsAttention(run.status, run.skip_reason) ? <Badge variant="warning">Needs attention</Badge> : null}
+          {rule?.outdated ? <Badge variant="warning">Needs review</Badge> : null}
+          {showRunStatus && attention && !rule?.outdated ? <Badge variant="warning">Needs attention</Badge> : null}
         </div>
         <p className="text-xs uppercase tracking-wide text-foreground-muted">{template.category}</p>
         <p className="text-sm text-foreground-secondary">{template.description}</p>

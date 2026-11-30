@@ -21,6 +21,9 @@ export interface AutomationRule {
   /** Send back as `If-Match` on the next change. */
   version: number;
   updated_at: string;
+  /** Saved under another template version than this build supports. The scheduler has switched it
+   * off; an administrator reviews the settings and turns it on again. */
+  outdated: boolean;
 }
 
 export interface LastRun {

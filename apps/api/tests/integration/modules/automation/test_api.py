@@ -255,7 +255,10 @@ async def test_rule_lifecycle_is_versioned_validated_and_audited(
     assert created_rows[0].after_json["params"]["lookback_days"] == 5
     assert updated[0].before_json["params"]["lookback_days"] == 5
     assert updated[0].after_json["params"]["lookback_days"] == 2
-    assert enabled[0].before_json == {"enabled": False} and enabled[0].after_json["enabled"] is True
+    assert (
+        enabled[0].before_json == {"enabled": False, "template_version": 1}
+        and enabled[0].after_json["enabled"] is True
+    )
     assert disabled[0].after_json["enabled"] is False
     assert all(row.actor_user_id == w.admin_user_id for row in (*created_rows, *updated, *enabled))
     blob = json.dumps([r.after_json for r in (*created_rows, *updated, *enabled, *disabled)])
@@ -457,3 +460,31 @@ async def test_history_filters_retry_and_statistics(
     retried = await _audit(admin_engine, w.company_id, "AUTOMATION_EXECUTION_RETRIED")
     assert len(retried) == 1 and retried[0].after_json == {"outcome": "succeeded"}
     assert str(retried[0].entity_id) == row["id"] and retried[0].actor_user_id == w.admin_user_id
+
+
+async def test_history_can_be_limited_to_a_range_of_business_dates(
+    worlds: list[s.World], admin_engine: AsyncEngine, client: AsyncClient, app_as_runtime_role: Any
+) -> None:
+    w = worlds[0]
+    await s.add_employee(
+        admin_engine, w, "Sam Soon", status="PROBATION",
+        probation_end=s.TODAY + timedelta(days=2), manager_id=w.manager_id,
+    )  # fmt: skip
+    await s.add_rule(admin_engine, w, "PROBATION_ENDING")
+    async with app_as_runtime_role():
+        for days in (0, 1, 2):  # three business dates, one daily check each
+            await engine.run_company(w.company_id, now=s.NOW + timedelta(days=days))
+
+        async def dates(query: str) -> list[str]:
+            r = await client.get(API + "/executions?kind=sweep" + query, headers=w.headers)
+            assert r.status_code == 200, r.text
+            return sorted(row["business_date"] for row in r.json()["data"])
+
+        every = ["2026-11-30", "2026-12-01", "2026-12-02"]
+        assert await dates("") == every
+        assert await dates("&date_from=2026-12-01") == every[1:]
+        assert await dates("&date_to=2026-12-01") == every[:2]
+        assert await dates("&date_from=2026-12-01&date_to=2026-12-01") == ["2026-12-01"]
+        assert await dates("&date_from=2027-01-01") == []
+        bad = await client.get(API + "/executions?date_from=garbage", headers=w.headers)
+        assert bad.status_code == 422  # an administrator gets the ordinary validation error

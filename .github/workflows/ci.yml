@@ -368,6 +368,7 @@ jobs:
         run: >-
           uv run pytest
           tests/integration/migrations/test_attendance_r2_migrations.py
+          tests/integration/migrations/test_automation_migration.py
           tests/unit/core/test_migration_test_guards.py
           -rs --junitxml=test-results/backend-migrations.xml
 

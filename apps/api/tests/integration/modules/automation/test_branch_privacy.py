@@ -96,6 +96,9 @@ async def test_history_in_every_form_is_refused_identically(
             "?page=9999",
             "?status=NOT_A_STATUS",  # an invalid filter is refused the same way, not as a 422
             "?kind=bogus&page=-3",
+            "?date_from=2026-01-01&date_to=2026-12-31",
+            "?date_from=2030-01-01",
+            "?date_from=not-a-date",  # a malformed date is refused the same way, not as a 422
         ]
         seen = []
         for q in queries:

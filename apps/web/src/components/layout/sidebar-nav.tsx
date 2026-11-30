@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { EMPLOYEE_NAV_ITEMS, PRIMARY_NAV_GROUPS, SETTINGS_ITEMS } from "@/components/layout/nav-items";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useEmployeeMode } from "@/lib/auth/use-employee-mode";
+import { usePermissions } from "@/lib/auth/use-permissions";
 import { cn } from "@/lib/utils";
 
 function matchesHref(pathname: string | null, href: string): boolean {
@@ -29,6 +30,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user } = useAuth();
   const hasEmployeeId = Boolean(user?.employee_id);
+  const { can } = usePermissions();
 
   const employeeMode = useEmployeeMode();
 
@@ -81,7 +83,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
     <nav className="flex flex-col gap-5 px-3 py-4" aria-label="Primary">
       {PRIMARY_NAV_GROUPS.map((group) => {
         const visibleItems = group.items.filter(
-          (item) => !item.requiresEmployeeId || hasEmployeeId,
+          (item) => (!item.requiresEmployeeId || hasEmployeeId) && (!item.permission || can(item.permission)),
         );
         if (visibleItems.length === 0) return null;
 

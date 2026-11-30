@@ -14,6 +14,7 @@ None of them approves, rejects, confirms, reassigns or changes any status. A tem
 by this code.
 """
 
+import hashlib
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, ClassVar
@@ -29,9 +30,12 @@ from hrms.modules.attendance.patterns import PatternAlertService, describe_alert
 from hrms.modules.attendance.summary import SummaryFilters
 from hrms.modules.automation.lookups import (
     company_tz_name,
+    confirmers_by_employee,
     display_names,
     fmt_date,
     login_ids,
+    openable_by,
+    pending_reviewers,
     reporting_managers,
     short_list,
 )
@@ -50,15 +54,16 @@ from hrms.modules.notification.approvals import (
     OVERTIME_FLOW,
     REGULARIZATION_FLOW,
     ApprovalFlow,
-    _stage_reviewers,
 )
-from hrms.modules.notification.producer import (
-    employee_name,
-    employee_user_id,
-    permission_holder_user_ids,
-)
+from hrms.modules.notification.producer import permission_holder_user_ids
 
 _MAX_DATES_SHOWN = 5
+
+
+def _who(user_id: UUID) -> str:
+    """A short, non-reversible tag for one recipient, for the idempotency period. The period shows
+    in a preview, which shows recipient counts and never identities."""
+    return hashlib.sha256(user_id.bytes).hexdigest()[:16]
 
 
 def _week(d: date) -> str:
@@ -318,30 +323,34 @@ class PendingApprovalTemplate(AutomationTemplate):
                     {"cid": company_id, "st": pending_status, "tz": tz, "cutoff": cutoff},
                 )
             ).all()
+            employee_ids = {row.employee_id for row in rows}
+            requesters = await login_ids(session, company_id, employee_ids)
+            names = await display_names(session, company_id, employee_ids)
+            reviewers_of = await pending_reviewers(session, company_id, flow, list(rows))
             for row in rows:
-                employee_login = await employee_user_id(session, company_id, row.employee_id)
-                reviewers = [
-                    u
-                    for u in await _stage_reviewers(session, flow, company_id, row)
-                    if u != employee_login
-                ]
-                if not reviewers:
-                    continue
-                name = await employee_name(session, company_id, row.employee_id)
+                requester = requesters.get(row.employee_id)
+                name = names.get(row.employee_id, "An employee")
                 waiting_days = (business_date - row.waiting_since.astimezone(zone).date()).days
-                subjects.append(
-                    Subject(
-                        subject_type,
-                        row.id,
-                        period,
-                        tuple(reviewers),
-                        {
-                            "flow": key,
-                            "summary": f"{name}: {flow.describe(row)}",
-                            "waiting_days": max(waiting_days, params.min_age_days),
-                        },
+                facts = {
+                    "flow": key,
+                    "summary": f"{name}: {flow.describe(row)}",
+                    "waiting_days": max(waiting_days, params.min_age_days),
+                }
+                # One subject per reviewer, so each person is reminded at most once a week for a
+                # request and a reviewer who is reassigned part-way through the week is still
+                # reminded this week, without telling anyone twice.
+                for reviewer in reviewers_of[row.id]:
+                    if reviewer == requester:
+                        continue
+                    subjects.append(
+                        Subject(
+                            subject_type,
+                            row.id,
+                            f"{period}:{_who(reviewer)}",
+                            (reviewer,),
+                            facts,
+                        )
                     )
-                )
         return subjects
 
     def build_message(self, subject: Subject, params: TemplateParams) -> Message:
@@ -362,6 +371,13 @@ class PendingApprovalTemplate(AutomationTemplate):
 #: A probation end date this many days in the past still gets its one "has passed" note. Older
 #: ones are historical data, not something to announce on the day a company turns the rule on.
 _OVERDUE_WINDOW_DAYS = 30
+
+
+def _may_open(
+    can_open: dict[UUID, frozenset[UUID] | None], user_id: UUID, employee_id: UUID
+) -> bool:
+    visible = can_open.get(user_id, frozenset())
+    return visible is None or employee_id in visible
 
 
 class ProbationParams(TemplateParams):
@@ -412,17 +428,29 @@ class ProbationEndingTemplate(AutomationTemplate):
         managers = await reporting_managers(session, company_id, employees, business_date)
         manager_logins = await login_ids(session, company_id, set(managers.values()))
         names = await display_names(session, company_id, employees)
-        confirmers = await permission_holder_user_ids(session, company_id, EMPLOYEE_CONFIRM)
+        holders = await permission_holder_user_ids(session, company_id, EMPLOYEE_CONFIRM)
+        # Only people who can act on the employee (the approvals' branch rule) AND can open the
+        # record the notification links to (the employee screen's own visibility rule) are told:
+        # the message carries the employee's name and probation date.
+        confirmers = await confirmers_by_employee(
+            session, company_id, employees, holders, EMPLOYEE_CONFIRM
+        )
+        candidates = set(holders) | set(manager_logins.values())
+        can_open = await openable_by(session, company_id, employees, candidates)
         own_logins = await login_ids(session, company_id, employees)
         subjects: list[Subject] = []
         for r in rows:
-            recipients = list(confirmers)
+            recipients = [u for u in holders if u in confirmers[r.employee_id]]
             mgr_id = managers.get(r.employee_id)
             mgr_login = manager_logins.get(mgr_id) if mgr_id is not None else None
             if mgr_login is not None:
                 recipients.append(mgr_login)
             own = own_logins.get(r.employee_id)
-            recipients = [u for u in dict.fromkeys(recipients) if u != own]
+            recipients = [
+                u
+                for u in dict.fromkeys(recipients)
+                if u != own and _may_open(can_open, u, r.employee_id)
+            ]
             if not recipients:
                 continue
             overdue = r.ends < business_date

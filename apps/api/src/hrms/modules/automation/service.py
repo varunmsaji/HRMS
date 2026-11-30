@@ -5,7 +5,7 @@ shows what happened. It never sends anything itself. Every change to a rule, and
 retry, is written to the audit log with the rule's parameters (never the people it acted on).
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,7 +20,12 @@ from hrms.modules.automation import (
     catalogue,  # noqa: F401 - registers the templates
     engine,
 )
-from hrms.modules.automation.lookups import company_tz_name, display_names
+from hrms.modules.automation.lookups import (
+    TimezoneUnavailableError,
+    company_tz_name,
+    company_tz_raw,
+    display_names,
+)
 from hrms.modules.automation.schemas import (
     DryRunItemRead,
     DryRunRead,
@@ -72,6 +77,11 @@ def validate_params(template: AutomationTemplate, raw: dict[str, Any]) -> Templa
         ) from None
 
 
+def _is_outdated(row: Any) -> bool:
+    template = TEMPLATES.get(row.template_code)
+    return template is not None and int(row.template_version) != template.version
+
+
 def _rule_read(row: Any) -> RuleRead:
     return RuleRead(
         id=row.id,
@@ -81,6 +91,7 @@ def _rule_read(row: Any) -> RuleRead:
         params=dict(row.params or {}),
         version=row.version,
         updated_at=row.updated_at,
+        outdated=_is_outdated(row),
     )
 
 
@@ -118,7 +129,11 @@ class AutomationService:
                 )
             ).all()
         }
-        company_tz = await company_tz_name(self._session, company_id)
+        try:
+            company_tz, tz_valid = await company_tz_name(self._session, company_id), True
+        except TimezoneUnavailableError:
+            # Shown as stored (possibly blank) and flagged; never replaced by a guess.
+            company_tz, tz_valid = await company_tz_raw(self._session, company_id), False
         out: list[TemplateRead] = []
         for template in sorted(TEMPLATES.values(), key=lambda t: (t.category, t.title)):
             rule = rules.get(template.code)
@@ -134,6 +149,7 @@ class AutomationService:
                     param_schema=template.params_model.model_json_schema(),
                     defaults=template.params_model().model_dump(),
                     company_timezone=company_tz,
+                    company_timezone_valid=tz_valid,
                     rule=_rule_read(rule) if rule is not None else None,
                     last_run=LastRunRead(
                         status=run.status,
@@ -166,6 +182,8 @@ class AutomationService:
         template_code: str | None = None,
         status: str | None = None,
         kind: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> tuple[list[ExecutionRead], int]:
         where = ["e.company_id = :cid"]
         args: dict[str, Any] = {"cid": company_id, "lim": page.limit, "off": page.offset}
@@ -179,6 +197,12 @@ class AutomationService:
             where.append("e.subject_type = 'RULE'")
         elif kind == "subject":
             where.append("e.subject_type <> 'RULE'")
+        if date_from is not None:
+            where.append("e.business_date >= :df")
+            args["df"] = date_from
+        if date_to is not None:
+            where.append("e.business_date <= :dt")
+            args["dt"] = date_to
         clause = " AND ".join(where)
         base = (  # the clause is built from the fixed fragments above; values are bound
             "FROM automation_execution e JOIN automation_rule r "
@@ -251,19 +275,35 @@ class AutomationService:
                 else await self._session.execute(
                     text(
                         "SELECT t.template_code FROM ("
-                        " SELECT DISTINCT ON (r.id) r.template_code, e.status, e.skip_reason "
+                        " SELECT DISTINCT ON (r.id) r.template_code, e.status, e.skip_reason, "
+                        " e.created_at >= r.updated_at AS current_marker "
                         " FROM automation_rule r "
                         " JOIN automation_execution e ON e.rule_id = r.id"
                         " AND e.company_id = r.company_id"
                         " AND e.subject_type = 'RULE' WHERE r.company_id = :cid AND r.enabled "
                         " ORDER BY r.id, e.created_at DESC, e.id) t "
                         "WHERE t.status IN ('FAILED', 'PARTIAL', 'DEAD') "
-                        "OR (t.status = 'SKIPPED' AND t.skip_reason = :tz) ORDER BY 1"
+                        "OR (t.status = 'SKIPPED' AND t.skip_reason = ANY(:why) "
+                        "AND t.current_marker) "
+                        "ORDER BY 1"
                     ),
-                    {"cid": company_id, "tz": engine.SKIP_NO_TIMEZONE},
+                    {"cid": company_id, "why": list(engine.MARKER_REASONS)},
                 )
             )
         ]
+        if visibility is not Visibility.NONE:
+            for rule in (
+                await self._session.execute(
+                    text(
+                        f"SELECT {_RULE_COLUMNS} FROM automation_rule "  # noqa: S608
+                        "WHERE company_id = :cid"
+                    ),
+                    {"cid": company_id},
+                )
+            ).all():
+                if _is_outdated(rule) and rule.template_code not in attention:
+                    attention.append(rule.template_code)
+            attention.sort()
         return StatsRead(
             days=days,
             by_status=by_status,
@@ -294,7 +334,7 @@ class AutomationService:
         params = validate_params(template, raw_params)
         try:
             result = await engine.dry_run(company_id, code, params.model_dump())
-        except engine.TimezoneUnavailableError:
+        except TimezoneUnavailableError:
             raise ValidationError(
                 "The company's time zone is not set, so today's date cannot be decided",
                 code="COMPANY_TIMEZONE_UNAVAILABLE",
@@ -428,8 +468,13 @@ class AutomationService:
             action="AUTOMATION_RULE_ENABLED" if enabled else "AUTOMATION_RULE_DISABLED",
             entity_type="automation_rule",
             entity_id=row.id,
-            before={"enabled": row.enabled},
-            after={"enabled": enabled, "template_code": code, "params": dict(row.params or {})},
+            before={"enabled": row.enabled, "template_version": row.template_version},
+            after={
+                "enabled": enabled,
+                "template_code": code,
+                "template_version": template.version,
+                "params": dict(row.params or {}),
+            },
             ip=ip,
             user_agent=user_agent,
         )

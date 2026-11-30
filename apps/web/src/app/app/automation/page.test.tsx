@@ -62,6 +62,7 @@ const RULE = {
   params: { local_time: "09:00", lead_days: 7 },
   version: 3,
   updated_at: "2026-11-30T09:00:00Z",
+  outdated: false,
 };
 
 const STATS: AutomationStats = { days: 30, by_status: {}, rules_needing_attention: [], visibility: "full" };
@@ -351,6 +352,45 @@ describe("a branch-limited HR administrator or branch manager (no run informatio
   });
 });
 
+describe("a rule that cannot run", () => {
+  const marker = (skip_reason: string) =>
+    template({
+      rule: { ...RULE, enabled: true },
+      last_run: { status: "SKIPPED", business_date: "2026-11-30", finished_at: null, summary: {}, skip_reason, date_is_utc_detection: false },
+    });
+
+  it.each([
+    ["unknown_template", /no longer exists in this version/],
+    ["invalid_params", /saved settings are no longer valid/],
+    ["invalid_configuration", /saved settings are damaged/],
+    ["unsupported_template_version", /switched off: review its settings/],
+  ])("says why in words when the reason is %s, and asks for attention", async (reason, words) => {
+    serve([marker(reason)], { ...STATS, rules_needing_attention: ["PROBATION_ENDING"] });
+    render(<AutomationPage />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(screen.queryByText("Done")).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(UTC\)/)).not.toBeInTheDocument(); // a company business date
+  });
+
+  it("does not ask for attention once the API no longer lists the rule (it was corrected)", async () => {
+    serve([marker("invalid_params")], STATS);
+    render(<AutomationPage />);
+    await screen.findByRole("heading", { name: "Probation ending reminder" });
+    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
+  });
+
+  it("marks a rule saved under an older template version as needing review", async () => {
+    serve([template({ rule: { ...RULE, enabled: false, outdated: true } })], {
+      ...STATS,
+      rules_needing_attention: ["PROBATION_ENDING"],
+    });
+    render(<AutomationPage />);
+    expect(await screen.findByText("Needs review")).toBeInTheDocument();
+    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
+  });
+});
+
 describe("a company whose time zone is not usable", () => {
   it("shows the reason on the card and asks for attention, never as a success", async () => {
     serve(
@@ -419,14 +459,62 @@ describe("history", () => {
     await screen.findByText("Sam Soon");
     expect(screen.getAllByRole("button", { name: /^Retry/ })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Retry Sam Soon" }));
+    // Nothing is sent until the person confirms.
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/never sent twice/i)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/automation/executions/x1/retry"));
     expect(await screen.findByText(/the notification was sent/i)).toBeInTheDocument();
+  });
+
+  it("does nothing when the retry confirmation is cancelled", async () => {
+    const user = await openHistory([row()]);
+    await user.click(await screen.findByRole("button", { name: "Retry Sam Soon" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("filters by a range of dates and can clear it, from page one each time", async () => {
+    const user = await openHistory([row()]);
+    await screen.findByText("Sam Soon");
+    await user.type(screen.getByLabelText("From"), "2026-11-01");
+    await waitFor(() =>
+      expect(getList).toHaveBeenLastCalledWith(
+        "/automation/executions",
+        expect.objectContaining({ page: 1, date_from: "2026-11-01", date_to: undefined }),
+      ),
+    );
+    await user.type(screen.getByLabelText("To"), "2026-11-30");
+    await waitFor(() =>
+      expect(getList).toHaveBeenLastCalledWith(
+        "/automation/executions",
+        expect.objectContaining({ date_from: "2026-11-01", date_to: "2026-11-30" }),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Clear dates" }));
+    await waitFor(() =>
+      expect(getList).toHaveBeenLastCalledWith(
+        "/automation/executions",
+        expect.objectContaining({ date_from: undefined, date_to: undefined }),
+      ),
+    );
+  });
+
+  it("keeps a wide table reachable by keyboard on a narrow screen", async () => {
+    await openHistory([row()]);
+    const region = await screen.findByRole("region", { name: "Automation history" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region.className).toMatch(/overflow-x-auto/);
+    expect(within(region).getByRole("table")).toBeInTheDocument();
   });
 
   it("explains a refused retry", async () => {
     const user = await openHistory([row()]);
     post.mockRejectedValue(new ApiError({ status: 409, code: "NOT_RETRYABLE_NOT_FAILED", message: "This run cannot be retried" }));
     await user.click(await screen.findByRole("button", { name: "Retry Sam Soon" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("This run cannot be retried")).toBeInTheDocument();
   });
 

@@ -9,6 +9,15 @@ import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
 import { PaginationControls } from "@/components/common/pagination-controls";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -50,6 +59,9 @@ export function HistoryPanel({
   const [kind, setKind] = useState<Kind>("subject");
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<RunStatus | "">("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [confirming, setConfirming] = useState<AutomationExecution | null>(null);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<AutomationExecution[] | null>(null);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -67,6 +79,8 @@ export function HistoryPanel({
         template_code: code || undefined,
         status: status || undefined,
         kind: kind === "all" ? undefined : kind,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
       })
       .then((envelope) => {
         if (cancelled) return;
@@ -80,7 +94,7 @@ export function HistoryPanel({
     return () => {
       cancelled = true;
     };
-  }, [kind, code, status, page, attempt]);
+  }, [kind, code, status, dateFrom, dateTo, page, attempt]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -93,6 +107,7 @@ export function HistoryPanel({
   }
 
   async function retry(row: AutomationExecution) {
+    setConfirming(null);
     setRetrying(row.id);
     setNotice(null);
     try {
@@ -119,7 +134,7 @@ export function HistoryPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filter the history">
         <label className="space-y-1 text-xs font-medium text-foreground-secondary">
           Show
           <NativeSelect value={kind} onChange={(e) => filter<Kind>(setKind)(e.target.value as Kind)}>
@@ -155,6 +170,42 @@ export function HistoryPanel({
         </label>
       </div>
 
+      <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filter by date">
+        <label className="space-y-1 text-xs font-medium text-foreground-secondary">
+          From
+          <Input
+            type="date"
+            value={dateFrom}
+            max={dateTo || undefined}
+            onChange={(e) => filter<string>(setDateFrom)(e.target.value)}
+          />
+        </label>
+        <label className="space-y-1 text-xs font-medium text-foreground-secondary">
+          To
+          <Input
+            type="date"
+            value={dateTo}
+            min={dateFrom || undefined}
+            onChange={(e) => filter<string>(setDateTo)(e.target.value)}
+          />
+        </label>
+        {dateFrom || dateTo ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setDateFrom("");
+              setDateTo("");
+              setPage(1);
+              setRows(null);
+            }}
+          >
+            Clear dates
+          </Button>
+        ) : null}
+      </div>
+
       {notice ? (
         <p role={notice.tone === "bad" ? "alert" : "status"} className={notice.tone === "bad" ? "text-sm text-danger" : "text-sm text-success"}>
           {notice.text}
@@ -172,6 +223,7 @@ export function HistoryPanel({
         />
       ) : (
         <TableContainer>
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Automation history">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -223,7 +275,7 @@ export function HistoryPanel({
                             variant="outline"
                             size="xs"
                             disabled={retrying !== null}
-                            onClick={() => void retry(row)}
+                            onClick={() => setConfirming(row)}
                             aria-label={`Retry ${row.subject_name ?? subjectLabel(row.subject_type)}`}
                           >
                             {retrying === row.id ? "Retrying…" : "Retry"}
@@ -236,11 +288,33 @@ export function HistoryPanel({
               })}
             </TableBody>
           </Table>
+          </div>
           {pagination ? (
             <PaginationControls pagination={pagination} onPageChange={setPage} />
           ) : null}
         </TableContainer>
       )}
+      <Dialog open={confirming !== null} onOpenChange={(open) => (!open ? setConfirming(null) : null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Try this notification again?</DialogTitle>
+            <DialogDescription>
+              {confirming
+                ? `${titleOf(confirming.template_code)} for ${confirming.subject_name ?? subjectLabel(confirming.subject_type)}. `
+                : ""}
+              It is sent once if it still applies. Anything already delivered is never sent twice.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirming(null)}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={() => (confirming ? void retry(confirming) : null)}>
+              Retry
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

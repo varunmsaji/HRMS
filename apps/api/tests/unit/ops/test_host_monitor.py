@@ -129,6 +129,15 @@ SIGNALS: list[tuple[dict[str, str], str]] = [
     ),
     (_api(event="app_error", error_code="DECRYPTION_FAILED"), "pii_integrity_errors"),
     (_worker(event="celery_task_failed"), "task_failures"),
+    (
+        _worker(event="automation.sweep_unhealthy", status="DEAD", template="MISSING_PUNCH"),
+        "automation_sweep_failures",
+    ),
+    (
+        _worker(event="automation.sweep_unhealthy", status="FAILED", template="MISSING_PUNCH"),
+        "automation_sweep_failures",
+    ),
+    (_worker(event="automation.rule_skipped", reason="invalid_params"), "automation_rules_skipped"),
     (_api(event="log_writes_dropped", newly_dropped=3), "log_writes_dropped"),
     (_worker(event="leave_accrual_incomplete"), "partial_runs"),
     (_many("worker.log", 6, event="email.delivery.failed"), "email_delivery_failures"),
@@ -166,6 +175,15 @@ def test_each_signal_fails_its_check(
     code, report = _run(env)
     assert code == 1
     assert failing in report["failing"], report["failing"]
+
+
+def test_a_partly_done_automation_check_does_not_alert_but_a_dead_one_does(
+    env: dict[str, str],
+) -> None:
+    """A PARTIAL daily check is retried on the next tick; only FAILED and DEAD page."""
+    _write(env, "worker.log", _line(event="automation.sweep_unhealthy", status="PARTIAL"))
+    code, report = _run(env)
+    assert code == 0, report["failing"]
 
 
 def test_a_few_ordinary_face_rejections_do_not_alert(env: dict[str, str]) -> None:

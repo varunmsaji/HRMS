@@ -325,6 +325,13 @@ ENQUEUED_AT_HEADER = "hrms_enqueued_at"
 #: Application-Redis key holding the last time `health.scheduler_heartbeat` ran on a worker
 #: (ISO-8601, UTC). Written by that task, read by `hrms.ops.job_health`.
 SCHEDULER_HEARTBEAT_KEY = "hrms:health:scheduler_heartbeat"
+#: Automation Centre heartbeats in the application Redis. A running Celery process is not proof
+#: that automation works, so each stage writes its own key: `automation.run_due` after it has
+#: queued the per-company tasks (value `<iso time>|<companies queued>`), and
+#: `automation.run_company` after any company's run finished without raising (value `<iso time>`).
+#: Read by `hrms.ops.job_health`.
+AUTOMATION_TICK_KEY = "hrms:automation:tick"
+AUTOMATION_COMPLETION_KEY = "hrms:automation:completion"
 
 
 @setup_logging.connect  # type: ignore[untyped-decorator]

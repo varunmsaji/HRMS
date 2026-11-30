@@ -6,6 +6,7 @@ refused, because a rule acts across the whole company and its history names peop
 branch.
 """
 
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -267,6 +268,8 @@ async def list_executions(
         ),
     ] = None,
     kind: Annotated[str | None, Query(pattern="^(sweep|subject)$")] = None,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
 ) -> ListEnvelope[ExecutionRead]:
     rows, total = await service.list_executions(
         tenant.company_id,
@@ -274,6 +277,8 @@ async def list_executions(
         template_code=template_code,
         status=status_filter,
         kind=kind,
+        date_from=date_from,
+        date_to=date_to,
     )
     return ListEnvelope(
         data=rows,

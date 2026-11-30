@@ -286,7 +286,7 @@ async def test_an_unusable_company_timezone_skips_instead_of_using_utc(
     async with app_as_runtime_role():
         summary = await engine.run_company(t.company_id, now=NOW)
     assert summary.skipped == "no_valid_company_timezone"
-    assert summary.outcomes == {"timezone_skip_recorded": 1}
+    assert summary.outcomes == {"rule_skip_recorded": 1}
     assert await _notes(admin_engine, t.company_id) == 0
     # Visible, and never a success: one SKIPPED marker on the rule, no per-person rows.
     rows = await _execs(admin_engine, t.company_id)
@@ -324,9 +324,9 @@ async def test_the_timezone_warning_is_recorded_once_per_rule_per_day(
             for i in range(1, 8)
         ]
         tomorrow = await engine.run_company(t.company_id, now=NOW + timedelta(days=1))
-    assert first.outcomes == {"timezone_skip_recorded": 2}  # one per rule
+    assert first.outcomes == {"rule_skip_recorded": 2}  # one per rule
     assert all(s.outcomes == {} and s.skipped for s in again)  # no storm
-    assert tomorrow.outcomes == {"timezone_skip_recorded": 2}
+    assert tomorrow.outcomes == {"rule_skip_recorded": 2}
     assert len(await _execs(admin_engine, t.company_id)) == 4  # 2 rules x 2 days
 
 
@@ -506,7 +506,7 @@ async def test_a_live_lease_is_respected_and_an_expired_one_is_taken_over(
     t = await made()
     FakeTemplate.subjects = _subjects(t.user_id, 1)
     rule_id = await _make_rule(admin_engine, t.company_id)
-    key = engine.sweep_key(rule_id, FakeTemplate(), TODAY)
+    key = engine.sweep_key(rule_id, TODAY)
     async with admin_engine.begin() as conn:
         await conn.execute(
             text(
@@ -586,7 +586,7 @@ async def test_an_action_that_already_succeeded_is_not_sent_again(
     t = await made()
     rule_id = await _make_rule(admin_engine, t.company_id)
     subject = _subjects(t.user_id, 1)[0]
-    key = engine.subject_key(rule_id, FakeTemplate(), subject)
+    key = engine.subject_key(rule_id, subject)
     exec_id = uuid4()
     async with admin_engine.begin() as conn:
         await conn.execute(
