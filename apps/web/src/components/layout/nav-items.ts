@@ -40,6 +40,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -101,7 +102,10 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
   },
   {
     label: "Administration",
-    items: [{ href: "/app/settings", label: "Settings", icon: Settings }],
+    items: [
+      { href: "/app/automation", label: "Automation", icon: Workflow },
+      { href: "/app/settings", label: "Settings", icon: Settings },
+    ],
   },
 ];
 

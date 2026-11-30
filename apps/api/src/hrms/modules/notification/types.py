@@ -81,6 +81,21 @@ ONBOARDING_SUBMITTED: Final = NotificationType("ONBOARDING_SUBMITTED", "ONBOARDI
 LEAVE_BALANCE_RECONCILED: Final = NotificationType("LEAVE_BALANCE_RECONCILED", "LEAVE")
 LEAVE_BALANCE_SHORTFALL: Final = NotificationType("LEAVE_BALANCE_SHORTFALL", "LEAVE", "HIGH")
 
+# Automation Centre templates (`modules/automation/catalogue.py`): one type per template, so a
+# user can tell which automation a notification came from and each can be filtered on its own.
+AUTOMATION_MISSING_PUNCH: Final = NotificationType(
+    "AUTOMATION_MISSING_PUNCH", "ATTENDANCE", "NORMAL"
+)
+AUTOMATION_ABSENCE_PATTERN: Final = NotificationType(
+    "AUTOMATION_ABSENCE_PATTERN", "ATTENDANCE", "NORMAL"
+)
+AUTOMATION_APPROVAL_PENDING: Final = NotificationType(
+    "AUTOMATION_APPROVAL_PENDING", "SYSTEM", "HIGH"
+)
+AUTOMATION_PROBATION_ENDING: Final = NotificationType(
+    "AUTOMATION_PROBATION_ENDING", "SYSTEM", "NORMAL"
+)
+
 #: Registered types. A new type is one constant above plus one entry here.
 REGISTRY: Final[dict[str, NotificationType]] = {
     t.code: t
@@ -99,6 +114,10 @@ REGISTRY: Final[dict[str, NotificationType]] = {
         SHIFT_SWAP_DECIDED,
         PAYSLIP_AVAILABLE,
         ONBOARDING_SUBMITTED,
+        AUTOMATION_MISSING_PUNCH,
+        AUTOMATION_ABSENCE_PATTERN,
+        AUTOMATION_APPROVAL_PENDING,
+        AUTOMATION_PROBATION_ENDING,
     )
 }
 

@@ -20,6 +20,12 @@ NO_RETRY_TASKS: dict[str, str] = {
     "attendance.run_face_cleanup": "fan-out; Beat re-fires",
     "attendance.run_face_deletions": "fan-out; Beat re-fires every few minutes",
     "employee.run_termination_access_sweep": "fan-out; Beat re-fires",
+    # Automation Centre (`modules/automation`): delivery is claimed per subject with a unique
+    # idempotency key and a row lock, so a repeat is a no-op, but the run itself must not be
+    # blindly re-queued mid-sweep; Beat re-fires it every 15 minutes.
+    "automation.run_due": "fan-out; Beat re-fires every 15 minutes",
+    "automation.run_company": "sends in-app notifications; own idempotency; Beat re-fires",
+    "automation.run_retention": "fan-out; Beat re-fires daily",
     # Send e-mail: a blind retry after a partial send would deliver the message twice.
     "attendance.send_incomplete_reminders_company": "sends e-mail; a retry could duplicate it",
     "attendance.send_manager_daily_digest_company": "sends e-mail; a retry could duplicate it",

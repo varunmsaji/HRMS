@@ -534,6 +534,18 @@ class OrganisationService:
             for code, domain, description in ONBOARDING_PERMISSIONS
         ]
 
+        # Automation Centre — `AUTOMATION.VIEW` / `AUTOMATION.MANAGE`. COMPANY_ADMIN gets both;
+        # HR_ADMIN gets `AUTOMATION.VIEW` only (below). Existing tenants got the same grants from
+        # migration 20261126090000.
+        from hrms.modules.automation.permissions import AUTOMATION_PERMISSIONS, AUTOMATION_VIEW
+
+        automation_permission_rows = [
+            await self._repo.get_or_create_permission(
+                self._session, code=code, domain=domain, description=description
+            )
+            for code, domain, description in AUTOMATION_PERMISSIONS
+        ]
+
         # Payroll Phase 5.1 — `PAYROLL.*` (docs/modules/payroll/00_PAYROLL_IMPLEMENTATION_PLAN.md).
         # Same live-registration-path rationale as `onboarding_permission_rows` above.
         from hrms.modules.payroll.permissions import (
@@ -605,6 +617,10 @@ class OrganisationService:
                 self._session, role_id=role.id, permission_id=perm.id
             )
         for perm in payroll_permission_rows:
+            await self._repo.insert_role_permission(
+                self._session, role_id=role.id, permission_id=perm.id
+            )
+        for perm in automation_permission_rows:
             await self._repo.insert_role_permission(
                 self._session, role_id=role.id, permission_id=perm.id
             )
@@ -692,6 +708,8 @@ class OrganisationService:
             # Work calendar: HR_ADMIN and COMPANY_ADMIN both manage calendars, weekly offs,
             # exceptions, assignments and holiday calendars (approved decision B).
             *calendar_permission_rows,
+            # Automation Centre: HR can see rules, history and dry runs, but not change them.
+            *(p for p in automation_permission_rows if p.code == AUTOMATION_VIEW),
         ):
             await self._repo.insert_role_permission(
                 self._session,

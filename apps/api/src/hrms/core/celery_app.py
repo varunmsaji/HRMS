@@ -159,6 +159,19 @@ def create_celery_app() -> Celery:
                 "task": "email_outbox.sweep",
                 "schedule": 60.0,
             },
+            # Automation Centre: every 15 minutes, for every company. Each company's enabled rules
+            # run only once that company's local time has passed the rule's configured time, and
+            # at most once per rule per business date (`modules/automation/engine.py`). Beat has
+            # no leader election; a second firing is a no-op by idempotency key and lease.
+            "automation-run-due": {
+                "task": "automation.run_due",
+                "schedule": crontab(minute="*/15"),
+            },
+            # Drops automation execution history older than the retention period (180 days).
+            "automation-run-retention": {
+                "task": "automation.run_retention",
+                "schedule": crontab(minute=45, hour=3),
+            },
             # Mission Phase 7 — proves the whole scheduling path (Beat -> broker -> worker) is
             # alive. `python -m hrms.ops.job_health` alerts when its timestamp goes stale, which
             # is how a stopped Beat or a wedged worker becomes visible (nothing else watches
