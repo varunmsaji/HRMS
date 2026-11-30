@@ -13,7 +13,7 @@ Covers PR #81 (`test` → `main`, head `ec340fd`). Companion to the audit in `EX
 - [x] `organisation/service.py` change in the PR is Automation-only; shift edits are uncommitted and not in the PR.
 - [x] No existing RLS policy, grant or permission altered.
 - [x] PR #81 retitled `feat(hrms): introduce configurable Automation Centre` (D6). The body still describes push and parity work; add the Automation Centre and the three migrations if wanted.
-- [x] D1-D4 remediation committed to the PR branch, shift work kept out. CI result: see `EXECUTION_SEQUENCE.md` and the PR checks. The auto-merge guard already stops this PR (migrations), so a person merges.
+- [x] D1-D4 remediation committed to the PR branch, shift work kept out. CI on `d01a9ef`: all six checks passed (details in `EXECUTION_SEQUENCE.md`, "Result of the remediation commit"); the PR is 453 files, including earlier committed shift and roster work that is not part of this change. The auto-merge guard already stops this PR (migrations), so a person merges.
 - [ ] A person merges it manually: the auto-merge workflow refuses PRs that touch `apps/api/alembic/`.
 - [ ] Optional before merge: add a migration test for the downgrade and backfill of `20261126090000` (still a gap).
 
