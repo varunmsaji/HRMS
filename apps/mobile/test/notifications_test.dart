@@ -14,6 +14,7 @@ import 'package:hrms_mobile/features/notifications/domain/app_notification.dart'
 import 'package:hrms_mobile/features/notifications/presentation/notification_bell.dart';
 import 'package:hrms_mobile/features/notifications/presentation/notifications_screen.dart';
 import 'package:hrms_mobile/features/notifications/state/unread_count.dart';
+import 'package:hrms_mobile/features/notifications/push/push_messaging.dart';
 
 Map<String, dynamic> _json({String id = 'n1', bool read = false, String title = 'Face Enrollment Requested', String? url = '/app/attendance/face-setup'}) => {
       'id': id,
@@ -145,6 +146,50 @@ void main() {
     // Paths the app already has are left alone, as are deeper ones it does not know about.
     expect(safeNotificationPath('/app/leave-applications'), '/app/leave-applications');
     expect(safeNotificationPath('/app/overtime-policies/abc'), '/app/overtime-policies/abc');
+  });
+
+  test('an employee path has no detail screen here, so it opens the employee list', () {
+    // The probation-ending reminder links to /app/employees/<id>.
+    expect(safeNotificationPath('/app/employees/3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44'), '/app/employees');
+    expect(safeNotificationPath('/app/employees/'), '/app/employees');
+    expect(safeNotificationPath('/app/employees/abc/edit'), '/app/employees');
+    expect(safeNotificationPath('/app/employees/../../etc'), '/app/employees');
+    // The list itself, and lookalikes, are untouched; unsafe values are still refused.
+    expect(safeNotificationPath('/app/employees'), '/app/employees');
+    expect(safeNotificationPath('/app/employeesX/abc'), '/app/employeesX/abc');
+    expect(safeNotificationPath('//app/employees/abc'), isNull);
+    expect(safeNotificationPath('https://evil.example/app/employees/abc'), isNull);
+    expect(safeNotificationPath(''), isNull);
+  });
+
+  testWidgets('tapping the probation-ending notification (in-app or Android push) lands on the list', (tester) async {
+    // A tap from the system tray arrives as FCM data, exactly as the server builds it.
+    final tap = PushTap.fromData({
+      'notification_id': 'n1',
+      'action_url': '/app/employees/3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44',
+      'type': 'AUTOMATION_PROBATION_ENDING',
+    });
+    final router = GoRouter(
+      initialLocation: '/app/home',
+      routes: [
+        GoRoute(path: '/app/home', builder: (c, s) => const Text('home')),
+        GoRoute(path: '/app/employees', builder: (c, s) => const Text('employee list')),
+        GoRoute(path: '/app/notifications', builder: (c, s) => const Text('notifications')),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    router.push(safeNotificationPath(tap.actionUrl) ?? '/app/notifications');
+    await tester.pumpAndSettle();
+    expect(find.text('employee list'), findsOneWidget);
+
+    // Unavailable or unusable destinations fall back to the notifications list, never an error.
+    for (final url in [null, '', 'javascript:alert(1)', 'https://evil.example/app/employees/1']) {
+      router.go('/app/home');
+      await tester.pumpAndSettle();
+      router.push(safeNotificationPath(PushTap.fromData({'action_url': url}).actionUrl) ?? '/app/notifications');
+      await tester.pumpAndSettle();
+      expect(find.text('notifications'), findsOneWidget, reason: 'for $url');
+    }
   });
 
   test('notificationAge', () {

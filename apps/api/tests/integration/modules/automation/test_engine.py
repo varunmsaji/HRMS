@@ -10,7 +10,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -269,21 +269,150 @@ async def test_company_local_time_uses_the_company_zone_not_utc(
     assert due.outcomes == {"succeeded": 1}
 
 
+async def _break_timezone(admin: AsyncEngine, company_id: UUID, zone: str = "Not/AZone") -> None:
+    async with admin.begin() as conn:
+        await conn.execute(
+            text("UPDATE company SET timezone = :z WHERE id = :c"), {"z": zone, "c": company_id}
+        )
+
+
 async def test_an_unusable_company_timezone_skips_instead_of_using_utc(
     made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any
 ) -> None:
     t = await made()
-    async with admin_engine.begin() as conn:
-        await conn.execute(
-            text("UPDATE company SET timezone = 'Not/AZone' WHERE id = :c"), {"c": t.company_id}
-        )
+    await _break_timezone(admin_engine, t.company_id)
     FakeTemplate.subjects = _subjects(t.user_id)
+    rule_id = await _make_rule(admin_engine, t.company_id)
+    async with app_as_runtime_role():
+        summary = await engine.run_company(t.company_id, now=NOW)
+    assert summary.skipped == "no_valid_company_timezone"
+    assert summary.outcomes == {"timezone_skip_recorded": 1}
+    assert await _notes(admin_engine, t.company_id) == 0
+    # Visible, and never a success: one SKIPPED marker on the rule, no per-person rows.
+    rows = await _execs(admin_engine, t.company_id)
+    assert len(rows) == 1
+    assert rows[0]["rule_id"] == rule_id and rows[0]["subject_type"] == "RULE"
+    assert rows[0]["status"] == "SKIPPED" and rows[0]["skip_reason"] == "no_valid_company_timezone"
+    assert rows[0]["attempt"] == 0 and rows[0]["failure_code"] is None
+
+
+async def test_a_blank_timezone_is_treated_like_an_invalid_one(
+    made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any
+) -> None:
+    """`company.timezone` is NOT NULL, so "missing" means blank."""
+    t = await made()
+    await _break_timezone(admin_engine, t.company_id, "")
     await _make_rule(admin_engine, t.company_id)
     async with app_as_runtime_role():
         summary = await engine.run_company(t.company_id, now=NOW)
     assert summary.skipped == "no_valid_company_timezone"
-    assert await _execs(admin_engine, t.company_id) == []
-    assert await _notes(admin_engine, t.company_id) == 0
+    assert [r["status"] for r in await _execs(admin_engine, t.company_id)] == ["SKIPPED"]
+
+
+async def test_the_timezone_warning_is_recorded_once_per_rule_per_day(
+    made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any
+) -> None:
+    t = await made()
+    await _break_timezone(admin_engine, t.company_id)
+    await _make_rule(admin_engine, t.company_id, "TEST_FAKE")
+    await _make_rule(admin_engine, t.company_id, "TEST_OTHER")
+    async with app_as_runtime_role():
+        first = await engine.run_company(t.company_id, now=NOW)
+        # Every 15-minute tick for the rest of the day finds the same problem.
+        again = [
+            await engine.run_company(t.company_id, now=NOW + timedelta(minutes=15 * i))
+            for i in range(1, 8)
+        ]
+        tomorrow = await engine.run_company(t.company_id, now=NOW + timedelta(days=1))
+    assert first.outcomes == {"timezone_skip_recorded": 2}  # one per rule
+    assert all(s.outcomes == {} and s.skipped for s in again)  # no storm
+    assert tomorrow.outcomes == {"timezone_skip_recorded": 2}
+    assert len(await _execs(admin_engine, t.company_id)) == 4  # 2 rules x 2 days
+
+
+async def test_fixing_the_timezone_lets_the_rule_run_normally_that_same_day(
+    made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any
+) -> None:
+    """The marker uses its own key kind, so it can never occupy the real sweep's key, and the
+    rule's business date is still the company-local date."""
+    t = await made()
+    await _break_timezone(admin_engine, t.company_id)
+    FakeTemplate.subjects = _subjects(t.user_id, 1)
+    await _make_rule(admin_engine, t.company_id)
+    async with app_as_runtime_role():
+        await engine.run_company(t.company_id, now=NOW)
+        await _break_timezone(admin_engine, t.company_id, "UTC")
+        fixed = await engine.run_company(t.company_id, now=NOW + timedelta(minutes=15))
+    assert fixed.outcomes == {"succeeded": 1}
+    assert await _notes(admin_engine, t.company_id) == 1
+    sweeps = await _execs(admin_engine, t.company_id, "RULE")
+    assert sorted(r["status"] for r in sweeps) == ["SKIPPED", "SUCCEEDED"]
+    real = next(r for r in sweeps if r["status"] == "SUCCEEDED")
+    assert real["business_date"] == TODAY
+
+
+async def test_the_timezone_skip_of_one_company_does_not_stop_another(
+    made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any
+) -> None:
+    broken, healthy = await made(), await made()
+    await _break_timezone(admin_engine, broken.company_id)
+    FakeTemplate.subjects = _subjects(healthy.user_id, 1)
+    await _make_rule(admin_engine, broken.company_id)
+    await _make_rule(admin_engine, healthy.company_id)
+    async with app_as_runtime_role():
+        a = await engine.run_company(broken.company_id, now=NOW)
+        b = await engine.run_company(healthy.company_id, now=NOW)
+    assert a.skipped and b.outcomes == {"succeeded": 1}
+    assert await _notes(admin_engine, broken.company_id) == 0
+    assert await _notes(admin_engine, healthy.company_id) == 1
+
+
+async def test_independent_rules_run_on_their_own_schedules_without_blocking_each_other(
+    made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any
+) -> None:
+    """One execution per rule per business date: two rules in one company have two sweeps a day
+    with their own times, keys and outcomes."""
+    t = await made()
+    FakeTemplate.subjects = _subjects(t.user_id, 1)
+    OtherTemplate.subjects = _subjects(t.user_id, 1)
+    a = await _make_rule(admin_engine, t.company_id, "TEST_FAKE", params={"local_time": "09:00"})
+    b = await _make_rule(admin_engine, t.company_id, "TEST_OTHER", params={"local_time": "15:00"})
+    noon = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+    evening = datetime(2026, 11, 30, 16, 0, tzinfo=UTC)
+    async with app_as_runtime_role():
+        first = await engine.run_company(t.company_id, now=noon)
+        second = await engine.run_company(t.company_id, now=evening)
+        third = await engine.run_company(t.company_id, now=evening + timedelta(minutes=15))
+    assert first.outcomes == {"succeeded": 1, "not_due": 1}  # A ran; B is not due yet
+    assert second.outcomes == {"sweep_not_claimed": 1, "succeeded": 1}  # A done; B ran
+    assert third.outcomes == {"sweep_not_claimed": 2}
+    sweeps = await _execs(admin_engine, t.company_id, "RULE")
+    assert {r["rule_id"] for r in sweeps} == {a, b} and len(sweeps) == 2
+    assert {r["status"] for r in sweeps} == {"SUCCEEDED"}
+    assert len({r["idempotency_key"] for r in sweeps}) == 2
+
+
+async def test_a_failing_rule_does_not_block_a_healthy_one_in_the_same_company(
+    made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = await made()
+    FakeTemplate.subjects = _subjects(t.user_id, 1)
+    OtherTemplate.subjects = _subjects(t.user_id, 1)
+    await _make_rule(admin_engine, t.company_id, "TEST_FAKE")
+    await _make_rule(admin_engine, t.company_id, "TEST_OTHER")
+
+    async def boom(*_a: Any, **_k: Any) -> list[Subject]:
+        raise RuntimeError("discovery failed")
+
+    monkeypatch.setattr(templates.TEMPLATES["TEST_FAKE"], "find_subjects", boom)
+    async with app_as_runtime_role():
+        summary = await engine.run_company(t.company_id, now=NOW)
+    sweeps = {
+        r["idempotency_key"].split(":")[0]: r["status"]
+        for r in await _execs(admin_engine, t.company_id, "RULE")
+    }
+    assert sorted(sweeps.values()) == ["FAILED", "SUCCEEDED"]
+    assert summary.outcomes == {"succeeded": 1}
 
 
 async def test_a_disabled_rule_does_nothing(

@@ -28,8 +28,13 @@ export interface LastRun {
   /** A calendar date, `YYYY-MM-DD`. */
   business_date: string;
   finished_at: string | null;
-  /** Counts only, never people. */
+  /** Counts only, never people. Empty for a caller who may not see counts. */
   summary: Record<string, number | boolean | string>;
+  /** Why the check did not run, e.g. `no_valid_company_timezone`. */
+  skip_reason: string | null;
+  /** `business_date` is then the UTC day a bad company time zone was noticed, not the company's
+   * business date: show it as "noticed ... (UTC)". */
+  date_is_utc_detection: boolean;
 }
 
 /** The slice of JSON Schema the parameter form understands. */
@@ -74,8 +79,6 @@ export interface DryRunResult {
   total: number;
   truncated: boolean;
   items: DryRunItem[];
-  /** The caller may see how many people, not who. `items` is then empty. */
-  details_withheld: boolean;
 }
 
 export interface AutomationExecution {
@@ -94,12 +97,17 @@ export interface AutomationExecution {
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
-  details_withheld: boolean;
+  /** As on `LastRun`: `business_date` is the UTC detection day, not a business date. */
+  date_is_utc_detection: boolean;
 }
 
 export interface AutomationStats {
   days: number;
   by_status: Partial<Record<RunStatus, number>>;
-  /** Template codes whose latest daily run failed or only partly finished. */
+  /** Template codes whose latest daily run failed, only partly finished, or could not run. */
   rules_needing_attention: string[];
+  /** What the caller may see of runs. `full`: everything. `status`: each rule's last-run status
+   * only (company-wide HR). `none`: rule settings only (branch-limited HR, branch managers). The
+   * API refuses or omits the rest; the screen hides it. */
+  visibility: "full" | "status" | "none";
 }

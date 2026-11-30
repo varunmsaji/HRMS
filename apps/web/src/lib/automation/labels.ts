@@ -23,9 +23,17 @@ export const STATUS_TONE: Record<RunStatus, StatusTone> = {
 };
 
 /** A run that needs a person's attention. */
-export function needsAttention(status: RunStatus): boolean {
-  return status === "FAILED" || status === "PARTIAL" || status === "DEAD";
+export function needsAttention(status: RunStatus, skipReason?: string | null): boolean {
+  return (
+    status === "FAILED" ||
+    status === "PARTIAL" ||
+    status === "DEAD" ||
+    (status === "SKIPPED" && skipReason === NO_TIMEZONE)
+  );
 }
+
+/** The company's time zone is missing or not valid, so the check could not decide today's date. */
+export const NO_TIMEZONE = "no_valid_company_timezone";
 
 const REASONS: Record<string, string> = {
   delivery_incomplete: "The notification could not be created.",
@@ -35,6 +43,7 @@ const REASONS: Record<string, string> = {
   discovery_or_delivery_error: "Something went wrong while checking who to tell.",
   no_recipient: "There was nobody to notify.",
   no_longer_applicable: "No longer applies.",
+  [NO_TIMEZONE]: "The company's time zone is missing or not valid, so this check could not run. Set it in company settings.",
 };
 
 export function reasonLabel(code: string | null | undefined): string | null {
@@ -59,6 +68,9 @@ export function subjectLabel(type: string): string {
 export function lastRunSummary(run: LastRun): string {
   const n = (key: string) => (typeof run.summary[key] === "number" ? (run.summary[key] as number) : 0);
   const parts: string[] = [];
+  if (run.status === "SKIPPED" && run.skip_reason) return reasonLabel(run.skip_reason) ?? "Skipped.";
+  // No counts at all (a caller who may see the status only): say nothing rather than "nobody".
+  if (!("subjects" in run.summary)) return "";
   if (n("subjects") === 0) return "Nobody needed a note.";
   if (n("succeeded")) parts.push(`${n("succeeded")} notified`);
   if (n("skipped")) parts.push(`${n("skipped")} skipped`);

@@ -39,6 +39,9 @@ interface RuleDialogProps {
   template: AutomationTemplate;
   /** Whether the caller may save. Someone who may only view can still preview. */
   canManage: boolean;
+  /** Whether the caller may preview (see who would be told). The API refuses a branch-limited HR
+   * administrator, so the button is not offered. */
+  canPreview?: boolean;
   onClose: () => void;
   onSaved: (rule: AutomationRule) => void;
   /** Called when someone else changed the rule first, so the screen can reload it. */
@@ -47,7 +50,7 @@ interface RuleDialogProps {
 
 /** Settings for one automation, generated from the template's parameter schema, with a preview
  * that shows what would be sent today without sending anything. */
-export function RuleDialog({ template, canManage, onClose, onSaved, onStale }: RuleDialogProps) {
+export function RuleDialog({ template, canManage, canPreview = true, onClose, onSaved, onStale }: RuleDialogProps) {
   const fields = useMemo(() => buildFields(template.param_schema), [template.param_schema]);
   const [values, setValues] = useState<FormValues>(() =>
     initialValues(template.defaults, template.rule?.params),
@@ -149,7 +152,9 @@ export function RuleDialog({ template, canManage, onClose, onSaved, onStale }: R
           ))}
           {!canManage ? (
             <p className="text-xs text-foreground-secondary">
-              You can look at these settings and preview them, but only an administrator can change them.
+              {canPreview
+                ? "You can look at these settings and preview them, but only an administrator can change them."
+                : "You can look at these settings, but only an administrator can change them."}
             </p>
           ) : null}
           {formError ? (
@@ -159,15 +164,17 @@ export function RuleDialog({ template, canManage, onClose, onSaved, onStale }: R
           ) : null}
         </form>
 
-        <PreviewPanel preview={preview} error={previewError} busy={busy === "preview"} />
+        {canPreview ? <PreviewPanel preview={preview} error={previewError} busy={busy === "preview"} /> : null}
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy !== null}>
             {canManage ? "Cancel" : "Close"}
           </Button>
-          <Button type="button" variant="outline" onClick={() => void runPreview()} disabled={busy !== null}>
-            {busy === "preview" ? "Checking…" : "Preview"}
-          </Button>
+          {canPreview ? (
+            <Button type="button" variant="outline" onClick={() => void runPreview()} disabled={busy !== null}>
+              {busy === "preview" ? "Checking…" : "Preview"}
+            </Button>
+          ) : null}
           {canManage ? (
             <Button type="button" onClick={() => void save()} disabled={busy !== null}>
               {busy === "save" ? "Saving…" : "Save"}
@@ -288,11 +295,6 @@ export function PreviewPanel({
           : `${preview.total} ${preview.total === 1 ? "note" : "notes"} would be sent today.`}{" "}
         <span className="font-normal text-foreground-secondary">Nothing has been sent.</span>
       </p>
-      {preview.details_withheld && preview.total > 0 ? (
-        <p className="text-xs text-foreground-secondary">
-          The people involved are hidden for your level of access.
-        </p>
-      ) : null}
       {preview.items.length > 0 ? (
         <ul className="max-h-48 space-y-2 overflow-y-auto text-sm">
           {preview.items.map((item) => (

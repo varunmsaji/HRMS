@@ -97,6 +97,10 @@ export default function AutomationPage() {
   const editingTemplate = templates?.find((t) => t.code === editing) ?? null;
   const enablingTemplate = templates?.find((t) => t.code === enabling) ?? null;
   const timezone = templates?.[0]?.company_timezone ?? "UTC";
+  // What the API withholds is not offered: History, Preview and totals unless `full`, and no run
+  // status at all when `none` (branch-limited HR, branch managers).
+  const canSeeDetails = stats ? stats.visibility === "full" : true;
+  const canSeeStatus = stats ? stats.visibility !== "none" : true;
   const attention = (stats?.rules_needing_attention ?? []).map(
     (code) => templates?.find((t) => t.code === code)?.title ?? code,
   );
@@ -123,15 +127,17 @@ export default function AutomationPage() {
         <LoadingState />
       ) : (
         <>
-          {attention.length > 0 ? (
+          {canSeeStatus && attention.length > 0 ? (
             <div role="alert" className="rounded-md border border-warning-border bg-warning-subtle px-3 py-2 text-sm text-foreground">
-              Needs attention: the latest daily check for {attention.join(", ")} did not finish cleanly. Open History to
-              see what happened.
+              Needs attention: the latest daily check for {attention.join(", ")} did not run or finish cleanly.{" "}
+              {canSeeDetails ? "Open History to see what happened." : "Ask a company administrator to take a look."}
             </div>
           ) : null}
-          {stats ? <StatsStrip stats={stats} /> : null}
+          {stats && canSeeDetails ? <StatsStrip stats={stats} /> : null}
 
-          <TabBar tabs={TABS} value={tab} onChange={setTab} label="Automation sections" />
+          {canSeeDetails ? (
+            <TabBar tabs={TABS} value={tab} onChange={setTab} label="Automation sections" />
+          ) : null}
 
           {notice ? (
             <p role="status" className="text-sm text-success">
@@ -144,7 +150,7 @@ export default function AutomationPage() {
             </p>
           ) : null}
 
-          {tab === "library" ? (
+          {tab === "library" || !canSeeDetails ? (
             <div className="grid gap-4 md:grid-cols-2">
               {templates.map((template) => (
                 <TemplateCard
@@ -152,6 +158,7 @@ export default function AutomationPage() {
                   template={template}
                   canManage={canManage}
                   busy={busyCode === template.code}
+                  showRunStatus={canSeeStatus}
                   onOpen={() => {
                     setNotice(null);
                     setEditing(template.code);
@@ -175,6 +182,7 @@ export default function AutomationPage() {
           key={`${editingTemplate.code}-${editingTemplate.rule?.version ?? 0}`}
           template={editingTemplate}
           canManage={canManage}
+          canPreview={canSeeDetails}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setNotice(

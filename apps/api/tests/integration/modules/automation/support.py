@@ -136,8 +136,22 @@ async def scoped_user(
     return made
 
 
-async def hr_admin_user(admin: AsyncEngine, world: World) -> dict[str, str]:
-    """A login holding the company's real system `HR_ADMIN` role (not a test role)."""
+async def hr_admin_user(
+    admin: AsyncEngine,
+    world: World,
+    *,
+    role_code: str = "HR_ADMIN",
+    extra_permissions: tuple[str, ...] = (),
+    branched: bool = False,
+) -> dict[str, str]:
+    """A login holding the company's real system `HR_ADMIN` role (not a test role).
+
+    `role_code="BRANCH_MANAGER"` gives the other branch-restricted role: the company's own
+    system role when it has one, else a system role of that code, granted `AUTOMATION.VIEW`.
+    `extra_permissions` adds company-scope grants to that role, to prove that holding a permission
+    does not unlock what the branch restriction withholds. `branched=True` assigns the user one
+    branch (`user_branch_access`): a branch-limited HR administrator rather than a company-wide
+    one."""
     from hrms.core.auth.jwt import create_access_token
     from hrms.core.auth.passwords import hash_password
 
@@ -145,10 +159,29 @@ async def hr_admin_user(admin: AsyncEngine, world: World) -> dict[str, str]:
     async with admin.begin() as conn:
         role = (
             await conn.execute(
-                text("SELECT id FROM role WHERE company_id = :c AND code = 'HR_ADMIN'"),
-                {"c": world.company_id},
+                text("SELECT id FROM role WHERE company_id = :c AND code = :code"),
+                {"c": world.company_id, "code": role_code},
             )
-        ).scalar_one()
+        ).scalar_one_or_none()
+        if role is None:
+            role = (
+                await conn.execute(
+                    text(
+                        "INSERT INTO role (id, company_id, code, name, is_system, updated_at) "
+                        "VALUES (gen_random_uuid(), :c, :code, :code, true, now()) RETURNING id"
+                    ),
+                    {"c": world.company_id, "code": role_code},
+                )
+            ).scalar_one()
+        for perm in ("AUTOMATION.VIEW", *extra_permissions):
+            await conn.execute(
+                text(
+                    "INSERT INTO role_permission (role_id, permission_id, data_scope) "
+                    "SELECT :r, id, 'COMPANY' FROM permission WHERE code = :p "
+                    "ON CONFLICT (role_id, permission_id) DO NOTHING"
+                ),
+                {"r": role, "p": perm},
+            )
         await conn.execute(
             text(
                 'INSERT INTO "user" (id, email, password_hash, status, created_at, updated_at) '
@@ -181,6 +214,18 @@ async def hr_admin_user(admin: AsyncEngine, world: World) -> dict[str, str]:
             ),
             {"s": sid, "u": uid, "c": world.company_id},
         )
+    if branched:
+        from tests.integration.branch_access_support import make_branch
+
+        branch_id = await make_branch(world.company_id)
+        async with admin.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO user_branch_access (company_id, user_id, branch_id) "
+                    "VALUES (:c, :u, :b)"
+                ),
+                {"c": world.company_id, "u": uid, "b": branch_id},
+            )
     token = create_access_token(
         user_id=uid, company_id=world.company_id, session_id=sid, employee_id=None
     )
@@ -203,6 +248,12 @@ async def teardown(admin: AsyncEngine, worlds: list[World]) -> None:
                     {"e": w.employees},
                 )
         await conn.execute(text("DELETE FROM notification WHERE company_id = ANY(:i)"), {"i": ids})
+        # Branches made for branch-limited HR users (`hr_admin_user(branched=True)`).
+        for table in ("user_branch_access", "branch"):
+            await conn.execute(
+                text(f"DELETE FROM {table} WHERE company_id = ANY(:i)"),  # noqa: S608
+                {"i": ids},
+            )
         await conn.execute(
             text("DELETE FROM employee WHERE id = ANY(:e)"),
             {"e": [e for w in worlds for e in w.employees]},

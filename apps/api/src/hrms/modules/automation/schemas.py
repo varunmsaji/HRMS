@@ -2,10 +2,23 @@
 there is deliberately no channel or action field anywhere in these shapes."""
 
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class Visibility(StrEnum):
+    """How much of the runs a caller may see (`router.visibility_of`).
+
+    `FULL`: history, previews, counts and people (the company administrator). `STATUS`: only each
+    rule's last-run status (a company-wide HR administrator). `NONE`: rule settings only (a
+    branch-limited HR administrator or a branch manager)."""
+
+    FULL = "full"
+    STATUS = "status"
+    NONE = "none"
 
 
 class RuleRead(BaseModel):
@@ -23,8 +36,14 @@ class LastRunRead(BaseModel):
     status: str
     business_date: date
     finished_at: datetime | None = None
-    #: Counts only (`subjects`, `succeeded`, `failed`, ...), never people.
+    #: Counts only (`subjects`, `succeeded`, `failed`, ...), never people. Empty unless the caller
+    #: has `Visibility.FULL`.
     summary: dict[str, Any] = Field(default_factory=dict)
+    #: Why the run did nothing, when it did not run (for example `no_valid_company_timezone`).
+    skip_reason: str | None = None
+    #: True when `business_date` is not the company's business date but the UTC day on which a
+    #: missing or invalid company time zone was noticed. Show it as "noticed on ... (UTC)".
+    date_is_utc_detection: bool = False
 
 
 class TemplateRead(BaseModel):
@@ -74,9 +93,6 @@ class DryRunRead(BaseModel):
     total: int
     truncated: bool
     items: list[DryRunItemRead]
-    #: True when the caller may see how many people the rule would reach but not who they are
-    #: (a branch-limited HR administrator). `items` is then empty.
-    details_withheld: bool = False
 
 
 class ExecutionRead(BaseModel):
@@ -95,13 +111,17 @@ class ExecutionRead(BaseModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     created_at: datetime
-    #: True when who the run acted on is hidden from this caller (`subject_id`/`subject_name`).
-    details_withheld: bool = False
+    #: As on `LastRunRead`: `business_date` is the UTC day a bad company time zone was noticed.
+    date_is_utc_detection: bool = False
 
 
 class StatsRead(BaseModel):
     days: int
-    #: Per-person outcomes over the period, by status.
+    #: Per-person outcomes over the period, by status. Empty unless `visibility` is `full`.
     by_status: dict[str, int]
-    #: Rules whose latest run failed or only partly finished.
+    #: Rules whose latest run failed, only partly finished, or could not run (for example the
+    #: company's time zone is not usable). Template codes only; never counts or people.
     rules_needing_attention: list[str]
+    #: What this caller may see of runs. The screen hides what the API would refuse: History and
+    #: Preview unless `full`, and every run status when `none`.
+    visibility: Visibility = Visibility.FULL

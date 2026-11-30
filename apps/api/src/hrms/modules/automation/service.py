@@ -29,6 +29,7 @@ from hrms.modules.automation.schemas import (
     RuleRead,
     StatsRead,
     TemplateRead,
+    Visibility,
 )
 from hrms.modules.automation.templates import TEMPLATES, AutomationTemplate, TemplateParams
 from hrms.shared.pagination import PageParams
@@ -89,7 +90,9 @@ class AutomationService:
 
     # ------------------------------------------------------------------------------------ reads
 
-    async def list_templates(self, company_id: UUID) -> list[TemplateRead]:
+    async def list_templates(
+        self, company_id: UUID, *, visibility: Visibility = Visibility.FULL
+    ) -> list[TemplateRead]:
         rules = {
             r.template_code: r
             for r in (
@@ -105,11 +108,11 @@ class AutomationService:
                 await self._session.execute(
                     text(
                         "SELECT DISTINCT ON (r.template_code) r.template_code, e.status, "
-                        "e.business_date, e.finished_at, e.trace "
+                        "e.business_date, e.finished_at, e.trace, e.skip_reason "
                         "FROM automation_execution e JOIN automation_rule r "
                         "ON r.id = e.rule_id AND r.company_id = e.company_id "
                         "WHERE e.company_id = :cid AND e.subject_type = 'RULE' "
-                        "ORDER BY r.template_code, e.business_date DESC, e.created_at DESC"
+                        "ORDER BY r.template_code, e.created_at DESC, e.id"
                     ),
                     {"cid": company_id},
                 )
@@ -136,17 +139,21 @@ class AutomationService:
                         status=run.status,
                         business_date=run.business_date,
                         finished_at=run.finished_at,
-                        summary=dict(run.trace or {}),
+                        summary=dict(run.trace or {}) if visibility is Visibility.FULL else {},
+                        skip_reason=run.skip_reason,
+                        date_is_utc_detection=run.skip_reason == engine.SKIP_NO_TIMEZONE,
                     )
-                    if run is not None
+                    if run is not None and visibility is not Visibility.NONE
                     else None,
                 )
             )
         return out
 
-    async def get_template(self, company_id: UUID, code: str) -> TemplateRead:
+    async def get_template(
+        self, company_id: UUID, code: str, *, visibility: Visibility = Visibility.FULL
+    ) -> TemplateRead:
         _template_or_404(code)
-        for item in await self.list_templates(company_id):
+        for item in await self.list_templates(company_id, visibility=visibility):
             if item.code == code:
                 return item
         raise NotFoundError("Resource not found")
@@ -159,7 +166,6 @@ class AutomationService:
         template_code: str | None = None,
         status: str | None = None,
         kind: str | None = None,
-        redact_people: bool = False,
     ) -> tuple[list[ExecutionRead], int]:
         where = ["e.company_id = :cid"]
         args: dict[str, Any] = {"cid": company_id, "lim": page.limit, "off": page.offset}
@@ -191,16 +197,15 @@ class AutomationService:
             )
         ).all()
         ids = {r.subject_id for r in rows if r.subject_type in _NAMED_SUBJECTS and r.subject_id}
-        names = {} if redact_people else await display_names(self._session, company_id, ids)
+        names = await display_names(self._session, company_id, ids)
         return (
             [
                 ExecutionRead(
                     id=r.id,
                     template_code=r.template_code,
                     subject_type=r.subject_type,
-                    subject_id=None if redact_people else r.subject_id,
+                    subject_id=r.subject_id,
                     subject_name=names.get(r.subject_id) if r.subject_id else None,
-                    details_withheld=redact_people and r.subject_id is not None,
                     business_date=r.business_date,
                     status=r.status,
                     attempt=r.attempt,
@@ -210,40 +215,61 @@ class AutomationService:
                     started_at=r.started_at,
                     finished_at=r.finished_at,
                     created_at=r.created_at,
+                    date_is_utc_detection=r.skip_reason == engine.SKIP_NO_TIMEZONE,
                 )
                 for r in rows
             ],
             int(total),
         )
 
-    async def stats(self, company_id: UUID, *, days: int = 30) -> StatsRead:
+    async def stats(
+        self, company_id: UUID, *, days: int = 30, visibility: Visibility = Visibility.FULL
+    ) -> StatsRead:
+        # What is not visible to the caller is not computed: no counts unless `FULL`, and no
+        # run status of any kind (the attention list is derived from it) when `NONE` (see
+        # `router.visibility_of` and the policy in docs/audits/automation-centre/).
         by_status = {
             r.status: int(r.n)
-            for r in await self._session.execute(
-                text(
-                    "SELECT status, count(*) AS n FROM automation_execution "
-                    "WHERE company_id = :cid AND subject_type <> 'RULE' "
-                    "AND created_at >= now() - make_interval(days => :d) GROUP BY status"
-                ),
-                {"cid": company_id, "d": days},
+            for r in (
+                await self._session.execute(
+                    text(
+                        "SELECT status, count(*) AS n FROM automation_execution "
+                        "WHERE company_id = :cid AND subject_type <> 'RULE' "
+                        "AND created_at >= now() - make_interval(days => :d) GROUP BY status"
+                    ),
+                    {"cid": company_id, "d": days},
+                )
+                if visibility is Visibility.FULL
+                else []
             )
         }
         attention = [
             r.template_code
-            for r in await self._session.execute(
-                text(
-                    "SELECT t.template_code FROM ("
-                    " SELECT DISTINCT ON (r.id) r.template_code, e.status FROM automation_rule r "
-                    " JOIN automation_execution e ON e.rule_id = r.id"
-                    " AND e.company_id = r.company_id"
-                    " AND e.subject_type = 'RULE' WHERE r.company_id = :cid AND r.enabled "
-                    " ORDER BY r.id, e.business_date DESC, e.created_at DESC) t "
-                    "WHERE t.status IN ('FAILED', 'PARTIAL', 'DEAD') ORDER BY 1"
-                ),
-                {"cid": company_id},
+            for r in (
+                []
+                if visibility is Visibility.NONE
+                else await self._session.execute(
+                    text(
+                        "SELECT t.template_code FROM ("
+                        " SELECT DISTINCT ON (r.id) r.template_code, e.status, e.skip_reason "
+                        " FROM automation_rule r "
+                        " JOIN automation_execution e ON e.rule_id = r.id"
+                        " AND e.company_id = r.company_id"
+                        " AND e.subject_type = 'RULE' WHERE r.company_id = :cid AND r.enabled "
+                        " ORDER BY r.id, e.created_at DESC, e.id) t "
+                        "WHERE t.status IN ('FAILED', 'PARTIAL', 'DEAD') "
+                        "OR (t.status = 'SKIPPED' AND t.skip_reason = :tz) ORDER BY 1"
+                    ),
+                    {"cid": company_id, "tz": engine.SKIP_NO_TIMEZONE},
+                )
             )
         ]
-        return StatsRead(days=days, by_status=by_status, rules_needing_attention=attention)
+        return StatsRead(
+            days=days,
+            by_status=by_status,
+            rules_needing_attention=attention,
+            visibility=visibility,
+        )
 
     # --------------------------------------------------------------------------------- dry run
 
@@ -252,8 +278,6 @@ class AutomationService:
         company_id: UUID,
         code: str,
         raw_params: dict[str, Any] | None,
-        *,
-        redact_people: bool = False,
     ) -> DryRunRead:
         template = _template_or_404(code)
         if raw_params is None:
@@ -279,8 +303,7 @@ class AutomationService:
             business_date=result.business_date,
             total=result.total,
             truncated=result.truncated,
-            items=[] if redact_people else [DryRunItemRead(**vars(i)) for i in result.items],
-            details_withheld=redact_people,
+            items=[DryRunItemRead(**vars(i)) for i in result.items],
         )
 
     # ---------------------------------------------------------------------------------- writes
@@ -468,6 +491,7 @@ class AutomationService:
             started_at=r.started_at,
             finished_at=r.finished_at,
             created_at=r.created_at,
+            date_is_utc_detection=r.skip_reason == engine.SKIP_NO_TIMEZONE,
         )
 
     # --------------------------------------------------------------------------------- helpers

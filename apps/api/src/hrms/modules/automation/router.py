@@ -30,6 +30,7 @@ from hrms.modules.automation.schemas import (
     RuleSave,
     StatsRead,
     TemplateRead,
+    Visibility,
 )
 from hrms.modules.automation.service import AutomationService
 from hrms.modules.identity.schemas import build_meta
@@ -67,17 +68,26 @@ async def manage_access(
     return _company_wide(scope)
 
 
-async def person_level_access(
+async def visibility_of(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session, scope="function")],
-) -> bool:
-    """Whether the caller may see *who* a run acted on, not just how many.
+) -> Visibility:
+    """How much of the runs the caller may see. Decided on the server for every request.
 
-    The company administrator may. The system HR administrator and branch manager roles are
-    limited to their assigned branches everywhere else in the product, but that narrowing is only
-    applied to the EMPLOYEE., ATTENDANCE., LEAVE. and ONBOARDING. permissions, so an
-    `AUTOMATION.VIEW` grant would otherwise show every branch's employees. They see counts and
-    settings only. A custom role holding the permission is honoured as granted, as RBAC does."""
+    * `FULL` (history, previews, counts, people): the company administrator, and a custom role
+      holding the permission (honoured as granted, as RBAC does).
+    * `STATUS` (each rule's last-run status only, no counts, history, preview or people): a
+      company-wide HR administrator, meaning the system HR administrator with no branch
+      assignment (`user_branch_access`).
+    * `NONE` (rule settings only: no status, no counts, nothing about runs): a branch-limited
+      HR administrator (one or more assigned branches) and every branch manager.
+
+    The HR and branch-manager roles are limited to assigned branches everywhere else, but that
+    narrowing is only applied to the EMPLOYEE., ATTENDANCE., LEAVE. and ONBOARDING. permissions,
+    so an `AUTOMATION.VIEW` grant would otherwise show every branch's employees. Automation
+    records are not attributed to a branch, so no branch-scoped figure exists either. A user who
+    holds a restricted role is never promoted by also holding another role, except
+    `COMPANY_ADMIN`."""
     repo = RbacRepository()
     held = {
         code: await repo.holds_role(
@@ -86,8 +96,35 @@ async def person_level_access(
         for code in ("COMPANY_ADMIN", *sorted(BRANCH_RESTRICTED_ROLE_CODES))
     }
     if held["COMPANY_ADMIN"]:
-        return True
-    return not any(held[c] for c in BRANCH_RESTRICTED_ROLE_CODES)
+        return Visibility.FULL
+    if not any(held[c] for c in BRANCH_RESTRICTED_ROLE_CODES):
+        return Visibility.FULL
+    if held["BRANCH_MANAGER"]:
+        return Visibility.NONE
+    branches = await repo.list_live_branch_ids(
+        session, user_id=user.user_id, company_id=user.company_id
+    )
+    return Visibility.NONE if branches else Visibility.STATUS
+
+
+Seen = Annotated[Visibility, Depends(visibility_of)]
+
+
+async def person_detail_access(visibility: Seen) -> None:
+    """Refuses a caller who may not see run detail, before anything is read.
+
+    A dependency, so it runs ahead of query-string and body validation and ahead of every lookup:
+    a refusal is identical whatever filter, page, template code or execution id was sent, so none
+    of them can be used to probe (no empty page that reveals "zero", no 404 versus 409 that
+    reveals which ids exist)."""
+    if visibility is not Visibility.FULL:
+        raise PermissionDeniedError(
+            "Run history and previews are not available for your access level",
+            code="AUTOMATION_DETAILS_RESTRICTED",
+        )
+
+
+PersonDetail = Annotated[None, Depends(person_detail_access)]
 
 
 def get_automation_service(
@@ -106,17 +143,28 @@ def _meta() -> ResponseMeta:
 
 @router.get("/automation/templates", status_code=status.HTTP_200_OK)
 async def list_templates(
-    tenant: Tenant, _scope: Annotated[object, Depends(view_access)], service: Service
+    tenant: Tenant,
+    _scope: Annotated[object, Depends(view_access)],
+    service: Service,
+    seen: Seen,
 ) -> DataEnvelope[list[TemplateRead]]:
     """The template library with this company's rule (if any) and last run for each."""
-    return DataEnvelope(data=await service.list_templates(tenant.company_id), meta=_meta())
+    return DataEnvelope(
+        data=await service.list_templates(tenant.company_id, visibility=seen), meta=_meta()
+    )
 
 
 @router.get("/automation/templates/{code}", status_code=status.HTTP_200_OK)
 async def get_template(
-    code: str, tenant: Tenant, _scope: Annotated[object, Depends(view_access)], service: Service
+    code: str,
+    tenant: Tenant,
+    _scope: Annotated[object, Depends(view_access)],
+    service: Service,
+    seen: Seen,
 ) -> DataEnvelope[TemplateRead]:
-    return DataEnvelope(data=await service.get_template(tenant.company_id, code), meta=_meta())
+    return DataEnvelope(
+        data=await service.get_template(tenant.company_id, code, visibility=seen), meta=_meta()
+    )
 
 
 @router.put("/automation/rules/{code}", status_code=status.HTTP_200_OK)
@@ -193,14 +241,13 @@ async def dry_run(
     tenant: Tenant,
     _scope: Annotated[object, Depends(view_access)],
     service: Service,
-    people: Annotated[bool, Depends(person_level_access)],
+    _detail: PersonDetail,
     body: DryRunRequest | None = None,
 ) -> DataEnvelope[DryRunRead]:
     """Shows who would be told today, and what they would be told. Sends and saves nothing;
-    returns at most 50 people and only how many recipients each would have."""
-    data = await service.dry_run(
-        tenant.company_id, code, body.params if body else None, redact_people=not people
-    )
+    returns at most 50 people and only how many recipients each would have. Not available to a
+    caller who may not see people (`person_detail_access`)."""
+    data = await service.dry_run(tenant.company_id, code, body.params if body else None)
     return DataEnvelope(data=data, meta=_meta())
 
 
@@ -209,8 +256,8 @@ async def list_executions(
     tenant: Tenant,
     _scope: Annotated[object, Depends(view_access)],
     service: Service,
+    _detail: PersonDetail,
     page: Annotated[PageParams, Depends(pagination_params)],
-    people: Annotated[bool, Depends(person_level_access)],
     template_code: Annotated[str | None, Query(max_length=64)] = None,
     status_filter: Annotated[
         str | None,
@@ -227,7 +274,6 @@ async def list_executions(
         template_code=template_code,
         status=status_filter,
         kind=kind,
-        redact_people=not people,
     )
     return ListEnvelope(
         data=rows,
@@ -242,6 +288,7 @@ async def retry_execution(
     request: Request,
     tenant: Tenant,
     _scope: Annotated[object, Depends(manage_access)],
+    _detail: PersonDetail,
     service: Service,
 ) -> DataEnvelope[ExecutionRead]:
     """Retries one failed run. Anything that already succeeded is not sent again."""
@@ -260,6 +307,9 @@ async def stats(
     tenant: Tenant,
     _scope: Annotated[object, Depends(view_access)],
     service: Service,
+    seen: Seen,
     days: Annotated[int, Query(ge=1, le=180)] = 30,
 ) -> DataEnvelope[StatsRead]:
-    return DataEnvelope(data=await service.stats(tenant.company_id, days=days), meta=_meta())
+    return DataEnvelope(
+        data=await service.stats(tenant.company_id, days=days, visibility=seen), meta=_meta()
+    )

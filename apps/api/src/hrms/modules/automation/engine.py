@@ -51,6 +51,9 @@ MAX_ATTEMPTS = 3
 #: another worker; that is safe because delivery is claimed per subject, not per sweep.
 SWEEP_LEASE_SECONDS = 1200
 ACTION_NOTIFY = "notify_in_app"
+#: Recorded on a rule's history when the company has no usable time zone, so "today" cannot be
+#: decided and the rule cannot run. Never a success.
+SKIP_NO_TIMEZONE = "no_valid_company_timezone"
 RETENTION_DAYS = 180
 _MAX_KEY_LENGTH = 190
 
@@ -195,8 +198,8 @@ async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSu
     if not rules:
         return summary
     if zone is None:
-        summary.skipped = "no_valid_company_timezone"
-        safe_log(_logger.warning, "automation.skipped_no_timezone", company_id=str(company_id))
+        summary.skipped = SKIP_NO_TIMEZONE
+        await _record_timezone_skips(company_id, rules, now, summary)
         return summary
     local_now = now.astimezone(zone)
     for rule in rules:
@@ -212,6 +215,54 @@ async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSu
                 **safe_error(exc),
             )
     return summary
+
+
+async def _record_timezone_skips(
+    company_id: UUID, rules: list[RuleSnapshot], now: datetime, summary: RunSummary
+) -> None:
+    """Makes "this company's rules cannot run" visible on each enabled rule's history.
+
+    The business date is undecidable without a time zone, and UTC is never substituted for it. The
+    history row is therefore only an operational marker: a `SKIPPED` sweep carrying the reason,
+    dated with the UTC calendar day on which it was noticed, under its own key kind (`TZSKIP`) so
+    it can never occupy a real sweep's key. One row per rule per day, however many 15-minute ticks
+    find the same problem, so neither the history nor the log fills up. It is not a success, and
+    the stats screen lists the rule as needing attention. Once the zone is fixed the rule runs
+    normally; nothing about its business dates is changed."""
+    day = now.astimezone(UTC).date()
+    async with session_scope(company_id=str(company_id)) as session:
+        for rule in rules:
+            template = get_template(rule.template_code)
+            if template is None:
+                continue
+            key = _key(rule.id, template, "TZSKIP", "-", day.isoformat())
+            inserted = (
+                await session.execute(
+                    text(
+                        "INSERT INTO automation_execution (id, company_id, rule_id, "
+                        "idempotency_key, subject_type, subject_id, business_date, status, "
+                        "skip_reason, started_at, finished_at) "
+                        "VALUES (:id, :cid, :rid, :key, 'RULE', NULL, :bd, 'SKIPPED', :why, "
+                        "now(), now()) ON CONFLICT (company_id, idempotency_key) DO NOTHING"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "cid": company_id,
+                        "rid": rule.id,
+                        "key": key,
+                        "bd": day,
+                        "why": SKIP_NO_TIMEZONE,
+                    },
+                )
+            ).rowcount  # type: ignore[attr-defined]
+            if inserted:
+                summary.count("timezone_skip_recorded")
+                safe_log(
+                    _logger.warning,
+                    "automation.skipped_no_timezone",
+                    company_id=str(company_id),
+                    rule_id=str(rule.id),
+                )
 
 
 async def _run_rule(

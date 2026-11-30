@@ -12,13 +12,15 @@ interface TemplateCardProps {
   template: AutomationTemplate;
   canManage: boolean;
   busy: boolean;
+  /** False for a caller who may not see any run status (branch-limited HR, branch managers). */
+  showRunStatus?: boolean;
   onOpen: () => void;
   onTurnOn: () => void;
   onTurnOff: () => void;
 }
 
 /** One automation in the library: what it does, whether it is on, and what it last did. */
-export function TemplateCard({ template, canManage, busy, onOpen, onTurnOn, onTurnOff }: TemplateCardProps) {
+export function TemplateCard({ template, canManage, busy, showRunStatus = true, onOpen, onTurnOn, onTurnOff }: TemplateCardProps) {
   const { rule, last_run: run } = template;
   const state = !rule ? "Not set up" : rule.enabled ? "On" : "Off";
   const tone = !rule ? "secondary" : rule.enabled ? "success" : "outline";
@@ -31,23 +33,26 @@ export function TemplateCard({ template, canManage, busy, onOpen, onTurnOn, onTu
             {template.title}
           </h3>
           <Badge variant={tone}>{state}</Badge>
-          {run && needsAttention(run.status) ? <Badge variant="warning">Needs attention</Badge> : null}
+          {showRunStatus && run && needsAttention(run.status, run.skip_reason) ? <Badge variant="warning">Needs attention</Badge> : null}
         </div>
         <p className="text-xs uppercase tracking-wide text-foreground-muted">{template.category}</p>
         <p className="text-sm text-foreground-secondary">{template.description}</p>
-        <div className="text-sm text-foreground-secondary" aria-label="Last check">
-          {run ? (
-            <p className="flex flex-wrap items-center gap-2">
-              <span>
-                Last check <CompanyDate value={run.business_date} />:
-              </span>
-              <RunStatusBadge status={run.status} />
-              <span>{lastRunSummary(run)}</span>
-            </p>
-          ) : (
-            <p>{rule?.enabled ? "Has not run yet." : "Has not run."}</p>
-          )}
-        </div>
+        {showRunStatus ? (
+          <div className="text-sm text-foreground-secondary" aria-label="Last check">
+            {run ? (
+              <p className="flex flex-wrap items-center gap-2">
+                <span>
+                  {run.date_is_utc_detection ? "Noticed" : "Last check"} <CompanyDate value={run.business_date} />
+                  {run.date_is_utc_detection ? " (UTC)" : ""}:
+                </span>
+                <RunStatusBadge status={run.status} />
+                <span>{lastRunSummary(run)}</span>
+              </p>
+            ) : (
+              <p>{rule?.enabled ? "Has not run yet." : "Has not run."}</p>
+            )}
+          </div>
+        ) : null}
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
           <Button type="button" variant="outline" size="sm" onClick={onOpen} disabled={busy}>
             {canManage ? (rule ? "Edit settings" : "Set up") : "View settings"}

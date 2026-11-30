@@ -192,7 +192,9 @@ export function HistoryPanel({
                   <TableRow key={row.id}>
                     <TableCell className="whitespace-nowrap text-xs">
                       <div className="font-medium text-foreground">
+                        {row.date_is_utc_detection ? "Noticed " : null}
                         <CompanyDate value={row.business_date} />
+                        {row.date_is_utc_detection ? " (UTC)" : null}
                       </div>
                       <div className="text-foreground-muted">{formatDateTime(row.created_at, timezone)}</div>
                     </TableCell>
@@ -202,8 +204,6 @@ export function HistoryPanel({
                         <span className="text-foreground-secondary">{subjectLabel("RULE")}</span>
                       ) : row.subject_name ? (
                         row.subject_name
-                      ) : row.details_withheld ? (
-                        <span className="text-foreground-muted">Hidden for your access</span>
                       ) : (
                         subjectLabel(row.subject_type)
                       )}
@@ -247,7 +247,7 @@ export function HistoryPanel({
 
 function checkDetail(row: AutomationExecution): string {
   const n = (key: string) => (typeof row.trace[key] === "number" ? (row.trace[key] as number) : 0);
-  const reason = reasonLabel(row.failure_code);
+  const reason = reasonLabel(row.failure_code ?? row.skip_reason);
   if (reason) return reason;
   const subjects = n("subjects");
   return subjects === 0 ? "Nobody needed a note." : `${subjects} checked, ${n("succeeded")} notified.`;

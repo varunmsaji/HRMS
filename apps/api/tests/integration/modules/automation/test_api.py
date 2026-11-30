@@ -285,56 +285,6 @@ async def test_listing_shows_the_saved_rule_and_the_last_run(
     assert "Sam" not in json.dumps(item["last_run"])  # counts only
 
 
-async def test_a_real_hr_administrator_sees_counts_and_settings_but_not_people(
-    worlds: list[s.World], admin_engine: AsyncEngine, client: AsyncClient, app_as_runtime_role: Any
-) -> None:
-    """The system HR_ADMIN role is limited to assigned branches everywhere else, but that
-    narrowing does not cover AUTOMATION.* codes, so the router withholds people itself."""
-    w = worlds[0]
-    sam = await s.add_employee(
-        admin_engine,
-        w,
-        "Sam Soon",
-        status="PROBATION",
-        probation_end=s.TODAY + timedelta(days=2),
-        manager_id=w.manager_id,
-    )
-    await s.add_rule(admin_engine, w, "PROBATION_ENDING")
-    hr = await s.hr_admin_user(admin_engine, w)
-    async with app_as_runtime_role():
-        await engine.run_company(w.company_id, now=s.NOW)
-        admin_view = (await client.get(API + "/executions?kind=subject", headers=w.headers)).json()
-        hr_view = await client.get(API + "/executions", headers=hr)
-        assert hr_view.status_code == 200 and hr_view.json()["pagination"]["total"] == 2
-        blob = json.dumps(hr_view.json())
-        assert str(sam) not in blob and "Sam Soon" not in blob
-        people = [r for r in hr_view.json()["data"] if r["subject_type"] != "RULE"]
-        assert people[0]["subject_id"] is None and people[0]["details_withheld"] is True
-        assert people[0]["status"] == "SUCCEEDED"  # the outcome is still visible
-        assert admin_view["data"][0]["subject_id"] == str(sam)
-        assert admin_view["data"][0]["subject_name"] == "Sam Soon"
-        assert admin_view["data"][0]["details_withheld"] is False
-
-        url = API + "/templates/PROBATION_ENDING/dry-run"
-        hr_dry = (await client.post(url, headers=hr, json={"params": {"lead_days": 60}})).json()[
-            "data"
-        ]
-        assert hr_dry["total"] == 1 and hr_dry["items"] == [] and hr_dry["details_withheld"]
-        adm_dry = (
-            await client.post(url, headers=w.headers, json={"params": {"lead_days": 60}})
-        ).json()["data"]
-        assert len(adm_dry["items"]) == 1 and adm_dry["details_withheld"] is False
-
-        for path in ("/templates", "/stats"):
-            assert (await client.get(API + path, headers=hr)).status_code == 200
-        lib = (await client.get(API + "/templates", headers=hr)).json()["data"]
-        probation = next(t for t in lib if t["code"] == "PROBATION_ENDING")
-        assert probation["rule"]["enabled"] and probation["last_run"]["summary"]["subjects"] == 1
-        assert (
-            await client.put(API + "/rules/PROBATION_ENDING", headers=hr, json={"params": {}})
-        ).status_code == 403
-
-
 async def test_a_custom_role_granted_view_sees_people_as_granted(
     worlds: list[s.World], admin_engine: AsyncEngine, client: AsyncClient, app_as_runtime_role: Any
 ) -> None:
@@ -352,7 +302,7 @@ async def test_a_custom_role_granted_view_sees_people_as_granted(
     async with app_as_runtime_role():
         await engine.run_company(w.company_id, now=s.NOW)
         rows = (await client.get(API + "/executions?kind=subject", headers=viewer)).json()["data"]
-    assert rows[0]["subject_id"] == str(sam) and rows[0]["details_withheld"] is False
+    assert rows[0]["subject_id"] == str(sam)
 
 
 # ------------------------------------------------------------------------------ company isolation

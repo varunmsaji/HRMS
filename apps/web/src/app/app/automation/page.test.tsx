@@ -64,7 +64,7 @@ const RULE = {
   updated_at: "2026-11-30T09:00:00Z",
 };
 
-const STATS: AutomationStats = { days: 30, by_status: {}, rules_needing_attention: [] };
+const STATS: AutomationStats = { days: 30, by_status: {}, rules_needing_attention: [], visibility: "full" };
 
 function serve(templates: AutomationTemplate[], stats: AutomationStats = STATS) {
   get.mockImplementation(async (path: string) => {
@@ -75,7 +75,7 @@ function serve(templates: AutomationTemplate[], stats: AutomationStats = STATS) 
 }
 
 function dry(over: Partial<DryRunResult> = {}): DryRunResult {
-  return { business_date: "2026-11-30", total: 0, truncated: false, items: [], details_withheld: false, ...over };
+  return { business_date: "2026-11-30", total: 0, truncated: false, items: [], ...over };
 }
 
 beforeEach(() => {
@@ -88,7 +88,7 @@ afterEach(cleanup);
 describe("Automation Centre library", () => {
   it("lists each automation with whether it is on and what it last did", async () => {
     serve([
-      template({ rule: { ...RULE, enabled: true }, last_run: { status: "SUCCEEDED", business_date: "2026-11-30", finished_at: null, summary: { subjects: 2, succeeded: 2 } } }),
+      template({ rule: { ...RULE, enabled: true }, last_run: { status: "SUCCEEDED", business_date: "2026-11-30", finished_at: null, summary: { subjects: 2, succeeded: 2 }, skip_reason: null, date_is_utc_detection: false } }),
       template({ code: "MISSING_PUNCH", title: "Missing punch reminder" }),
     ]);
     render(<AutomationPage />);
@@ -103,11 +103,11 @@ describe("Automation Centre library", () => {
 
   it("warns, in words, about an automation whose last check did not finish", async () => {
     serve(
-      [template({ rule: { ...RULE, enabled: true }, last_run: { status: "PARTIAL", business_date: "2026-11-30", finished_at: null, summary: { subjects: 3, succeeded: 2, failed: 1 } } })],
+      [template({ rule: { ...RULE, enabled: true }, last_run: { status: "PARTIAL", business_date: "2026-11-30", finished_at: null, summary: { subjects: 3, succeeded: 2, failed: 1 }, skip_reason: null, date_is_utc_detection: false } })],
       { ...STATS, by_status: { FAILED: 1 }, rules_needing_attention: ["PROBATION_ENDING"] },
     );
     render(<AutomationPage />);
-    expect(await screen.findByText(/did not finish cleanly/)).toHaveTextContent("Probation ending reminder");
+    expect(await screen.findByText(/did not run or finish cleanly/)).toHaveTextContent("Probation ending reminder");
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
     expect(screen.getByText(/2 notified, 1 failed/)).toBeInTheDocument();
   });
@@ -275,7 +275,7 @@ describe("a person who may only view", () => {
 
   it("sees settings and can preview, but has nothing to save or switch", async () => {
     serve([template({ rule: { ...RULE, enabled: true } })]);
-    post.mockResolvedValue(dry({ total: 3, details_withheld: true }));
+    post.mockResolvedValue(dry({ total: 3 }));
     const user = userEvent.setup();
     render(<AutomationPage />);
     expect(await screen.findByRole("heading", { name: "Probation ending reminder" })).toBeInTheDocument();
@@ -287,7 +287,86 @@ describe("a person who may only view", () => {
     expect(within(dialog).getByText(/only an administrator can change them/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Preview" }));
     expect(await within(dialog).findByText(/3 notes would be sent today/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/hidden for your level of access/)).toBeInTheDocument();
+  });
+});
+
+describe("a company-wide HR administrator (status only)", () => {
+  beforeEach(() => can.mockReturnValue(false));
+  const STATUS: AutomationStats = { days: 30, by_status: {}, rules_needing_attention: [], visibility: "status" };
+  const enabled = () =>
+    template({
+      rule: { ...RULE, enabled: true },
+      last_run: { status: "SUCCEEDED", business_date: "2026-11-30", finished_at: null, summary: {}, skip_reason: null, date_is_utc_detection: false },
+    });
+
+  it("sees the last-run status, but no History, Preview, totals or counts", async () => {
+    serve([enabled()], STATUS);
+    const user = userEvent.setup();
+    render(<AutomationPage />);
+    expect(await screen.findByRole("heading", { name: "Probation ending reminder" })).toBeInTheDocument();
+    expect(screen.getByText("Done")).toBeInTheDocument(); // the status
+    expect(screen.queryByText(/Nobody needed a note|notified|checked/)).not.toBeInTheDocument(); // no counts
+    expect(screen.queryByRole("tab", { name: "History" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/people? handled/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "View settings" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("is told to ask an administrator when a rule needs attention", async () => {
+    serve([enabled()], { ...STATUS, rules_needing_attention: ["PROBATION_ENDING"] });
+    render(<AutomationPage />);
+    expect(await screen.findByText(/did not run or finish cleanly/)).toHaveTextContent("Ask a company administrator");
+    expect(screen.queryByText(/Open History/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a branch-limited HR administrator or branch manager (no run information)", () => {
+  beforeEach(() => can.mockReturnValue(false));
+  const NONE: AutomationStats = { days: 30, by_status: {}, rules_needing_attention: [], visibility: "none" };
+
+  it("sees rule settings only: no status, last check, History, Preview or totals", async () => {
+    serve([template({ rule: { ...RULE, enabled: true }, last_run: null })], NONE);
+    const user = userEvent.setup();
+    render(<AutomationPage />);
+    expect(await screen.findByRole("heading", { name: "Probation ending reminder" })).toBeInTheDocument();
+    expect(screen.getByText("On")).toBeInTheDocument(); // the rule's own setting
+    expect(screen.queryByLabelText("Last check")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Has not run/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "History" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/people? handled/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "View settings" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("shows no attention banner even if the server sent a rule code", async () => {
+    serve([template({ rule: { ...RULE, enabled: true }, last_run: null })], { ...NONE, rules_needing_attention: ["PROBATION_ENDING"] });
+    render(<AutomationPage />);
+    await screen.findByRole("heading", { name: "Probation ending reminder" });
+    expect(screen.queryByText(/did not run or finish cleanly/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a company whose time zone is not usable", () => {
+  it("shows the reason on the card and asks for attention, never as a success", async () => {
+    serve(
+      [template({
+        rule: { ...RULE, enabled: true },
+        last_run: { status: "SKIPPED", business_date: "2026-11-30", finished_at: null, summary: {}, skip_reason: "no_valid_company_timezone", date_is_utc_detection: true },
+      })],
+      { ...STATS, rules_needing_attention: ["PROBATION_ENDING"] },
+    );
+    render(<AutomationPage />);
+    expect(await screen.findByText(/time zone is missing or not valid/)).toBeInTheDocument();
+    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(screen.queryByText("Done")).not.toBeInTheDocument();
+    // The date is the UTC day it was noticed, never presented as the company's business date.
+    expect(screen.getByLabelText("Last check")).toHaveTextContent(/Noticed .*\(UTC\)/);
+    expect(screen.queryByText(/Last check 30/)).not.toBeInTheDocument();
   });
 });
 
@@ -307,7 +386,7 @@ describe("history", () => {
     started_at: null,
     finished_at: null,
     created_at: "2026-11-30T10:00:00Z",
-    details_withheld: false,
+    date_is_utc_detection: false,
     ...over,
   });
   const pagination = { page: 1, per_page: 20, total: 3, total_pages: 1, next_cursor: null };
@@ -351,11 +430,21 @@ describe("history", () => {
     expect(await screen.findByText("This run cannot be retried")).toBeInTheDocument();
   });
 
-  it("hides people from a viewer who may not see them, but not the outcome", async () => {
-    await openHistory([row({ subject_name: null, subject_id: null, details_withheld: true })]);
-    expect(await screen.findByText("Hidden for your access")).toBeInTheDocument();
-    expect(screen.queryByText("Sam Soon")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("table")).getByText("Failed")).toBeInTheDocument();
+  it("explains a skipped daily check caused by the company's time zone", async () => {
+    await openHistory([
+      row({
+        subject_type: "RULE",
+        subject_id: null,
+        subject_name: null,
+        status: "SKIPPED",
+        failure_code: null,
+        skip_reason: "no_valid_company_timezone",
+        date_is_utc_detection: true,
+      }),
+    ]);
+    expect(await screen.findByText(/time zone is missing or not valid/)).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("Skipped")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText(/Noticed .*\(UTC\)/)).toBeInTheDocument();
   });
 
   it("offers no retry to someone who cannot manage", async () => {
