@@ -29,7 +29,7 @@ from hrms.modules.automation import (
 
 async def _list_active_company_ids() -> list[UUID]:
     async with session_scope() as session:
-        stmt = select(Company.id).where(Company.status.in_(("TRIAL", "ACTIVE")))
+        stmt = select(Company.id).where(Company.status.in_(engine.SCHEDULED_COMPANY_STATUSES))
         return list((await session.execute(stmt)).scalars().all())
 
 
@@ -53,14 +53,23 @@ def run_due() -> int:
     return queued
 
 
+async def _list_all_company_ids() -> list[UUID]:
+    """Every company, whatever its status: housekeeping must reach a suspended or closed company
+    too (its unfinished sweeps would otherwise read "in progress" for ever, and its history would
+    never age out). The `company` table is not tenant-scoped, so this reads across companies."""
+    async with session_scope() as session:
+        return list((await session.execute(select(Company.id))).scalars().all())
+
+
 @celery_app.task(  # type: ignore[untyped-decorator]
     name="automation.purge_company", **COMPANY_TASK_LIMITS, **IDEMPOTENT_TASK_OPTIONS
 )
 def purge_company(company_id: str) -> int:
-    return run_task(engine.purge_company(UUID(company_id)))
+    """One company's daily housekeeping: expire stale unfinished sweeps, then drop old history."""
+    return run_task(engine.housekeep_company(UUID(company_id)))
 
 
 @celery_app.task(name="automation.run_retention", **FANOUT_TASK_LIMITS)  # type: ignore[untyped-decorator]
 def run_retention() -> int:
-    """Beat-scheduled daily: drops execution history older than the retention period."""
-    return dispatch_per_company(purge_company, run_task(_list_active_company_ids()))
+    """Beat-scheduled daily: housekeeping for every company (not only the active ones)."""
+    return dispatch_per_company(purge_company, run_task(_list_all_company_ids()))

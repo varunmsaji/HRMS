@@ -16,36 +16,54 @@ Safety properties (each has a test in `tests/integration/modules/automation/test
   execution that already succeeded, skips an action whose row says it succeeded, and `notify`'s own
   per-recipient dedupe key stops a duplicate notification even if both of those were lost.
 * **Dry run writes nothing.** It runs in a read-only transaction and never reaches `notify`.
+* **No subject cap, no starvation.** A sweep reads its subjects one page at a time in a stable
+  order (`AutomationTemplate.find_subject_page`) and delivers until a time budget is spent. If
+  pages remain it ends `PENDING` with `trace.phase = "continuing"`, which the next tick claims
+  again; it rescans from the first page and skips what is already finished (one batched lookup per
+  page), so there is no stored cursor to go stale. `SUCCEEDED` is written only after the last page.
+  An attempt is spent only by a claim that made no progress since the one before it, so a long
+  sweep (or a worker that dies after delivering some people) is never marked `DEAD` for working.
 * **Notify only.** There is one action, `notify_in_app`. A template's reads run in a read-only
   transaction, so no template can change attendance, leave, payroll or employment data.
 """
 
 import json
 import time as _time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.core.audit.service import AuditService
 from hrms.core.db.session import session_scope
+from hrms.core.observability.classification import error_category
 from hrms.core.observability.logging import get_logger, safe_error, safe_log
 from hrms.core.observability.metrics import (
+    AUTOMATION_DELIVERY_FAILURES,
     AUTOMATION_EXECUTIONS,
+    AUTOMATION_RETRIES,
+    AUTOMATION_RULE_ERRORS,
     AUTOMATION_RULE_SKIPS,
+    AUTOMATION_RUN_EVENTS,
+    AUTOMATION_SWEEP_ERRORS,
     AUTOMATION_SWEEP_SECONDS,
     AUTOMATION_SWEEPS,
+    AUTOMATION_SWEEPS_UNFINISHED,
 )
 from hrms.modules.automation.lookups import TimezoneUnavailableError
 from hrms.modules.automation.templates import (
     DRY_RUN_LIMIT,
-    MAX_SUBJECTS_PER_SWEEP,
+    PAGE_SIZE,
+    SINGLE_PAGE_LIMIT,
     AutomationTemplate,
+    DiscoveryLimitExceededError,
     Subject,
     TemplateParams,
     get_template,
@@ -63,10 +81,42 @@ SWEEP_LEASE_SECONDS = 1200
 #: worker that dies stops renewing and its lease lapses `SWEEP_LEASE_SECONDS` after the last
 #: renewal, at which point the next tick retakes the sweep.
 LEASE_RENEW_SECONDS = 30
+#: Time one `run_company` task spends delivering, shared fairly across the company's rules.
+#: Provisional and unvalidated (see SCALE_AND_BATCHING_DESIGN.md): below the 1200 s lease, the
+#: 1500 s soft and 1800 s hard task limits, and below the 900 s tick, so a run ends before the next.
+TASK_BUDGET_SECONDS = 600
+#: A new page is not started this close to the end of the budget.
+PAGE_MARGIN_SECONDS = 60
+#: Scanning pages that need no delivery (everyone there is already finished) may run this long past
+#: the delivery budget, so a tail of finished subjects, or an empty last page, is read to its end
+#: and the sweep is not left "continuing" with nothing to do. The delivery budget and the date are
+#: checked only when there is a real, undelivered subject in front of the run.
+SCAN_GRACE_SECONDS = 60
+#: How long after a sweep expired unfinished its rule stays under "needs attention".
+EXPIRED_ATTENTION_HOURS = 24
+FAIL_RULE_DISABLED = "rule_disabled"
+#: A preview runs inside an HTTP request, so it reads at most this many pages and this long, and
+#: every statement is cut off after `SCAN_STATEMENT_TIMEOUT_MS`. When it stops early its total is a
+#: lower bound and is reported as one (`exact = False`, never presented as a total). Provisional.
+DRY_RUN_MAX_PAGES = 20
+DRY_RUN_MAX_SECONDS = 8.0
+#: A manual retry looks one person up the same way, with more room (it is rare and deliberate).
+RETRY_MAX_PAGES = 200
+RETRY_MAX_SECONDS = 30.0
+SCAN_STATEMENT_TIMEOUT_MS = 5_000
+#: Optional cap on subjects delivered in one run, to pace push load. `None` = no cap.
+MAX_SUBJECTS_PER_RUN: int | None = None
+#: `trace.phase` of a sweep that stopped with pages still to scan. It is stored as `PENDING`, which
+#: nothing reads as a problem; only a sweep that stays unfinished past its business date is.
+PHASE_CONTINUING = "continuing"
+FAIL_DISCOVERY_LIMIT = "discovery_limit"
+FAIL_EXPIRED = "expired_unfinished"
 ACTION_NOTIFY = "notify_in_app"
 #: Recorded on a rule's history when the company has no usable time zone, so "today" cannot be
 #: decided and the rule cannot run. Never a success.
 SKIP_NO_TIMEZONE = "no_valid_company_timezone"
+#: Company statuses the scheduler runs (`tasks._list_active_company_ids`).
+SCHEDULED_COMPANY_STATUSES = ("TRIAL", "ACTIVE")
 #: Other reasons a rule cannot run, each recorded as a visible `SKIPPED` marker on the rule's
 #: history (one per rule, reason and day) and listed under "needs attention". The rule stays as it
 #: is, except an unsupported template version, which also switches the rule off (see `_check_rule`).
@@ -141,9 +191,15 @@ class DryRunItem:
 @dataclass(frozen=True)
 class DryRunResult:
     business_date: date
+    #: People found. A lower bound when `exact` is false.
     total: int
     truncated: bool
     items: list[DryRunItem]
+    #: `False` when the preview stopped before reading everyone: `total` is then "at least".
+    exact: bool = True
+    #: Why it stopped early: `pages`, `time` or `timeout`; `None` when it read everyone.
+    stopped_because: str | None = None
+    pages: int = 0
 
 
 def _key(rule_id: UUID, kind: str, ident: object, period: str) -> str:
@@ -166,6 +222,25 @@ def sweep_key(rule_id: UUID, business_date: date) -> str:
 
 def subject_key(rule_id: UUID, subject: Subject) -> str:
     return _key(rule_id, subject.subject_type, subject.subject_id, subject.period)
+
+
+def _template_label(code: str) -> str:
+    """A metric label for a stored template code: the code when this build registers it, otherwise
+    `unknown`. The stored value is data, so it never becomes a label as it is."""
+    return code if get_template(code) is not None else "unknown"
+
+
+async def _mark_continuing(rule_id: UUID, template: str) -> None:
+    """Leave (or refresh) this rule's continuing-sweep marker; never raises (see `heartbeat`)."""
+    from hrms.modules.automation import heartbeat
+
+    await heartbeat.arecord_continuing(rule_id, template)
+
+
+async def _unmark_continuing(rule_id: UUID) -> None:
+    from hrms.modules.automation import heartbeat
+
+    await heartbeat.aclear_continuing(rule_id)
 
 
 async def _read_only(session: AsyncSession) -> None:
@@ -202,9 +277,17 @@ def _parse_params(template: AutomationTemplate, raw: dict[str, Any]) -> Template
 # ------------------------------------------------------------------------------------ run loop
 
 
-async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSummary:
-    """One scheduler tick for one company: runs every enabled rule that is due."""
+async def run_company(
+    company_id: UUID, *, now: datetime | None = None, budget_seconds: float | None = None
+) -> RunSummary:
+    """One scheduler tick for one company: runs every enabled rule that is due.
+
+    `budget_seconds` is the whole task's delivery time, shared by the rules: each gets the time
+    left divided by the rules still to run, so one large rule cannot starve the others and time a
+    rule does not use passes to the next."""
     now = now or datetime.now(UTC)
+    t0 = _time.monotonic()
+    deadline = t0 + (TASK_BUDGET_SECONDS if budget_seconds is None else budget_seconds)
     summary = RunSummary(company_id)
     async with session_scope(company_id=str(company_id)) as session:
         await _read_only(session)
@@ -228,6 +311,13 @@ async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSu
         for r in rows
     ]
     summary.rules_considered = len(rules)
+    # Whether or not any rule is enabled: a sweep left unfinished by a rule that was switched
+    # off (or by a company that had nothing enabled since) must not look "in progress" for ever.
+    # Without a usable time zone no sweep can be carried on, so every continuing one ends now (its
+    # marker would otherwise read as a stalled check until it expired by itself).
+    await _expire_unfinished(
+        company_id, None if zone is None else now.astimezone(zone).date(), summary
+    )
     if not rules:
         return summary
     if zone is None:
@@ -235,11 +325,20 @@ async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSu
         await _record_timezone_skips(company_id, rules, now, summary)
         return summary
     local_now = now.astimezone(zone)
-    for rule in rules:
+
+    def clock() -> datetime:
+        """The company-local time now, moving with the run (so a test's fixed `now` still works)."""
+        return local_now + timedelta(seconds=_time.monotonic() - t0)
+
+    for index, rule in enumerate(rules):
+        share = max(0.0, deadline - _time.monotonic()) / (len(rules) - index)
         try:
-            await _run_rule(company_id, rule, local_now, summary)
+            await _run_rule(company_id, rule, local_now, summary, _time.monotonic() + share, clock)
         except Exception as exc:  # noqa: BLE001 - one rule never stops the others
             summary.count("rule_error")
+            AUTOMATION_RULE_ERRORS.labels(
+                _template_label(rule.template_code), error_category(exc)
+            ).inc()
             safe_log(
                 _logger.error,
                 "automation.rule_failed",
@@ -248,6 +347,79 @@ async def run_company(company_id: UUID, *, now: datetime | None = None) -> RunSu
                 **safe_error(exc),
             )
     return summary
+
+
+async def close_continuing_sweeps(
+    session: AsyncSession, company_id: UUID, rule_id: UUID, template_code: str
+) -> int:
+    """A rule was switched off: its unfinished (continuing) sweep for today is closed as `PARTIAL`
+    with `rule_disabled`, so History says what happened instead of "in progress" until tomorrow.
+    Switching the rule on again the same day lets that sweep be claimed and carry on."""
+    closed = await session.execute(
+        text(
+            "UPDATE automation_execution SET status = 'PARTIAL', failure_code = :why, "
+            "finished_at = now(), locked_until = NULL, lease_token = NULL, updated_at = now() "
+            "WHERE company_id = :cid AND rule_id = :rid AND subject_type = 'RULE' "
+            "AND status = 'PENDING' AND trace ->> 'phase' = :phase"
+        ),
+        {"cid": company_id, "rid": rule_id, "why": FAIL_RULE_DISABLED, "phase": PHASE_CONTINUING},
+    )
+    count = int(closed.rowcount or 0)  # type: ignore[attr-defined]
+    if count:
+        AUTOMATION_SWEEPS_UNFINISHED.labels(
+            _template_label(template_code), FAIL_RULE_DISABLED
+        ).inc()
+        await _unmark_continuing(rule_id)
+    return count
+
+
+async def _expire_unfinished(company_id: UUID, today: date | None, summary: RunSummary) -> None:
+    """Ends, as visibly unfinished, a continuing sweep whose business date has passed.
+
+    A sweep is only ever claimed for the company's current date, so one left `PENDING` from an
+    earlier day would otherwise sit there looking healthy for ever. It becomes `PARTIAL` with
+    `expired_unfinished`: that is listed under needs attention and counted as unhealthy.
+
+    `today=None` is for a company that cannot carry a sweep on at all (no usable time zone, or one
+    the scheduler no longer runs): the current date cannot be decided or will never come, so every
+    continuing sweep of the company ends now instead of waiting for a day that is never calculated.
+    Same terminal state and reason as above; a company put right the same day can still reclaim
+    it."""
+    date_filter = "" if today is None else "AND e.business_date < :today "
+    params: dict[str, Any] = {"cid": company_id, "why": FAIL_EXPIRED, "phase": PHASE_CONTINUING}
+    if today is not None:
+        params["today"] = today
+    async with session_scope(company_id=str(company_id)) as session:
+        expired = (
+            await session.execute(
+                text(
+                    "UPDATE automation_execution e SET status = 'PARTIAL', failure_code = :why, "
+                    "finished_at = now(), locked_until = NULL, lease_token = NULL, "
+                    "updated_at = now() FROM automation_rule r "
+                    "WHERE e.company_id = :cid AND r.id = e.rule_id "
+                    "AND r.company_id = e.company_id "
+                    "AND e.subject_type = 'RULE' AND e.status = 'PENDING' "
+                    "AND e.trace ->> 'phase' = :phase " + date_filter + "RETURNING e.rule_id, "
+                    "r.template_code"
+                ),
+                params,
+            )
+        ).all()
+    for row in expired:
+        label = _template_label(row.template_code)  # a stored code is data, never a label as it is
+        summary.count("sweep_expired_unfinished")
+        AUTOMATION_SWEEPS.labels(label, "PARTIAL").inc()
+        AUTOMATION_SWEEPS_UNFINISHED.labels(label, FAIL_EXPIRED).inc()
+        await _unmark_continuing(row.rule_id)
+        safe_log(
+            _logger.warning,
+            "automation.sweep_unhealthy",
+            company_id=str(company_id),
+            rule_id=str(row.rule_id),
+            template=row.template_code,
+            status="PARTIAL",
+            failure=FAIL_EXPIRED,
+        )
 
 
 async def _record_marker(
@@ -357,6 +529,9 @@ async def _switch_off_outdated_rule(
     ).first()
     if flipped is None:
         return
+    # Same as an administrator's switch-off: today's continuing sweep is closed as `PARTIAL` /
+    # `rule_disabled` and its marker cleared, so it cannot read as a stalled check afterwards.
+    await close_continuing_sweeps(session, company_id, rule.id, rule.template_code)
     await AuditService().record(
         session,
         company_id=company_id,
@@ -374,8 +549,28 @@ async def _switch_off_outdated_rule(
     )
 
 
+async def _finished_keys(session: AsyncSession, company_id: UUID, keys: list[str]) -> set[str]:
+    """Which of these subjects are already finished for good (`SUCCEEDED`, `SKIPPED`, `DEAD`).
+    One query for a page, on the unique `(company_id, idempotency_key)` index."""
+    if not keys:
+        return set()
+    rows = await session.execute(
+        text(
+            "SELECT idempotency_key FROM automation_execution WHERE company_id = :cid "
+            "AND idempotency_key = ANY(:keys) AND status IN ('SUCCEEDED', 'SKIPPED', 'DEAD')"
+        ),
+        {"cid": company_id, "keys": keys},
+    )
+    return set(rows.scalars())
+
+
 async def _run_rule(
-    company_id: UUID, rule: RuleSnapshot, local_now: datetime, summary: RunSummary
+    company_id: UUID,
+    rule: RuleSnapshot,
+    local_now: datetime,
+    summary: RunSummary,
+    deadline: float,
+    clock: Callable[[], datetime],
 ) -> None:
     reason, template, params = _check_rule(rule)
     if reason is not None:
@@ -398,6 +593,11 @@ async def _run_rule(
         summary.count("not_due")
         return
     business_date = local_now.date()
+    if _time.monotonic() >= deadline - PAGE_MARGIN_SECONDS:
+        # No time left this run. Nothing is claimed, so no attempt is spent.
+        summary.count("deferred_no_budget")
+        AUTOMATION_RUN_EVENTS.labels(template.code, "deferred_no_budget").inc()
+        return
     token = await _claim_sweep(company_id, rule.id, business_date, template.version, template.code)
     if token is None:
         summary.count("sweep_not_claimed")
@@ -406,48 +606,79 @@ async def _run_rule(
     summary.rules_run += 1
     counts: dict[str, int] = {}
     failure: str | None = None
-    total = 0
+    scanned = pages = delivered_this_run = 0
+    stopped: str | None = None
     try:
-        async with session_scope(company_id=str(company_id)) as session:
-            await _read_only(session)
-            subjects = await template.find_subjects(session, company_id, params, business_date)
-        total = len(subjects)
-        if total > MAX_SUBJECTS_PER_SWEEP:
-            # A rule that matches this many people is almost certainly a mistake. Fail closed:
-            # send nothing, and let the administrator see it in the history.
-            failure = "too_many_subjects"
-            safe_log(
-                _logger.error,
-                "automation.too_many_subjects",
-                company_id=str(company_id),
-                rule_id=str(rule.id),
-                subjects=total,
-            )
-        else:
-            # Renew at once on the first subject: discovery may have used much of the lease.
-            renewed = _time.monotonic() - LEASE_RENEW_SECONDS
-            for subject in subjects:
+        cursor: str | None = None
+        renewed = _time.monotonic() - LEASE_RENEW_SECONDS  # renew at once, before the first page
+        while True:
+            if pages and _time.monotonic() >= deadline + SCAN_GRACE_SECONDS:
+                stopped = "budget"  # even finished pages have been scanned for too long
+                break
+            if _time.monotonic() - renewed >= LEASE_RENEW_SECONDS:
+                if not await _renew_lease(company_id, rule.id, token):
+                    _lease_lost(company_id, rule.id, template.code, summary)
+                    return
+                renewed = _time.monotonic()
+            async with session_scope(company_id=str(company_id)) as session:
+                await _read_only(session)
+                page = await template.find_subject_page(
+                    session, company_id, params, business_date, cursor, PAGE_SIZE
+                )
+                keys = [subject_key(rule.id, s) for s in page.subjects]
+                finished = await _finished_keys(session, company_id, keys)
+            pages += 1
+            if not template.paged and len(page.subjects) > SINGLE_PAGE_LIMIT:
+                raise DiscoveryLimitExceededError  # noqa: TRY301 - handled just below
+            scanned += len(page.subjects)
+            for subject, key in zip(page.subjects, keys, strict=True):
+                if key in finished:
+                    counts["done"] = counts.get("done", 0) + 1
+                    summary.count("done")
+                    continue
+                if _time.monotonic() >= deadline:
+                    stopped = "budget"
+                    break
+                if clock().date() != business_date:
+                    # The company's day rolled over mid-run: date-based keys must not mix two days.
+                    stopped = "date"
+                    break
+                if MAX_SUBJECTS_PER_RUN is not None and delivered_this_run >= MAX_SUBJECTS_PER_RUN:
+                    stopped = "cap"
+                    break
                 if _time.monotonic() - renewed >= LEASE_RENEW_SECONDS:
                     if not await _renew_lease(company_id, rule.id, token):
                         # Another worker owns the sweep now (this one stalled past its lease).
-                        # Stop at once: it will finish the work, and each person is claimed per
-                        # subject anyway, so nothing already done is repeated.
-                        summary.count("sweep_lease_lost")
-                        safe_log(
-                            _logger.warning,
-                            "automation.sweep_lease_lost",
-                            company_id=str(company_id),
-                            rule_id=str(rule.id),
-                        )
+                        # Stop at once: each person is claimed per subject, so nothing already
+                        # done is repeated.
+                        _lease_lost(company_id, rule.id, template.code, summary)
                         return
                     renewed = _time.monotonic()
                 outcome = await deliver_subject(
                     company_id, rule.id, template, params, subject, business_date
                 )
+                delivered_this_run += 1
                 counts[outcome] = counts.get(outcome, 0) + 1
                 summary.count(outcome)
+            if stopped is not None:
+                break
+            if page.next_cursor is None:
+                break
+            cursor = page.next_cursor
+    except DiscoveryLimitExceededError:
+        failure = FAIL_DISCOVERY_LIMIT
+        AUTOMATION_SWEEP_ERRORS.labels(template.code, FAIL_DISCOVERY_LIMIT).inc()
+        safe_log(
+            _logger.error,
+            "automation.discovery_limit",
+            company_id=str(company_id),
+            rule_id=str(rule.id),
+            template=template.code,
+            limit=SINGLE_PAGE_LIMIT,
+        )
     except Exception as exc:  # noqa: BLE001 - recorded on the sweep, retried next tick
         failure = "discovery_or_delivery_error"
+        AUTOMATION_SWEEP_ERRORS.labels(template.code, error_category(exc)).inc()
         safe_log(
             _logger.error,
             "automation.sweep_error",
@@ -455,31 +686,67 @@ async def _run_rule(
             rule_id=str(rule.id),
             **safe_error(exc),
         )
-    if failure is not None:
+    if failure == FAIL_DISCOVERY_LIMIT:
+        status = "DEAD"  # deterministic: another attempt would find the same thing
+    elif failure is not None:
         status = "FAILED"
+    elif stopped is not None:
+        status = "PENDING"  # more pages to scan: continues on the next tick, not a failure
     elif counts.get("failed", 0) or counts.get("busy", 0):
         status = "PARTIAL"
     else:
         status = "SUCCEEDED"
-    trace = {"subjects": total, **counts, "template_version": template.version}
-    await _finish_sweep(company_id, rule.id, token, status, failure, trace)
-    AUTOMATION_SWEEPS.labels(template.code, status).inc()
+    # `complete`: this run read the last page. Only such a sweep may ever become SUCCEEDED, here or
+    # through `_close_sweep_if_clear`; a sweep that stopped early (budget, date, error, limit) is
+    # never complete, and `discovered` (how many subjects there were) is known only then.
+    complete = status in ("SUCCEEDED", "PARTIAL")
+    trace: dict[str, Any] = {
+        "subjects": scanned,
+        "pages": pages,
+        **counts,
+        "template_version": template.version,
+        "complete": complete,
+    }
+    if complete:
+        trace["discovered"] = scanned
+    if status == "PENDING":
+        trace["phase"] = PHASE_CONTINUING
+        trace["stopped"] = stopped
+    await _finish_sweep(company_id, rule.id, token, status, failure, trace, business_date)
+    if status == "PENDING":
+        await _mark_continuing(rule.id, template.code)  # still moving: when it last did, and since
+    else:
+        await _unmark_continuing(rule.id)
+    AUTOMATION_SWEEPS.labels(
+        _template_label(template.code), "CONTINUING" if status == "PENDING" else status
+    ).inc()
     AUTOMATION_SWEEP_SECONDS.labels(template.code).observe(_time.monotonic() - started)
-    if status != "SUCCEEDED":
+    if status in ("FAILED", "PARTIAL", "DEAD"):
         # One line the host monitor and the on-call can find. Company-safe fields only: ids and
         # counts, never an employee, a name or notification text.
         safe_log(
-            _logger.error if status == "FAILED" else _logger.warning,
+            _logger.error if status in ("FAILED", "DEAD") else _logger.warning,
             "automation.sweep_unhealthy",
             company_id=str(company_id),
             rule_id=str(rule.id),
             template=template.code,
             status=status,
             failure=failure,
-            subjects=total,
+            subjects=scanned,
             failed=counts.get("failed", 0),
             busy=counts.get("busy", 0),
         )
+
+
+def _lease_lost(company_id: UUID, rule_id: UUID, template: str, summary: RunSummary) -> None:
+    summary.count("sweep_lease_lost")
+    AUTOMATION_RUN_EVENTS.labels(template, "lease_lost").inc()
+    safe_log(
+        _logger.warning,
+        "automation.sweep_lease_lost",
+        company_id=str(company_id),
+        rule_id=str(rule_id),
+    )
 
 
 async def _ensure_execution(
@@ -518,6 +785,25 @@ async def _ensure_execution(
     )
 
 
+async def _finished_count(
+    session: AsyncSession, company_id: UUID, rule_id: UUID, business_date: date
+) -> int:
+    """How many of this rule's subjects are finished well for `business_date`: the authoritative
+    measure of progress, read from rows each delivery has already committed."""
+    return int(
+        (
+            await session.execute(
+                text(
+                    "SELECT count(*) FROM automation_execution WHERE company_id = :cid "
+                    "AND rule_id = :rid AND business_date = :bd AND subject_type <> 'RULE' "
+                    "AND status IN ('SUCCEEDED', 'SKIPPED')"
+                ),
+                {"cid": company_id, "rid": rule_id, "bd": business_date},
+            )
+        ).scalar_one()
+    )
+
+
 async def _claim_sweep(
     company_id: UUID,
     rule_id: UUID,
@@ -525,7 +811,14 @@ async def _claim_sweep(
     template_version: int,
     template_code: str,
 ) -> str | None:
-    """Returns a lease token when this worker now owns the rule's sweep for `business_date`."""
+    """Returns a lease token when this worker now owns the rule's sweep for `business_date`.
+
+    `attempt` counts *consecutive claims that made no progress*. A claim is productive when more
+    subjects are finished now than when the previous claim began (`trace.done_at_last_claim`); that
+    is read from committed rows, so it holds even when the previous worker died mid-run without
+    writing anything. A productive claim restarts the count at 1; an unproductive one adds 1; and a
+    sweep that has used `MAX_ATTEMPTS` unproductive claims is `DEAD`. `trace.claims` keeps the
+    total."""
     key = sweep_key(rule_id, business_date)
     token = uuid4().hex
     async with session_scope(company_id=str(company_id)) as session:
@@ -539,20 +832,42 @@ async def _claim_sweep(
             business_date=business_date,
             template_version=template_version,
         )
-        # A sweep that has used all its attempts is finished for good, whatever state it died in.
+        done = await _finished_count(session, company_id, rule_id, business_date)
+        # A claim is a RETRY when the previous run failed, was partial, or was abandoned (its lease
+        # lapsed with the run unfinished). Taking up a healthy continuing check is not a retry.
+        before = (
+            await session.execute(
+                text(
+                    "SELECT status FROM automation_execution "
+                    "WHERE company_id = :cid AND idempotency_key = :key"
+                ),
+                {"cid": company_id, "key": key},
+            )
+        ).first()
+        is_retry = before is not None and before.status in ("FAILED", "PARTIAL", "RUNNING")
+        # Only a recorded baseline can make a claim productive: a row without one (made before this
+        # bookkeeping existed) keeps the plain "every claim spends an attempt" behaviour.
+        productive = (
+            "((trace -> 'done_at_last_claim') IS NOT NULL "
+            "AND CAST(:done AS integer) > (trace ->> 'done_at_last_claim')::integer)"
+        )
+        claimable = (
+            "AND (status IN ('PENDING', 'FAILED', 'PARTIAL') "
+            "     OR (status = 'RUNNING' AND locked_until < now())) "
+        )
+        # A sweep that has used all its unproductive attempts is finished for good.
         dead = await session.execute(
             text(
                 "UPDATE automation_execution SET status = 'DEAD', finished_at = now(), "
                 "locked_until = NULL, lease_token = NULL, updated_at = now() "
                 "WHERE company_id = :cid AND idempotency_key = :key AND attempt >= :max "
-                "AND (status IN ('PENDING', 'FAILED', 'PARTIAL') "
-                "     OR (status = 'RUNNING' AND locked_until < now()))"
+                f"AND NOT ({productive}) " + claimable
             ),
-            {"cid": company_id, "key": key, "max": MAX_ATTEMPTS},
+            {"cid": company_id, "key": key, "max": MAX_ATTEMPTS, "done": done},
         )
         if dead.rowcount:  # type: ignore[attr-defined]
             # Counted once, on the transition: the row is DEAD afterwards and cannot match again.
-            AUTOMATION_SWEEPS.labels(template_code, "DEAD").inc()
+            AUTOMATION_SWEEPS.labels(_template_label(template_code), "DEAD").inc()
             safe_log(
                 _logger.error,
                 "automation.sweep_unhealthy",
@@ -564,14 +879,17 @@ async def _claim_sweep(
         claimed = (
             await session.execute(
                 text(
-                    "UPDATE automation_execution SET status = 'RUNNING', attempt = attempt + 1, "
+                    "UPDATE automation_execution SET status = 'RUNNING', "
+                    f"attempt = CASE WHEN {productive} THEN 1 ELSE attempt + 1 END, "
                     "lease_token = :tok, locked_until = now() + make_interval(secs => :lease), "
                     "started_at = COALESCE(started_at, now()), finished_at = NULL, "
+                    "trace = jsonb_set(jsonb_set(trace - 'phase' - 'stopped', "
+                    "'{done_at_last_claim}', "
+                    "to_jsonb(CAST(:done AS integer)), true), '{claims}', "
+                    "to_jsonb(COALESCE((trace ->> 'claims')::integer, 0) + 1), true), "
                     "updated_at = now() "
-                    "WHERE company_id = :cid AND idempotency_key = :key AND attempt < :max "
-                    "AND (status IN ('PENDING', 'FAILED', 'PARTIAL') "
-                    "     OR (status = 'RUNNING' AND locked_until < now())) "
-                    "RETURNING id"
+                    "WHERE company_id = :cid AND idempotency_key = :key "
+                    f"AND (attempt < :max OR {productive}) " + claimable + "RETURNING id"
                 ),
                 {
                     "tok": token,
@@ -579,9 +897,12 @@ async def _claim_sweep(
                     "cid": company_id,
                     "key": key,
                     "max": MAX_ATTEMPTS,
+                    "done": done,
                 },
             )
         ).first()
+    if claimed is not None and is_retry:
+        AUTOMATION_RETRIES.labels(_template_label(template_code), "sweep_reclaim").inc()
     return token if claimed is not None else None
 
 
@@ -606,20 +927,29 @@ async def _finish_sweep(
     status: str,
     failure: str | None,
     trace: dict[str, Any],
+    business_date: date,
 ) -> None:
+    """Records how the run ended. `PENDING` (a continuing sweep) is left unfinished and claimable;
+    every other status is final for this claim. The claim's own bookkeeping (`claims`,
+    `done_at_last_claim`) is kept; this run's figures replace the previous run's."""
     async with session_scope(company_id=str(company_id)) as session:
+        done = await _finished_count(session, company_id, rule_id, business_date)
         result = await session.execute(
             text(
-                "UPDATE automation_execution SET status = :st, failure_code = :fc, "
-                "trace = CAST(:trace AS jsonb), finished_at = now(), locked_until = NULL, "
-                "lease_token = NULL, updated_at = now() "
+                "UPDATE automation_execution SET status = CAST(:st AS varchar), "
+                "failure_code = :fc, "
+                "trace = jsonb_build_object('claims', trace -> 'claims', 'done_at_last_claim', "
+                "trace -> 'done_at_last_claim') || CAST(:trace AS jsonb), "
+                "finished_at = CASE WHEN CAST(:st AS varchar) = 'PENDING' "
+                "THEN NULL ELSE now() END, "
+                "locked_until = NULL, lease_token = NULL, updated_at = now() "
                 "WHERE company_id = :cid AND rule_id = :rid AND lease_token = :tok "
                 "AND subject_type = 'RULE'"
             ),
             {
                 "st": status,
                 "fc": failure,
-                "trace": json.dumps(trace),
+                "trace": json.dumps({**trace, "finished": done}),
                 "cid": company_id,
                 "rid": rule_id,
                 "tok": token,
@@ -674,6 +1004,7 @@ async def deliver_subject(
             rule_id=str(rule_id),
             **safe_error(exc),
         )
+        AUTOMATION_DELIVERY_FAILURES.labels(template.code, "delivery_error").inc()
         outcome = await _record_failure(
             company_id, rule_id, subject, business_date, key, "delivery_error", template.version
         )
@@ -719,6 +1050,8 @@ async def _deliver_once(
             await _set_status(session, company_id, row.id, "DEAD", failure="attempts_exhausted")
             return "dead"
         attempt = row.attempt + 1
+        if row.attempt > 0:
+            AUTOMATION_RETRIES.labels(template.code, "person_attempt").inc()
         recipients = await _active_members(session, company_id, subject.recipient_user_ids)
         if not recipients:
             await _set_status(
@@ -781,6 +1114,7 @@ async def _deliver_once(
         ).all()
         missing = set(recipients) - {r.recipient_user_id for r in have}
         if missing:
+            AUTOMATION_DELIVERY_FAILURES.labels(template.code, "delivery_incomplete").inc()
             await session.execute(
                 text(
                     "UPDATE automation_action_execution SET status = 'FAILED', "
@@ -876,6 +1210,51 @@ async def _record_failure(
 # ----------------------------------------------------------------------------------- retry, dry run
 
 
+def _is_statement_timeout(exc: BaseException) -> bool:
+    return "statement timeout" in str(exc).lower()
+
+
+async def _bounded_scan(
+    session: AsyncSession,
+    template: AutomationTemplate,
+    company_id: UUID,
+    params: TemplateParams,
+    business_date: date,
+    *,
+    max_pages: int,
+    max_seconds: float,
+    on_page: Callable[[list[Subject]], bool],
+) -> tuple[str | None, int]:
+    """Reads a template's pages in order, handing each to `on_page` (which returns `True` to stop,
+    e.g. a match was found). Returns `(why it stopped, pages read)`: `None` when every page was
+    read, `"found"` when `on_page` stopped it, otherwise `"pages"`, `"time"` or `"timeout"` (a
+    statement was cut off). The caller must never present a stopped-early result as complete."""
+    started = _time.monotonic()
+    await session.execute(text(f"SET LOCAL statement_timeout = {int(SCAN_STATEMENT_TIMEOUT_MS)}"))
+    cursor: str | None = None
+    pages = 0
+    while True:
+        if pages >= max_pages:
+            return "pages", pages
+        if _time.monotonic() - started >= max_seconds:
+            return "time", pages
+        try:
+            page = await template.find_subject_page(
+                session, company_id, params, business_date, cursor, PAGE_SIZE
+            )
+        except DBAPIError as exc:
+            if not _is_statement_timeout(exc):
+                raise
+            await session.rollback()  # a cancelled statement leaves the transaction unusable
+            return "timeout", pages
+        pages += 1
+        if on_page(page.subjects):
+            return "found", pages
+        if page.next_cursor is None:
+            return None, pages
+        cursor = page.next_cursor
+
+
 async def retry_execution(
     company_id: UUID, execution_id: UUID, *, now: datetime | None = None
 ) -> str:
@@ -883,7 +1262,11 @@ async def retry_execution(
 
     A fresh set of attempts is granted, but nothing finished is repeated: an action whose row says
     it succeeded is not sent again, and `notify`'s dedupe key covers the rest. If the subject no
-    longer qualifies the execution is closed as skipped instead of notifying someone."""
+    longer qualifies the execution is closed as skipped instead of notifying someone.
+
+    The person is looked up *before* anything is changed, within a bound. If the lookup cannot
+    finish (too many pages, too slow) nothing is touched and the retry is refused as
+    `lookup_incomplete`: running out of time is never reported as "no longer applicable"."""
     now = now or datetime.now(UTC)
     async with session_scope(company_id=str(company_id)) as session:
         row = (
@@ -893,7 +1276,7 @@ async def retry_execution(
                     "e.subject_type, r.template_code, r.params, r.enabled "
                     "FROM automation_execution e JOIN automation_rule r "
                     "ON r.id = e.rule_id AND r.company_id = e.company_id "
-                    "WHERE e.id = :id AND e.company_id = :cid FOR UPDATE OF e"
+                    "WHERE e.id = :id AND e.company_id = :cid"
                 ),
                 {"id": execution_id, "cid": company_id},
             )
@@ -910,20 +1293,41 @@ async def retry_execution(
         params = _parse_params(template, dict(row.params or {})) if template else None
         if template is None or params is None:
             raise NotRetryableError("template_unavailable")
-        await session.execute(
-            text(
-                "UPDATE automation_execution SET status = 'FAILED', attempt = 0, "
-                "failure_code = NULL, finished_at = NULL, updated_at = now() WHERE id = :id"
-            ),
-            {"id": execution_id},
+    match: Subject | None = None
+
+    def _is_it(subjects: list[Subject]) -> bool:
+        nonlocal match
+        match = next(
+            (s for s in subjects if subject_key(row.rule_id, s) == row.idempotency_key), None
         )
+        return match is not None
+
     async with session_scope(company_id=str(company_id)) as session:
         await _read_only(session)
-        subjects = await template.find_subjects(session, company_id, params, row.business_date)
-    match = next(
-        (s for s in subjects if subject_key(row.rule_id, s) == row.idempotency_key),
-        None,
-    )
+        stopped, _pages = await _bounded_scan(
+            session,
+            template,
+            company_id,
+            params,
+            row.business_date,
+            max_pages=RETRY_MAX_PAGES,
+            max_seconds=RETRY_MAX_SECONDS,
+            on_page=_is_it,
+        )
+    if match is None and stopped is not None:
+        raise NotRetryableError("lookup_incomplete")
+    AUTOMATION_RETRIES.labels(template.code, "manual").inc()
+    async with session_scope(company_id=str(company_id)) as session:
+        reset = await session.execute(
+            text(
+                "UPDATE automation_execution SET status = 'FAILED', attempt = 0, "
+                "failure_code = NULL, finished_at = NULL, updated_at = now() "
+                "WHERE id = :id AND company_id = :cid AND status IN ('FAILED', 'DEAD')"
+            ),
+            {"id": execution_id, "cid": company_id},
+        )
+        if not reset.rowcount:  # type: ignore[attr-defined]
+            raise NotRetryableError("not_failed")  # someone else got there first
     if match is None:
         async with session_scope(company_id=str(company_id)) as session:
             await _set_status(
@@ -941,15 +1345,22 @@ async def retry_execution(
 
 async def _close_sweep_if_clear(company_id: UUID, rule_id: UUID, business_date: date) -> None:
     """A manual retry that clears the last failing person closes that day's "partly done" check,
-    so the screen does not keep asking for attention until the next scheduler tick. A check that
-    failed outright (it could not even find its people) is left alone."""
+    so the screen does not keep asking for attention until the next scheduler tick.
+
+    Only a check whose scan *finished* may be closed. One that failed outright, was given up, or
+    stopped before reading every subject (`expired_unfinished`, `rule_disabled`) carries a
+    `failure_code` and is left exactly as it is: subjects it never reached have no rows, so "no
+    failing rows" does not mean "nothing left to do". A row from before `trace.complete` existed has
+    no such key and no failure code, and was always a finished scan."""
     async with session_scope(company_id=str(company_id)) as session:
         await session.execute(
             text(
                 "UPDATE automation_execution s SET status = 'SUCCEEDED', failure_code = NULL, "
                 "finished_at = now(), updated_at = now() "
                 "WHERE s.company_id = :cid AND s.rule_id = :rid AND s.business_date = :d "
-                "AND s.subject_type = 'RULE' AND s.status = 'PARTIAL' AND NOT EXISTS ("
+                "AND s.subject_type = 'RULE' AND s.status = 'PARTIAL' "
+                "AND s.failure_code IS NULL AND COALESCE(s.trace ->> 'complete', 'true') = 'true' "
+                "AND NOT EXISTS ("
                 " SELECT 1 FROM automation_execution e WHERE e.company_id = s.company_id "
                 " AND e.rule_id = s.rule_id AND e.business_date = s.business_date "
                 " AND e.subject_type <> 'RULE' AND e.status IN ('PENDING', 'RUNNING', 'FAILED'))"
@@ -969,34 +1380,97 @@ async def dry_run(
 
     Runs in its own read-only transaction and never reaches `notify`, so it cannot send a
     notification or write a row. Returns at most `DRY_RUN_LIMIT` subjects, with recipient counts
-    rather than recipient identities."""
+    rather than recipient identities. It is bounded (pages, time, statement time): when it stops
+    before reading everyone the result says so (`exact = False`) and `total` is "at least"."""
     template = get_template(template_code)
     if template is None:
         raise TemplateUnavailableError(template_code)
     params = template.params_model.model_validate(raw_params)
     now = now or datetime.now(UTC)
+    items: list[DryRunItem] = []
+    seen = 0
+
+    def _collect(subjects: list[Subject]) -> bool:
+        nonlocal seen
+        for s in subjects:
+            seen += 1
+            if len(items) < DRY_RUN_LIMIT:
+                m = template.build_message(s, params)
+                items.append(
+                    DryRunItem(
+                        subject_type=s.subject_type,
+                        subject_id=s.subject_id,
+                        period=s.period,
+                        recipient_count=len(set(s.recipient_user_ids)),
+                        title=m.title,
+                        body=m.body,
+                    )
+                )
+        return False
+
     async with session_scope(company_id=str(company_id)) as session:
         await _read_only(session)
         zone = await _company_zone(session, company_id)
         if zone is None:
             raise TimezoneUnavailableError
         business_date = now.astimezone(zone).date()
-        subjects = await template.find_subjects(session, company_id, params, business_date)
-    items = [
-        DryRunItem(
-            subject_type=s.subject_type,
-            subject_id=s.subject_id,
-            period=s.period,
-            recipient_count=len(set(s.recipient_user_ids)),
-            title=(m := template.build_message(s, params)).title,
-            body=m.body,
+        stopped, pages = await _bounded_scan(
+            session,
+            template,
+            company_id,
+            params,
+            business_date,
+            max_pages=DRY_RUN_MAX_PAGES,
+            max_seconds=DRY_RUN_MAX_SECONDS,
+            on_page=_collect,
         )
-        for s in subjects[:DRY_RUN_LIMIT]
-    ]
-    return DryRunResult(business_date, len(subjects), len(subjects) > DRY_RUN_LIMIT, items)
+    return DryRunResult(
+        business_date,
+        seen,
+        seen > DRY_RUN_LIMIT,
+        items,
+        exact=stopped is None,
+        stopped_because=stopped,
+        pages=pages,
+    )
 
 
 # --------------------------------------------------------------------------------------- retention
+
+
+async def expire_stale_sweeps(company_id: UUID, *, now: datetime | None = None) -> int:
+    """Ends, as visibly unfinished, any continuing sweep of this company that can no longer
+    continue, for a company the scheduler no longer runs (suspended, closed). `run_company` does
+    the same on every tick for active companies; without this a suspended company's unfinished
+    check would read "in progress" until it was reactivated. Returns how many were expired.
+
+    An active company with a time zone: sweeps whose business date has passed. A company the
+    scheduler does not run, or one with no usable time zone, cannot continue anything today either,
+    so all its continuing sweeps end (and their markers go) without waiting for a local-day
+    calculation that is never made. Nothing else about a suspended company is changed."""
+    now = now or datetime.now(UTC)
+    async with session_scope(company_id=str(company_id)) as session:
+        await _read_only(session)
+        zone = await _company_zone(session, company_id)
+        status = (
+            await session.execute(
+                text("SELECT status FROM company WHERE id = :cid"), {"cid": company_id}
+            )
+        ).scalar_one_or_none()
+    scheduled = status in SCHEDULED_COMPANY_STATUSES
+    today = now.astimezone(zone).date() if zone is not None and scheduled else None
+    summary = RunSummary(company_id)
+    await _expire_unfinished(company_id, today, summary)
+    return summary.outcomes.get("sweep_expired_unfinished", 0)
+
+
+async def housekeep_company(
+    company_id: UUID, *, days: int = RETENTION_DAYS, now: datetime | None = None
+) -> int:
+    """The daily housekeeping of one company, whatever its status: expire stale unfinished sweeps,
+    then drop history older than `days`. Returns the number of history rows dropped."""
+    await expire_stale_sweeps(company_id, now=now)
+    return await purge_company(company_id, days=days)
 
 
 async def purge_company(company_id: UUID, *, days: int = RETENTION_DAYS) -> int:

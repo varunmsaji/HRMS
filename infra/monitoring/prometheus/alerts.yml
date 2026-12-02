@@ -400,6 +400,21 @@ groups:
           summary: 'No automation run has finished for any company for over 30 minutes'
           description: 'Ticks may be running but the per-company tasks are not completing: a worker is stopped, the queue is backed up or every run is raising.'
           runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
+      # F-1. The completion heartbeat key expires (heartbeat.py), after which the gauge disappears
+      # and the two `> 1800` comparisons (CompletionStale, WorkersNotCompleting) can no longer fire.
+      # This is the companion for that case. It is only meaningful while the tick is fresh: with the
+      # tick also absent or stale it is a deploy or a scheduler problem, which AutomationTickMissing
+      # and AutomationTickStale already report, so a fresh start never pages twice. No company label.
+      - alert: AutomationCompletionMissing
+        expr: 'absent(hrms_automation_completion_age_seconds) and on() hrms_jobs_probe_up == 1 and on() hrms_automation_tick_age_seconds < 1800'
+        for: 30m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'No automation run completion is recorded although the scheduler is ticking'
+          description: 'Redis is reachable and automation.run_due ran within the last 30 minutes, yet there is no completion heartbeat: no per-company run has finished since the key expired (it outlives a short outage, so this is a long one) or since Redis was flushed. Workers are stopped or saturated, or every run is raising. Treat it like AutomationCompletionStale. Expected for a few minutes after the very first deploy; AutomationNothingQueued explains it when no company is active.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
       - alert: AutomationNothingQueued
         expr: 'hrms_automation_last_tick_companies_queued == 0'
         for: 30m
@@ -500,3 +515,116 @@ groups:
           summary: 'Automation history purge is failing'
           description: 'A per-company purge task failed in the last day.'
           runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-retention'
+      - alert: AutomationRuleErrors
+        expr: 'sum by (template) (increase(hrms_automation_rule_errors_total[1h])) >= 2'
+        for: 0m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'An automation rule keeps failing inside its own run'
+          description: 'Two or more rule-level exceptions in an hour for one template (log event automation.rule_failed carries company_id and rule_id). The scheduler tick and the company heartbeat stay green while this fires, because the company''s other rules carry on: this series is how the failure is seen.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-rule-errors'
+      - alert: AutomationSweepExpiredUnfinished
+        expr: 'sum by (template) (increase(hrms_automation_sweeps_unfinished_total{reason="expired_unfinished"}[1h])) > 0'
+        for: 0m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'A daily check ran out of day before telling everyone'
+          description: 'A large company''s check was still continuing when its business day ended, so the people not yet reached were not told under that day (the next day''s check starts afresh). Find the company in the worker log event automation.sweep_unhealthy with failure expired_unfinished.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-expired-unfinished'
+      - alert: AutomationContinuationStalled
+        expr: 'hrms_automation_continuing_idle_seconds > 3600'
+        for: 10m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'A continuing automation check has not moved for over an hour'
+          description: 'A large company''s check is worked through over several 15-minute ticks and each tick refreshes it. None has carried this template''s check forward for an hour: a worker stopped, the queue is backed up, or every run is failing. Healthy continuation never fires this.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-continuation'
+      - alert: AutomationContinuationLong
+        expr: 'hrms_automation_continuing_oldest_seconds > 21600'
+        for: 30m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'An automation check has been continuing for over six hours'
+          description: 'The check is still moving but is taking far longer than expected for its size; it may not finish before the business day ends and expire. Compare with the sweep duration and the number of people the company has.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-continuation'
+      - alert: AutomationWorkersNotCompleting
+        expr: 'hrms_automation_completion_age_seconds > 1800 and on() hrms_automation_tick_age_seconds < 1800'
+        for: 10m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'The automation scheduler is ticking but no worker is finishing a company run'
+          description: 'automation.run_due ran within the last 30 minutes (so Beat and the broker work) yet no per-company run has finished for over 30 minutes: the workers are stopped, saturated or every run is raising. If the tick itself is stale this alert does not fire; AutomationTickStale does.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler'
+      - alert: AutomationRunTooLong
+        expr: 'histogram_quantile(0.95, sum by (le) (rate(hrms_celery_task_duration_seconds_bucket{task=~"automation\\.run_c.*"}[1h]))) > 900'
+        for: 15m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Per-company automation runs are taking too long'
+          description: 'The 95th percentile of automation.run_company is over 15 minutes. The delivery budget of a run is 10 minutes and the hard task limit 30 minutes, so runs are not stopping when they should or the database is slow.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-run-duration'
+      - alert: AutomationExcessiveRetries
+        expr: 'sum by (template, kind) (increase(hrms_automation_retries_total{kind="sweep_reclaim"}[1h])) >= 6 or sum by (template, kind) (increase(hrms_automation_retries_total{kind="person_attempt"}[1h])) >= 30'
+        for: 0m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Automation work is being retried unusually often'
+          description: 'Daily checks claimed again after a failure (sweep_reclaim, 6 or more in an hour) or people tried again (person_attempt, 30 or more). Continuing a large check is not a retry and does not count. Provisional thresholds; manual retries are an operator action and are excluded.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-retries'
+      - alert: AutomationLeaseLost
+        expr: 'sum by (template) (increase(hrms_automation_run_events_total{event="lease_lost"}[1h])) >= 3'
+        for: 0m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Automation runs keep losing their lease to another worker'
+          description: 'A worker stalled past the 20-minute sweep lease and another took the check over. Nothing is sent twice, but repeated loss means workers are stalling (slow database, CPU starvation) or two runs overlap.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-run-events'
+      - alert: AutomationRunsDeferred
+        expr: 'sum by (template) (increase(hrms_automation_run_events_total{event="deferred_no_budget"}[1h])) >= 8'
+        for: 0m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Automation rules keep being deferred for lack of run time'
+          description: 'A company''s rules shared the 10-minute run budget and this template''s rule was left for the next tick 8 or more times in an hour: another rule is using the whole budget every tick. Provisional threshold.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#automation-run-events'
+  # Alert delivery itself (Gate 2). Alertmanager's own metrics, scraped as job `alertmanager`.
+  - name: hrms-alerting
+    rules:
+      - alert: AlertDeliveryFailing
+        expr: 'sum by (integration) (increase(alertmanager_notification_requests_failed_total[15m])) > 0'
+        for: 5m
+        labels:
+          severity: warning
+          service: hrms
+        annotations:
+          summary: 'Alertmanager cannot deliver notifications'
+          description: 'The receiver refused or did not answer requests for 15 minutes. Until it recovers nobody is told of any alert; the alerts remain visible in the Prometheus UI. With the local test stub as the only receiver this is expected: set the operator destination (docs/operations/ALERT_DELIVERY.md).'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#alert-delivery'
+      - alert: AlertmanagerDown
+        expr: 'up{job="alertmanager"} == 0'
+        for: 5m
+        labels:
+          severity: high
+          service: hrms
+        annotations:
+          summary: 'Alertmanager is unreachable'
+          description: 'Prometheus cannot scrape Alertmanager, so alerts cannot be delivered. Alerts still evaluate and show in the Prometheus UI.'
+          runbook: 'docs/operations/OBSERVABILITY_RUNBOOK.md#alert-delivery'

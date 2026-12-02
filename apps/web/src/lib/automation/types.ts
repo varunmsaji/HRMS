@@ -82,6 +82,24 @@ export interface DryRunResult {
   total: number;
   truncated: boolean;
   items: DryRunItem[];
+  /** `false` when the preview stopped before reading everyone: `total` is then "at least". The real
+   * daily check has no such limit. Older API responses omit it (treated as exact). */
+  total_exact?: boolean;
+  stopped_because?: "pages" | "time" | "timeout" | null;
+  pages_scanned?: number;
+}
+
+/** A daily check's people across all of its runs that day, counted from the per-person rows (not
+ * from the last run's own figures). People a run never reached have no row yet, so how many remain
+ * is only known once a run has read the last page (`trace.complete`, `trace.discovered`). */
+export interface ExecutionTotals {
+  succeeded: number;
+  skipped: number;
+  dead: number;
+  failed: number;
+  pending: number;
+  /** `succeeded + skipped + dead`. */
+  finished: number;
 }
 
 export interface AutomationExecution {
@@ -102,6 +120,8 @@ export interface AutomationExecution {
   created_at: string;
   /** As on `LastRun`: `business_date` is the UTC detection day, not a business date. */
   date_is_utc_detection: boolean;
+  /** Only on a daily check (`subject_type` `RULE`). */
+  totals?: ExecutionTotals | null;
 }
 
 export interface AutomationStats {

@@ -65,7 +65,7 @@ Covers PR #81 (`test` → `main`, head `ec340fd`). Companion to the audit in `EX
 - In-app notification only; no email, no employment-impacting action; four fixed templates; no custom rules (Phase 2 not started).
 - Run time can be up to 15 minutes late; once per rule per business date.
 - Three crashed attempts lose that day's sweep for that rule (it runs again the next day).
-- A rule matching more than 2000 people sends nothing and is marked failed.
+- A rule matching many people is delivered over several scheduler ticks (no cap that fails the check); its history shows "In progress" until done. The time budget (600 s), page size (500) and single-pass limit (10,000, repeated absence only) are provisional and have not been measured outside a development machine.
 - Push is best-effort and at-most-once; the in-app notification is the record.
 - Run visibility is tiered: company administrator full; company-wide HR (no branch assignment) last-run status only; branch-limited HR and branch managers rule settings only. No branch-scoped figures exist (runs are not attributed to a branch). "Company-wide HR" means no `user_branch_access` rows.
 - An invalid timezone is shown as a `SKIPPED` marker dated with the UTC day it was noticed (approved). The API flags it (`date_is_utc_detection`) and the screen labels it "Noticed ... (UTC)"; it is never shown as a business date.

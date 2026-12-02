@@ -42,7 +42,8 @@ Default threshold `HRMS_AUTOMATION_MAX_AGE_SECONDS=1800` (two missed ticks). A k
 |---|---|---|---|
 | `AutomationTickStale` | high | tick heartbeat older than 1800 s | 5 m |
 | `AutomationTickMissing` | high | the tick heartbeat was never written while Redis is readable | 30 m |
-| `AutomationCompletionStale` | high | no company run finished for over 1800 s | 5 m |
+| `AutomationCompletionStale` | high | no company run finished for over 1800 s (gauge present) | 5 m |
+| `AutomationCompletionMissing` | high | completion gauge absent while probe up and tick fresh (F-1) | 30 m |
 | `AutomationNothingQueued` | high | the last tick queued 0 companies | 30 m |
 | `AutomationSweepDead` | high | any sweep died in the last hour (per template) | 0 m |
 | `AutomationSweepsFailing` | high | 2 or more FAILED sweeps in an hour (per template) | 0 m |
@@ -94,3 +95,8 @@ Seven panels were added to "HRMS - D. HRMS operations" (sweeps by status, people
 ## 5. Not verified
 
 No Prometheus scrape of the new series, no Grafana rendering, no alert delivery, no real Beat or Celery worker writing the heartbeat, and the three heartbeat stages have never run in any shared environment. Staging must show the new gauges on `/metrics` and the heartbeat keys changing every 15 minutes.
+
+
+---
+
+**Update (Gate 2).** Rule-level metrics, the stalled-continuation signal, eleven further alerts, an Alertmanager configuration with a local test stub, and the extended dashboard are described in `RULE_LEVEL_MONITORING.md` and `docs/operations/ALERT_DELIVERY.md`. The statement above that Alertmanager is an open decision still stands for the *real destination*.

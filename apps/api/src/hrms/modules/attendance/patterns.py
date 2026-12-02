@@ -16,8 +16,9 @@ disagrees with the figures beside it, and a caller sees only the employees their
 allows. An alert is a prompt to look, never a finding about a person: it names the days behind it.
 """
 
+from collections.abc import Iterable
 from datetime import date, timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -77,6 +78,41 @@ def thresholds_from(settings: Settings) -> PatternThresholds:
         incomplete_days=settings.attendance_pattern_incomplete_days,
         weekday_absences=settings.attendance_pattern_weekday_absences,
     )
+
+
+def alert_sort_key(alert: PatternAlertRead) -> tuple[int, int, str, int]:
+    """The order alerts are returned in: biggest count first, then kind, then person."""
+    return (-alert.count, _KIND_ORDER[alert.kind], str(alert.employee_id), alert.weekday or 0)
+
+
+def matching_dates(
+    days: Iterable[Any],
+    kind: PatternKind,
+    day_of_week: int | None,
+    *,
+    window_from: date,
+    weekday_from: date,
+) -> list[date]:
+    """The days behind one alert (at most `MAX_DATES`), from one person's days, newest first."""
+    out: list[date] = []
+    for r in days:
+        if kind == "repeat_late":
+            hit = r.late and r.attendance_date >= window_from
+        elif kind == "frequent_absence":
+            hit = r.bucket == "ABSENT" and r.attendance_date >= window_from
+        elif kind == "repeat_missing_punch":
+            hit = r.bucket == "INCOMPLETE" and r.attendance_date >= window_from
+        else:
+            hit = (
+                r.bucket == "ABSENT"
+                and r.attendance_date >= weekday_from
+                and int(r.weekday) == day_of_week
+            )
+        if hit:
+            out.append(r.attendance_date)
+        if len(out) == MAX_DATES:
+            break
+    return out
 
 
 class PatternAlertService:
@@ -164,30 +200,21 @@ class PatternAlertService:
             )
             .order_by(c.attendance_date.desc())
         )
-        days = list(detail)
+        # Grouped by person once, in the query's order (newest first), so each alert reads only its
+        # own person's days. Scanning every flagged person's days for every alert made the cost
+        # grow with the square of the number of people flagged.
+        days_by_employee: dict[UUID, list[Any]] = {}
+        for row in detail:
+            days_by_employee.setdefault(row.employee_id, []).append(row)
 
         def matching(employee_id: UUID, kind: PatternKind, day_of_week: int | None) -> list[date]:
-            out: list[date] = []
-            for r in days:
-                if r.employee_id != employee_id:
-                    continue
-                if kind == "repeat_late":
-                    hit = r.late and r.attendance_date >= window_from
-                elif kind == "frequent_absence":
-                    hit = r.bucket == "ABSENT" and r.attendance_date >= window_from
-                elif kind == "repeat_missing_punch":
-                    hit = r.bucket == "INCOMPLETE" and r.attendance_date >= window_from
-                else:
-                    hit = (
-                        r.bucket == "ABSENT"
-                        and r.attendance_date >= weekday_from
-                        and int(r.weekday) == day_of_week
-                    )
-                if hit:
-                    out.append(r.attendance_date)
-                if len(out) == MAX_DATES:
-                    break
-            return out
+            return matching_dates(
+                days_by_employee.get(employee_id, ()),
+                kind,
+                day_of_week,
+                window_from=window_from,
+                weekday_from=weekday_from,
+            )
 
         alerts = [
             PatternAlertRead(
@@ -199,9 +226,7 @@ class PatternAlertService:
             )
             for employee_id, kind, count, day_of_week in found
         ]
-        alerts.sort(
-            key=lambda a: (-a.count, _KIND_ORDER[a.kind], str(a.employee_id), a.weekday or 0)
-        )
+        alerts.sort(key=alert_sort_key)
         return PatternAlertsRead(as_of=as_of, thresholds=t, alerts=alerts)
 
 

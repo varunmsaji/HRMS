@@ -399,3 +399,554 @@ tests:
               summary: "Automation notifications are failing for individual people"
               description: "Three or more per-person deliveries failed or gave up in an hour for one template. No employee data is in the alert; the History screen lists the failed rows."
               runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-failed-sweeps"
+
+  - name: "automation gate 2 - a rule that keeps raising fires while the scheduler heartbeat stays healthy"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_rule_errors_total{template=\"MISSING_PUNCH\",category=\"unexpected\"}"
+        values: "0 0 3 5"
+      - series: "hrms_automation_tick_age_seconds"
+        values: "100x6"
+      - series: "hrms_automation_completion_age_seconds"
+        values: "100x6"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationRuleErrors
+        exp_alerts:
+          - exp_labels: {"severity": "high", "service": "hrms", "template": "MISSING_PUNCH"}
+            exp_annotations:
+              summary: "An automation rule keeps failing inside its own run"
+              description: "Two or more rule-level exceptions in an hour for one template (log event automation.rule_failed carries company_id and rule_id). The scheduler tick and the company heartbeat stay green while this fires, because the company's other rules carry on: this series is how the failure is seen."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-rule-errors"
+      - eval_time: 3m
+        alertname: AutomationTickStale
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts: []
+
+  - name: "automation gate 2 - a single rule error is not yet a repeated failure"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_rule_errors_total{template=\"MISSING_PUNCH\",category=\"unexpected\"}"
+        values: "0 0 0 1"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationRuleErrors
+        exp_alerts: []
+
+  - name: "automation gate 2 - an expired unfinished check fires per template"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_sweeps_unfinished_total{template=\"PENDING_APPROVAL\",reason=\"expired_unfinished\"}"
+        values: "0 0 2 2"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationSweepExpiredUnfinished
+        exp_alerts:
+          - exp_labels: {"severity": "high", "service": "hrms", "template": "PENDING_APPROVAL"}
+            exp_annotations:
+              summary: "A daily check ran out of day before telling everyone"
+              description: "A large company's check was still continuing when its business day ended, so the people not yet reached were not told under that day (the next day's check starts afresh). Find the company in the worker log event automation.sweep_unhealthy with failure expired_unfinished."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-expired-unfinished"
+
+  - name: "automation gate 2 - a rule switched off part-way is not an expired check"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_sweeps_unfinished_total{template=\"PENDING_APPROVAL\",reason=\"rule_disabled\"}"
+        values: "0 0 2 2"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationSweepExpiredUnfinished
+        exp_alerts: []
+
+  - name: "automation gate 2 - a stalled continuation fires after ten minutes, a healthy one never does"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_continuing_idle_seconds{template=\"MISSING_PUNCH\"}"
+        values: "4000x20"
+      - series: "hrms_automation_continuing_idle_seconds{template=\"PENDING_APPROVAL\"}"
+        values: "600x20"
+      - series: "hrms_automation_continuing_oldest_seconds{template=\"MISSING_PUNCH\"}"
+        values: "9000x20"
+      - series: "hrms_automation_continuing_oldest_seconds{template=\"PENDING_APPROVAL\"}"
+        values: "18000x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AutomationContinuationStalled
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AutomationContinuationStalled
+        exp_alerts:
+          - exp_labels: {"severity": "high", "service": "hrms", "template": "MISSING_PUNCH"}
+            exp_annotations:
+              summary: "A continuing automation check has not moved for over an hour"
+              description: "A large company's check is worked through over several 15-minute ticks and each tick refreshes it. None has carried this template's check forward for an hour: a worker stopped, the queue is backed up, or every run is failing. Healthy continuation never fires this."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-continuation"
+      - eval_time: 15m
+        alertname: AutomationContinuationLong
+        exp_alerts: []
+
+  - name: "automation gate 2 - healthy continuation fires nothing at all"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_continuing_sweeps{template=\"MISSING_PUNCH\"}"
+        values: "1x60"
+      - series: "hrms_automation_continuing_idle_seconds{template=\"MISSING_PUNCH\"}"
+        values: "300 600 120 840 60 480 900 200 700 100 500 800 300 600 120 840 60 480 900 200 700 100 500 800 300 600 120 840 60 480 900"
+      - series: "hrms_automation_continuing_oldest_seconds{template=\"MISSING_PUNCH\"}"
+        values: "1000+900x60"
+      - series: "hrms_automation_sweeps_total{template=\"MISSING_PUNCH\",status=\"CONTINUING\"}"
+        values: "0+1x60"
+      - series: "hrms_automation_tick_age_seconds"
+        values: "60x60"
+      - series: "hrms_automation_completion_age_seconds"
+        values: "60x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AutomationContinuationStalled
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationContinuationLong
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationSweepsFailing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationSweepDead
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationSweepExpiredUnfinished
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationRuleErrors
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationExcessiveRetries
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationTickStale
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AutomationSweepSlow
+        exp_alerts: []
+
+  - name: "automation gate 2 - a continuation that has run for over six hours warns"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_continuing_oldest_seconds{template=\"MISSING_PUNCH\"}"
+        values: "30000x50"
+      - series: "hrms_automation_continuing_idle_seconds{template=\"MISSING_PUNCH\"}"
+        values: "300x50"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AutomationContinuationLong
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: AutomationContinuationLong
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hrms", "template": "MISSING_PUNCH"}
+            exp_annotations:
+              summary: "An automation check has been continuing for over six hours"
+              description: "The check is still moving but is taking far longer than expected for its size; it may not finish before the business day ends and expire. Compare with the sweep duration and the number of people the company has."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-continuation"
+      - eval_time: 35m
+        alertname: AutomationContinuationStalled
+        exp_alerts: []
+
+  - name: "automation gate 2 - workers not completing while the scheduler ticks is a worker problem"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_tick_age_seconds"
+        values: "60x20"
+      - series: "hrms_automation_completion_age_seconds"
+        values: "2400x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts:
+          - exp_labels: {"severity": "high", "service": "hrms"}
+            exp_annotations:
+              summary: "The automation scheduler is ticking but no worker is finishing a company run"
+              description: "automation.run_due ran within the last 30 minutes (so Beat and the broker work) yet no per-company run has finished for over 30 minutes: the workers are stopped, saturated or every run is raising. If the tick itself is stale this alert does not fire; AutomationTickStale does."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+      - eval_time: 12m
+        alertname: AutomationTickStale
+        exp_alerts: []
+
+  - name: "automation gate 2 - a stale tick is a scheduler problem, not a worker one"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_tick_age_seconds"
+        values: "2400x20"
+      - series: "hrms_automation_completion_age_seconds"
+        values: "2400x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AutomationTickMissing
+        exp_alerts: []
+
+  - name: "automation gate 2 - per-company runs over fifteen minutes warn"
+    interval: 1m
+    input_series:
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"300\"}"
+        values: "0x40"
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"900\"}"
+        values: "0x40"
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"1800\"}"
+        values: "0+10x40"
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"+Inf\"}"
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AutomationRunTooLong
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AutomationRunTooLong
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hrms"}
+            exp_annotations:
+              summary: "Per-company automation runs are taking too long"
+              description: "The 95th percentile of automation.run_company is over 15 minutes. The delivery budget of a run is 10 minutes and the hard task limit 30 minutes, so runs are not stopping when they should or the database is slow."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-run-duration"
+
+  - name: "automation gate 2 - fast per-company runs do not"
+    interval: 1m
+    input_series:
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"300\"}"
+        values: "0+10x40"
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"900\"}"
+        values: "0+10x40"
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"1800\"}"
+        values: "0+10x40"
+      - series: "hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\",le=\"+Inf\"}"
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AutomationRunTooLong
+        exp_alerts: []
+
+  - name: "automation gate 2 - excessive retries warn per template and kind, small numbers do not"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_retries_total{template=\"MISSING_PUNCH\",kind=\"sweep_reclaim\"}"
+        values: "0 0 5 9"
+      - series: "hrms_automation_retries_total{template=\"PENDING_APPROVAL\",kind=\"sweep_reclaim\"}"
+        values: "0 0 0 1"
+      - series: "hrms_automation_retries_total{template=\"PENDING_APPROVAL\",kind=\"person_attempt\"}"
+        values: "0 3 6 9"
+      - series: "hrms_automation_retries_total{template=\"MISSING_PUNCH\",kind=\"manual\"}"
+        values: "0 50 100 150"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationExcessiveRetries
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hrms", "template": "MISSING_PUNCH", "kind": "sweep_reclaim"}
+            exp_annotations:
+              summary: "Automation work is being retried unusually often"
+              description: "Daily checks claimed again after a failure (sweep_reclaim, 6 or more in an hour) or people tried again (person_attempt, 30 or more). Continuing a large check is not a retry and does not count. Provisional thresholds; manual retries are an operator action and are excluded."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-retries"
+
+  - name: "automation gate 2 - lost leases and deferred rules warn only when repeated"
+    interval: 1m
+    input_series:
+      - series: "hrms_automation_run_events_total{template=\"MISSING_PUNCH\",event=\"lease_lost\"}"
+        values: "0 0 2 5"
+      - series: "hrms_automation_run_events_total{template=\"PENDING_APPROVAL\",event=\"lease_lost\"}"
+        values: "0 0 0 1"
+      - series: "hrms_automation_run_events_total{template=\"MISSING_PUNCH\",event=\"deferred_no_budget\"}"
+        values: "0 0 5 12"
+      - series: "hrms_automation_run_events_total{template=\"PROBATION_ENDING\",event=\"deferred_no_budget\"}"
+        values: "0 1 1 2"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AutomationLeaseLost
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hrms", "template": "MISSING_PUNCH"}
+            exp_annotations:
+              summary: "Automation runs keep losing their lease to another worker"
+              description: "A worker stalled past the 20-minute sweep lease and another took the check over. Nothing is sent twice, but repeated loss means workers are stalling (slow database, CPU starvation) or two runs overlap."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-run-events"
+      - eval_time: 3m
+        alertname: AutomationRunsDeferred
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hrms", "template": "MISSING_PUNCH"}
+            exp_annotations:
+              summary: "Automation rules keep being deferred for lack of run time"
+              description: "A company's rules shared the 10-minute run budget and this template's rule was left for the next tick 8 or more times in an hour: another rule is using the whole budget every tick. Provisional threshold."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-run-events"
+
+  - name: "alerting - a receiver that keeps refusing requests is visible, a healthy one is not"
+    interval: 1m
+    input_series:
+      - series: 'alertmanager_notification_requests_failed_total{integration="webhook"}'
+        values: '0 0 2 4 6 8 10 12 14'
+      - series: 'alertmanager_notification_requests_failed_total{integration="email"}'
+        values: '0x9'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AlertDeliveryFailing
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: AlertDeliveryFailing
+        exp_alerts:
+          - exp_labels: {severity: "warning", service: "hrms", integration: "webhook"}
+            exp_annotations:
+              summary: "Alertmanager cannot deliver notifications"
+              description: "The receiver refused or did not answer requests for 15 minutes. Until it recovers nobody is told of any alert; the alerts remain visible in the Prometheus UI. With the local test stub as the only receiver this is expected: set the operator destination (docs/operations/ALERT_DELIVERY.md)."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#alert-delivery"
+
+  - name: "alerting - an unreachable Alertmanager fires after five minutes"
+    interval: 1m
+    input_series:
+      - series: 'up{job="alertmanager"}'
+        values: '1 1 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AlertmanagerDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: AlertmanagerDown
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms", job: "alertmanager"}
+            exp_annotations:
+              summary: "Alertmanager is unreachable"
+              description: "Prometheus cannot scrape Alertmanager, so alerts cannot be delivered. Alerts still evaluate and show in the Prometheus UI."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#alert-delivery"
+
+  # ---- F-1: completion heartbeat retention. The Redis key expires, the gauge disappears and the
+  # `> 1800` rules go quiet; AutomationCompletionMissing (absent()) must take over (T1-T4, T8).
+
+  - name: "automation F-1 T1 - stale completion, key still present: comparison rules fire, Missing does not"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '60x80'
+      - series: 'hrms_automation_completion_age_seconds'
+        values: '60 60 3000x78'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AutomationCompletionStale
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "No automation run has finished for any company for over 30 minutes"
+              description: "Ticks may be running but the per-company tasks are not completing: a worker is stopped, the queue is backed up or every run is raising."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+      - eval_time: 30m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "The automation scheduler is ticking but no worker is finishing a company run"
+              description: "automation.run_due ran within the last 30 minutes (so Beat and the broker work) yet no per-company run has finished for over 30 minutes: the workers are stopped, saturated or every run is raising. If the tick itself is stale this alert does not fire; AutomationTickStale does."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+      - eval_time: 30m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+
+  - name: "automation F-1 T2 - key expired, series absent, probe up: Missing fires after 30m, comparison rules are silent"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '60x100'
+      - series: 'hrms_automation_completion_age_seconds'
+        values: '60 60 3000x10 _x88'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: AutomationCompletionMissing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "No automation run completion is recorded although the scheduler is ticking"
+              description: "Redis is reachable and automation.run_due ran within the last 30 minutes, yet there is no completion heartbeat: no per-company run has finished since the key expired (it outlives a short outage, so this is a long one) or since Redis was flushed. Workers are stopped or saturated, or every run is raising. Treat it like AutomationCompletionStale. Expected for a few minutes after the very first deploy; AutomationNothingQueued explains it when no company is active."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+      - eval_time: 90m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: AutomationCompletionMissing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "No automation run completion is recorded although the scheduler is ticking"
+              description: "Redis is reachable and automation.run_due ran within the last 30 minutes, yet there is no completion heartbeat: no per-company run has finished since the key expired (it outlives a short outage, so this is a long one) or since Redis was flushed. Workers are stopped or saturated, or every run is raising. Treat it like AutomationCompletionStale. Expected for a few minutes after the very first deploy; AutomationNothingQueued explains it when no company is active."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation F-1 T3 - completion recovers before the key expires: stale resolves, Missing never fires"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '60x80'
+      - series: 'hrms_automation_completion_age_seconds'
+        values: '60 60 3000x10 60x68'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: AutomationCompletionStale
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "No automation run has finished for any company for over 30 minutes"
+              description: "Ticks may be running but the per-company tasks are not completing: a worker is stopped, the queue is backed up or every run is raising."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+      - eval_time: 40m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: AutomationWorkersNotCompleting
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+
+  - name: "automation F-1 T4 - completion recovers after the key expired: Missing resolves when the gauge returns"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '60x120'
+      - series: 'hrms_automation_completion_age_seconds'
+        values: '60 3000x5 _x60 60x54'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: AutomationCompletionMissing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "No automation run completion is recorded although the scheduler is ticking"
+              description: "Redis is reachable and automation.run_due ran within the last 30 minutes, yet there is no completion heartbeat: no per-company run has finished since the key expired (it outlives a short outage, so this is a long one) or since Redis was flushed. Workers are stopped or saturated, or every run is raising. Treat it like AutomationCompletionStale. Expected for a few minutes after the very first deploy; AutomationNothingQueued explains it when no company is active."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+      - eval_time: 75m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 110m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 110m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+
+  - name: "automation F-1 T8a - fresh deploy: tick and completion both appear shortly after start, nothing fires"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '_x15 60x65'
+      - series: 'hrms_automation_completion_age_seconds'
+        values: '_x20 60x60'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: AutomationCompletionStale
+        exp_alerts: []
+
+  - name: "automation F-1 T8b - tick also absent: Missing stays silent (TickMissing owns that case)"
+    interval: 1m
+    input_series:
+      - series: 'hrms_jobs_probe_up'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: AutomationTickMissing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "automation.run_due has never written its heartbeat"
+              description: "Redis is reachable but no automation tick was ever recorded: the Beat entry is not registered (Beat not restarted after the deploy), or the task never ran. Expected for up to 15 minutes after a deploy."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation F-1 T8c - Redis unreachable (probe down): Missing stays silent"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '60x80'
+      - series: 'hrms_jobs_probe_up'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+
+  - name: "automation F-1 - the scheduler is ticking and nothing has ever completed: Missing waits out 30m, then fires"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '60x80'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: AutomationCompletionMissing
+        exp_alerts:
+          - exp_labels: {severity: "high", service: "hrms"}
+            exp_annotations:
+              summary: "No automation run completion is recorded although the scheduler is ticking"
+              description: "Redis is reachable and automation.run_due ran within the last 30 minutes, yet there is no completion heartbeat: no per-company run has finished since the key expired (it outlives a short outage, so this is a long one) or since Redis was flushed. Workers are stopped or saturated, or every run is raising. Treat it like AutomationCompletionStale. Expected for a few minutes after the very first deploy; AutomationNothingQueued explains it when no company is active."
+              runbook: "docs/operations/OBSERVABILITY_RUNBOOK.md#automation-scheduler"
+
+  - name: "automation F-1 - a stale tick is not blamed on completion: Missing is silent while the tick is over 30m old"
+    interval: 1m
+    input_series:
+      - series: 'hrms_automation_tick_age_seconds'
+        values: '3000x80'
+      - series: 'hrms_jobs_probe_up'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AutomationCompletionMissing
+        exp_alerts: []

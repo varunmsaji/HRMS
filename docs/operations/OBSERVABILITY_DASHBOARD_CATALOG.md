@@ -79,6 +79,20 @@ File: `hrms-d-hrms-operations.json`
 | Automation sweep duration p95 | `histogram_quantile(0.95, sum by (le, template) (rate(hrms_automation_sweep_duration_seconds_bucket[1h])))` | The sweep lease is 1200 s. |
 | Automation heartbeat ages | `hrms_automation_tick_age_seconds`, `hrms_automation_completion_age_seconds` | A tick is due every 15 minutes; over 1800 s alerts. Absent means the stage never ran. |
 | Companies queued by the last tick | `hrms_automation_last_tick_companies_queued` | 0 means the tick found no active company. |
+| Automation alerts firing | `count(ALERTS{alertstate="firing",alertname=~"Automation.*"}) or vector(0)` | Stat. Healthy continuation never counts here. |
+| Alert delivery failures (1h) | `sum(increase(alertmanager_notification_requests_failed_total[1h])) or vector(0)` | Stat. Requests the receiver refused; with the local test stub as the only receiver this is expected (see ALERT_DELIVERY.md). |
+| Automation alerts by name | `sum by (alertname, severity) (ALERTS{alertstate="firing",alertname=~"Automation.*"})` | Which automation alerts are firing now. |
+| Daily checks finished well, by rule | `sum by (template) (increase(hrms_automation_sweeps_total{status="SUCCEEDED"}[24h]))` | Healthy rules (a rule is a template; one per company). |
+| Rules failing (24h) | `sum by (template, status) (increase(hrms_automation_sweeps_total{status=~"FAILED\|DEAD\|PARTIAL"}[24h]))`, `sum by (template) (increase(hrms_automation_rule_errors_total[24h]))` | FAILED/DEAD/PARTIAL checks and rule-level exceptions: a green scheduler heartbeat does not hide these. |
+| Rule errors and sweep errors by category | `sum by (template, category) (increase(hrms_automation_rule_errors_total[24h]))`, `...sweep_errors_total...` | `discovery_limit` means a template returned more than its single-pass limit. |
+| Notification creation failures | `sum by (template, reason) (increase(hrms_automation_delivery_failures_total[24h]))` | `delivery_incomplete` (not stored) or `delivery_error` (exception). |
+| Retries by kind | `sum by (template, kind) (increase(hrms_automation_retries_total[24h]))` | `sweep_reclaim`, `person_attempt`, `manual`. Continuing a large check is not a retry. |
+| Checks closed before everyone was told | `sum by (template, reason) (increase(hrms_automation_sweeps_unfinished_total[24h]))` | `expired_unfinished` or `rule_disabled`. |
+| Continuing checks | `hrms_automation_continuing_sweeps` | Absent when none is continuing. |
+| Continuing checks: oldest and idle | `hrms_automation_continuing_oldest_seconds`, `hrms_automation_continuing_idle_seconds` | Idle over 3600 s alerts (stalled); oldest over 21600 s warns. |
+| Automation run events | `sum by (template, event) (increase(hrms_automation_run_events_total[24h]))` | `lease_lost`, `deferred_no_budget`. |
+| Per-company run duration p95 | `histogram_quantile(0.95, sum by (le) (rate(hrms_celery_task_duration_seconds_bucket{task="automation.run_company"}[1h])))` | Budget 600 s, hard limit 1800 s; over 900 s warns. |
+| Last per-company run finished | `time() - hrms_celery_task_last_success_timestamp_seconds{task="automation.run_company"}` | Worker liveness for automation. |
 | Automation task failures | `sum by (task) (increase(hrms_celery_task_failures_total{task=~"automation\..*"}[24h]))` | Unexpected errors in the automation tasks themselves. |
 
 ## E. Logs and incidents

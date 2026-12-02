@@ -12,13 +12,16 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
-# Routing destination is an OPEN DECISION (docs/operations/OBSERVABILITY_ALERT_CATALOG.md section 5).
-# Until one is approved no alertmanager is configured: rules evaluate and show in the Prometheus
-# UI, but nobody is notified. Uncomment and point at the approved Alertmanager when decided.
-# alerting:
-#   alertmanagers:
-#     - static_configs:
-#         - targets: ["alertmanager:9093"]
+# Alerts go to the Alertmanager in docker-compose.monitoring.yml (config: ../alertmanager/
+# alertmanager.yml). Its only receiver is a LOCAL TEST STUB, so nothing notifies a person until the
+# operator chooses a destination (docs/operations/ALERT_DELIVERY.md). Until then deliveries fail,
+# and that is visible: `alertmanager_notification_requests_failed_total`, the AlertDeliveryFailing
+# rule, and the Prometheus UI's Alerts page. Without the Alertmanager service the alerts still
+# evaluate and show in the Prometheus UI.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
 
 scrape_configs:
   - job_name: hrms-api
@@ -33,3 +36,8 @@ scrape_configs:
   - job_name: node
     static_configs:
       - targets: ["node-exporter:9100"]
+
+  # Alertmanager's own metrics, so a failing or unreachable receiver is itself an alert.
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]

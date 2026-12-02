@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api/client";
 import { describeApiError, getFieldError, isApiError } from "@/lib/api/errors";
 import { zoneLabel } from "@/lib/attendance/format";
+import { previewHeadline, previewPartialNote } from "@/lib/automation/labels";
 import {
   buildFields,
   initialValues,
@@ -290,9 +291,7 @@ export function PreviewPanel({
   return (
     <section aria-label="Preview" className="space-y-2 rounded-md border border-border bg-surface-secondary/50 p-3">
       <p role="status" className="text-sm font-medium text-foreground">
-        {preview.total === 0
-          ? "Nobody would be told today."
-          : `${preview.total} ${preview.total === 1 ? "note" : "notes"} would be sent today.`}{" "}
+        {previewHeadline(preview)}{" "}
         <span className="font-normal text-foreground-secondary">Nothing has been sent.</span>
       </p>
       {preview.items.length > 0 ? (
@@ -310,7 +309,13 @@ export function PreviewPanel({
       ) : null}
       {preview.truncated ? (
         <p className="text-xs text-foreground-secondary">
-          Showing the first {preview.items.length} of {preview.total}.
+          Showing the first {preview.items.length} of {preview.total_exact === false ? "at least " : ""}
+          {preview.total}.
+        </p>
+      ) : null}
+      {previewPartialNote(preview) ? (
+        <p role="note" className="text-xs text-foreground-secondary">
+          {previewPartialNote(preview)}
         </p>
       ) : null}
     </section>

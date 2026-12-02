@@ -22,8 +22,13 @@ from hrms.modules.notification.types import NotificationType
 #: Pattern shared by every template's `local_time` field.
 LOCAL_TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
 
-#: Subjects one sweep will act on. Bounds a message storm from a bad rule or a bad query.
-MAX_SUBJECTS_PER_SWEEP = 2000
+#: Source rows a paged template reads per page. Bounds the memory held at once; it is not a limit on
+#: how many subjects a sweep may process (a sweep scans every page, across as many ticks as needed).
+PAGE_SIZE = 500
+#: Subjects an *unpaged* template may return in one go. A template whose result is one-per-manager
+#: or otherwise bounded by the organisation, not by data volume, is not paged; if it ever exceeds
+#: this the sweep ends DEAD with `discovery_limit` instead of truncating silently.
+SINGLE_PAGE_LIMIT = 10_000
 #: Most subjects a dry run returns.
 DRY_RUN_LIMIT = 50
 
@@ -64,6 +69,22 @@ class Message:
     metadata: dict[str, Any] | None = None
 
 
+@dataclass(frozen=True)
+class SubjectPage:
+    """One page of a template's subjects, in the template's stable order.
+
+    `next_cursor` is an opaque string the template understands, or `None` on the last page. The
+    cursor is never stored: every claim of a sweep scans from the first page and skips what is
+    already done, so a cursor can never go stale or skip a subject that appeared behind it."""
+
+    subjects: list[Subject]
+    next_cursor: str | None = None
+
+
+class DiscoveryLimitExceededError(Exception):
+    """An unpaged template returned more than `SINGLE_PAGE_LIMIT` subjects."""
+
+
 class AutomationTemplate(ABC):
     code: ClassVar[str]
     version: ClassVar[int] = 1
@@ -73,6 +94,24 @@ class AutomationTemplate(ABC):
     category: ClassVar[str] = "General"
     notification_type: ClassVar[NotificationType]
     params_model: ClassVar[type[TemplateParams]] = TemplateParams
+    #: `True` when `find_subject_page` really pages (stable keyset order). An unpaged template is
+    #: read in one page and is bounded by `SINGLE_PAGE_LIMIT`.
+    paged: ClassVar[bool] = False
+
+    async def find_subject_page(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        params: TemplateParams,
+        business_date: date,
+        cursor: str | None,
+        limit: int,
+    ) -> SubjectPage:
+        """One page of subjects after `cursor` (`None` = the first). The default is the unpaged
+        case: everything on the first page, nothing after."""
+        if cursor is not None:
+            return SubjectPage([], None)
+        return SubjectPage(await self.find_subjects(session, company_id, params, business_date))
 
     @abstractmethod
     async def find_subjects(
@@ -97,3 +136,24 @@ def register_template(template: AutomationTemplate) -> AutomationTemplate:
 
 def get_template(code: str) -> AutomationTemplate | None:
     return TEMPLATES.get(code)
+
+
+async def collect_all_pages(
+    template: AutomationTemplate,
+    session: AsyncSession,
+    company_id: UUID,
+    params: TemplateParams,
+    business_date: date,
+) -> list[Subject]:
+    """Every subject of a paged template, page by page. For the callers that need the whole set
+    (a dry run's total, a manual retry's lookup, tests); the sweep itself never does this."""
+    out: list[Subject] = []
+    cursor: str | None = None
+    while True:
+        page = await template.find_subject_page(
+            session, company_id, params, business_date, cursor, PAGE_SIZE
+        )
+        out.extend(page.subjects)
+        if page.next_cursor is None:
+            return out
+        cursor = page.next_cursor

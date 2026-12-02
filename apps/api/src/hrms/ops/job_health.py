@@ -18,6 +18,13 @@ Checks (thresholds are provisional until a production baseline exists; override 
   last time any company's `automation.run_company` finished without raising.
   `HRMS_AUTOMATION_MAX_AGE_SECONDS` (default 1800: two missed 15-minute ticks). A key that has
   never been written reads as failing, which is expected for up to one tick after a deploy.
+* `automation_continuing_idle` - a large company's daily check is worked through over several
+  ticks (stored `PENDING`, "continuing"); the engine leaves a marker per such check (see
+  `modules/automation/heartbeat.py`) refreshed on every tick that carries it forward. This is the
+  longest time since any continuing check last moved: a healthy one is refreshed every 15 minutes,
+  so a long idle time means a worker stopped carrying it. `HRMS_AUTOMATION_STALLED_SECONDS`
+  (default 3600). Normal continuation never fails this check. The report also lists, per template,
+  how many checks are continuing and the oldest, for `/metrics`.
 * `queue_depth:<queue>` — messages waiting. `HRMS_QUEUE_MAX_DEPTH` (default 100).
 * `queue_oldest_age:<queue>` — age of the oldest waiting message, from the `hrms_enqueued_at`
   header the publisher adds. Messages published before that header existed report `null` age
@@ -28,6 +35,7 @@ import json
 import os
 import sys
 import time
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Any, Protocol, cast
 
@@ -48,6 +56,7 @@ class _SyncRedis(Protocol):
     with `Awaitable`)."""
 
     def get(self, name: str) -> bytes | None: ...
+    def scan_iter(self, match: str) -> Iterator[bytes]: ...
     def llen(self, name: str) -> int: ...
     def lindex(self, name: str, index: int) -> bytes | None: ...
 
@@ -91,6 +100,38 @@ def _stamp(raw: bytes | None, now: float) -> tuple[float | None, int | None]:
     except ValueError:
         count = None
     return age, count
+
+
+def _continuing(client: _SyncRedis, now: float) -> dict[str, dict[str, float]]:
+    """Per template: `count` of continuing checks, `oldest_seconds` since the first began
+    continuing, and `idle_seconds`, the longest since any last moved. Read from the markers the
+    engine leaves (`modules/automation/heartbeat.py`); a marker that cannot be read is skipped and
+    a Redis failure reads as "none", never as an error, so this can only under-report."""
+    from hrms.modules.automation.heartbeat import CONTINUING_PREFIX
+
+    scan = getattr(client, "scan_iter", None)
+    if scan is None:
+        return {}
+    out: dict[str, dict[str, float]] = {}
+    try:
+        for key in scan(match=f"{CONTINUING_PREFIX}*"):
+            raw = client.get(key.decode() if isinstance(key, bytes) else str(key))
+            if raw is None:
+                continue
+            try:
+                doc = json.loads(raw)
+                template = str(doc["t"])
+                first = datetime.fromisoformat(doc["first"]).timestamp()
+                last = datetime.fromisoformat(doc["last"]).timestamp()
+            except (ValueError, KeyError, TypeError):
+                continue
+            row = out.setdefault(template, {"count": 0, "oldest_seconds": 0.0, "idle_seconds": 0.0})
+            row["count"] += 1
+            row["oldest_seconds"] = max(row["oldest_seconds"], round(max(0.0, now - first), 1))
+            row["idle_seconds"] = max(row["idle_seconds"], round(max(0.0, now - last), 1))
+    except (redis.RedisError, OSError):
+        return {}
+    return out
 
 
 def collect(
@@ -139,6 +180,16 @@ def collect(
         "threshold": max_automation,
     })  # fmt: skip
 
+    max_stalled = _threshold("HRMS_AUTOMATION_STALLED_SECONDS", 3600)
+    continuing = _continuing(app_client, now)
+    idle = max((row["idle_seconds"] for row in continuing.values()), default=None)
+    checks.append({
+        "name": "automation_continuing_idle",
+        "ok": idle is None or idle <= max_stalled,
+        "value": idle,
+        "threshold": max_stalled,
+    })  # fmt: skip
+
     queues: dict[str, Any] = {}
     for queue in _queue_names():
         depth = int(broker_client.llen(queue))
@@ -162,6 +213,7 @@ def collect(
         "checked_at": datetime.fromtimestamp(now).astimezone().isoformat(),
         "checks": checks,
         "queues": queues,
+        "continuing": continuing,
     }
 
 

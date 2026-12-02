@@ -49,3 +49,22 @@ def test_run_due_queues_one_task_per_active_company(monkeypatch) -> None:  # typ
     monkeypatch.setattr(tasks.run_company, "delay", lambda company_id: queued.append(company_id))
     assert tasks.run_due() == 3
     assert queued == [str(i) for i in ids]
+
+
+def test_retention_housekeeps_every_company_not_only_active_ones(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from uuid import uuid4
+
+    ids = [uuid4(), uuid4()]
+    queued: list[str] = []
+
+    async def fake_ids() -> list:  # type: ignore[type-arg]
+        return ids
+
+    async def never() -> list:  # type: ignore[type-arg]
+        raise AssertionError("the active-company list must not decide who is housekept")
+
+    monkeypatch.setattr(tasks, "_list_all_company_ids", fake_ids)
+    monkeypatch.setattr(tasks, "_list_active_company_ids", never)
+    monkeypatch.setattr(tasks.purge_company, "delay", lambda company_id: queued.append(company_id))
+    assert tasks.run_retention() == 2
+    assert queued == [str(i) for i in ids]

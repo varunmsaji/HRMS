@@ -134,7 +134,7 @@ def test_heartbeats_are_written_with_the_right_shape_and_expiry(
     heartbeat.record_completion()
     stamp, count = cap.sets[AUTOMATION_TICK_KEY][0].split("|")
     assert datetime.fromisoformat(stamp).tzinfo is not None and count == "7"
-    assert cap.sets[AUTOMATION_TICK_KEY][1] == 86_400
+    assert cap.sets[AUTOMATION_TICK_KEY][1] == 604_800  # a week
     assert "|" not in cap.sets[AUTOMATION_COMPLETION_KEY][0]
     assert cap.closed == 2
 

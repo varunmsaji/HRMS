@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { CompanyDate } from "@/components/common/company-date";
 import { RunStatusBadge } from "@/components/automation/run-status-badge";
-import { lastRunSummary } from "@/lib/automation/labels";
+import { isContinuing, lastRunSummary } from "@/lib/automation/labels";
 import type { AutomationTemplate } from "@/lib/automation/types";
 
 interface TemplateCardProps {
@@ -49,7 +49,7 @@ export function TemplateCard({ template, canManage, busy, showRunStatus = true, 
                   {run.date_is_utc_detection ? "Noticed" : "Last check"} <CompanyDate value={run.business_date} />
                   {run.date_is_utc_detection ? " (UTC)" : ""}:
                 </span>
-                <RunStatusBadge status={run.status} />
+                <RunStatusBadge status={run.status} inProgress={isContinuing(run.status, run.summary)} />
                 <span>{lastRunSummary(run)}</span>
               </p>
             ) : (

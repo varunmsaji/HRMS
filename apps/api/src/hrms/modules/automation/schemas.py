@@ -96,9 +96,31 @@ class DryRunRead(BaseModel):
     """What the rule would do today. Nothing was sent or saved."""
 
     business_date: date
+    #: People found. **At least** this many when `total_exact` is false.
     total: int
+    #: `items` is only the first few of `total`.
     truncated: bool
     items: list[DryRunItemRead]
+    #: `false` when the preview stopped before reading everyone (it is bounded to stay fast); the
+    #: real daily check has no such limit. Never show `total` as a final figure then.
+    total_exact: bool = True
+    #: Why it stopped: `pages`, `time` or `timeout`.
+    stopped_because: str | None = None
+    pages_scanned: int = 0
+
+
+class ExecutionTotals(BaseModel):
+    """A daily check's figures across *all* of its runs that day, counted from the per-person rows
+    themselves (never from the last run's own figures). `finished` is `succeeded + skipped + dead`;
+    people still failing or waiting are `failed` and `pending`. People a run never reached have no
+    row yet, so "how many remain" is only known once a run has read the last page."""
+
+    succeeded: int = 0
+    skipped: int = 0
+    dead: int = 0
+    failed: int = 0
+    pending: int = 0
+    finished: int = 0
 
 
 class ExecutionRead(BaseModel):
@@ -119,6 +141,8 @@ class ExecutionRead(BaseModel):
     created_at: datetime
     #: As on `LastRunRead`: `business_date` is the UTC day a bad company time zone was noticed.
     date_is_utc_detection: bool = False
+    #: Only on a daily check (`subject_type = RULE`): its people so far, over every run that day.
+    totals: ExecutionTotals | None = None
 
 
 class StatsRead(BaseModel):

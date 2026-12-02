@@ -663,18 +663,8 @@ async def test_a_recipient_who_is_not_an_active_member_gets_nothing(
     assert row["status"] == "SKIPPED" and row["skip_reason"] == "no_recipient"
 
 
-async def test_a_rule_matching_too_many_people_sends_nothing(
-    made: Any, admin_engine: AsyncEngine, app_as_runtime_role: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    t = await made()
-    FakeTemplate.subjects = _subjects(t.user_id, 5)
-    await _make_rule(admin_engine, t.company_id)
-    monkeypatch.setattr(engine, "MAX_SUBJECTS_PER_SWEEP", 4)
-    async with app_as_runtime_role():
-        await engine.run_company(t.company_id, now=NOW)
-    sweep = (await _execs(admin_engine, t.company_id, "RULE"))[0]
-    assert sweep["status"] == "FAILED" and sweep["failure_code"] == "too_many_subjects"
-    assert await _notes(admin_engine, t.company_id) == 0
+# The old "a rule matching too many people sends nothing" test was removed in Phase 1.2: no subject
+# cap fails a sweep any more. Large sweeps are covered by `test_batching.py`.
 
 
 # --------------------------------------------------------------------------------- manual retry

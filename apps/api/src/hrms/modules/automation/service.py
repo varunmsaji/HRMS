@@ -5,6 +5,7 @@ shows what happened. It never sends anything itself. Every change to a rule, and
 retry, is written to the audit log with the rule's parameters (never the people it acted on).
 """
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -30,6 +31,7 @@ from hrms.modules.automation.schemas import (
     DryRunItemRead,
     DryRunRead,
     ExecutionRead,
+    ExecutionTotals,
     LastRunRead,
     RuleRead,
     StatsRead,
@@ -49,6 +51,7 @@ _NOT_RETRYABLE_CODES = {
     "not_failed": "NOT_RETRYABLE_NOT_FAILED",
     "rule_disabled": "NOT_RETRYABLE_RULE_DISABLED",
     "template_unavailable": "NOT_RETRYABLE_TEMPLATE_UNAVAILABLE",
+    "lookup_incomplete": "NOT_RETRYABLE_LOOKUP_INCOMPLETE",
 }
 
 
@@ -212,9 +215,9 @@ class AutomationService:
         rows = (
             await self._session.execute(
                 text(
-                    "SELECT e.id, r.template_code, e.subject_type, e.subject_id, e.business_date, "  # noqa: S608
-                    "e.status, e.attempt, e.skip_reason, e.failure_code, e.trace, e.started_at, "
-                    f"e.finished_at, e.created_at {base} "
+                    "SELECT e.id, e.rule_id, r.template_code, e.subject_type, e.subject_id, "  # noqa: S608
+                    "e.business_date, e.status, e.attempt, e.skip_reason, e.failure_code, e.trace, "
+                    f"e.started_at, e.finished_at, e.created_at {base} "
                     "ORDER BY e.created_at DESC, e.id LIMIT :lim OFFSET :off"
                 ),
                 args,
@@ -222,6 +225,7 @@ class AutomationService:
         ).all()
         ids = {r.subject_id for r in rows if r.subject_type in _NAMED_SUBJECTS and r.subject_id}
         names = await display_names(self._session, company_id, ids)
+        totals = await self._sweep_totals(company_id, rows)
         return (
             [
                 ExecutionRead(
@@ -240,11 +244,56 @@ class AutomationService:
                     finished_at=r.finished_at,
                     created_at=r.created_at,
                     date_is_utc_detection=r.skip_reason == engine.SKIP_NO_TIMEZONE,
+                    totals=totals.get((r.rule_id, r.business_date))
+                    if r.subject_type == "RULE"
+                    else None,
                 )
                 for r in rows
             ],
             int(total),
         )
+
+    async def _sweep_totals(
+        self, company_id: UUID, rows: Sequence[Any]
+    ) -> dict[tuple[UUID, date], ExecutionTotals]:
+        """The people behind each daily check on this page, in one grouped query. The checks'
+        own `trace` only describes their last run; these come from the per-person rows."""
+        wanted = {(r.rule_id, r.business_date) for r in rows if r.subject_type == "RULE"}
+        if not wanted:
+            return {}
+        counted = await self._session.execute(
+            text(
+                "SELECT rule_id, business_date, status, count(*) AS n FROM automation_execution "
+                "WHERE company_id = :cid AND subject_type <> 'RULE' "
+                "AND rule_id = ANY(:rules) AND business_date = ANY(:days) "
+                "GROUP BY rule_id, business_date, status"
+            ),
+            {
+                "cid": company_id,
+                "rules": list({rule for rule, _ in wanted}),
+                "days": list({day for _, day in wanted}),
+            },
+        )
+        out: dict[tuple[UUID, date], ExecutionTotals] = {key: ExecutionTotals() for key in wanted}
+        for r in counted:
+            key = (r.rule_id, r.business_date)
+            if key not in out:
+                continue
+            t = out[key]
+            n = int(r.n)
+            if r.status == "SUCCEEDED":
+                t.succeeded += n
+            elif r.status == "SKIPPED":
+                t.skipped += n
+            elif r.status == "DEAD":
+                t.dead += n
+            elif r.status == "FAILED":
+                t.failed += n
+            else:
+                t.pending += n
+        for t in out.values():
+            t.finished = t.succeeded + t.skipped + t.dead
+        return out
 
     async def stats(
         self, company_id: UUID, *, days: int = 30, visibility: Visibility = Visibility.FULL
@@ -292,6 +341,23 @@ class AutomationService:
             )
         ]
         if visibility is not Visibility.NONE:
+            expired = (
+                await self._session.execute(
+                    text(
+                        "SELECT DISTINCT r.template_code FROM automation_rule r "
+                        "JOIN automation_execution e ON e.rule_id = r.id "
+                        "AND e.company_id = r.company_id WHERE r.company_id = :cid AND r.enabled "
+                        "AND e.subject_type = 'RULE' AND e.failure_code = :why "
+                        "AND e.updated_at >= now() - make_interval(hours => :h)"
+                    ),
+                    {
+                        "cid": company_id,
+                        "why": engine.FAIL_EXPIRED,
+                        "h": engine.EXPIRED_ATTENTION_HOURS,
+                    },
+                )
+            ).scalars()
+            attention.extend(code for code in expired if code not in attention)
             for rule in (
                 await self._session.execute(
                     text(
@@ -344,6 +410,9 @@ class AutomationService:
             total=result.total,
             truncated=result.truncated,
             items=[DryRunItemRead(**vars(i)) for i in result.items],
+            total_exact=result.exact,
+            stopped_because=result.stopped_because,
+            pages_scanned=result.pages,
         )
 
     # ---------------------------------------------------------------------------------- writes
@@ -461,6 +530,8 @@ class AutomationService:
                 "cid": company_id,
             },
         )
+        if not enabled:
+            await engine.close_continuing_sweeps(self._session, company_id, row.id, code)
         await AuditService().record(
             self._session,
             company_id=company_id,

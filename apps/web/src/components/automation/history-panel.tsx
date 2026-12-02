@@ -32,7 +32,7 @@ import { apiClient } from "@/lib/api/client";
 import { describeApiError } from "@/lib/api/errors";
 import type { PaginationMeta } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/attendance/format";
-import { reasonLabel, STATUS_LABEL, subjectLabel } from "@/lib/automation/labels";
+import { isContinuing, reasonLabel, STATUS_LABEL, subjectLabel, sweepDetail } from "@/lib/automation/labels";
 import {
   AUTOMATION_PATH,
   type AutomationExecution,
@@ -261,10 +261,10 @@ export function HistoryPanel({
                       )}
                     </TableCell>
                     <TableCell>
-                      <RunStatusBadge status={row.status} />
+                      <RunStatusBadge status={row.status} inProgress={isContinuing(row.status, row.trace)} />
                     </TableCell>
                     <TableCell className="text-xs text-foreground-secondary">
-                      {isCheck ? checkDetail(row) : (detail ?? "")}
+                      {isCheck ? sweepDetail(row) : (detail ?? "")}
                       {row.attempt > 1 ? ` (${row.attempt} tries)` : ""}
                     </TableCell>
                     {canManage ? (
@@ -317,12 +317,4 @@ export function HistoryPanel({
       </Dialog>
     </div>
   );
-}
-
-function checkDetail(row: AutomationExecution): string {
-  const n = (key: string) => (typeof row.trace[key] === "number" ? (row.trace[key] as number) : 0);
-  const reason = reasonLabel(row.failure_code ?? row.skip_reason);
-  if (reason) return reason;
-  const subjects = n("subjects");
-  return subjects === 0 ? "Nobody needed a note." : `${subjects} checked, ${n("succeeded")} notified.`;
 }

@@ -231,6 +231,32 @@ async def _gather() -> list[Metric]:
             for row in job_report["checks"]:
                 if row["name"] == check and row["value"] is not None:
                     families.append(_gauge(series, help_text, row["value"]))
+        # Large daily checks worked through over several ticks (see `ops/job_health.py`): how many
+        # are continuing per template, the oldest, and the longest since any last moved. Ids are
+        # never labels. Absent when none is continuing.
+        continuing = job_report.get("continuing") or {}
+        if continuing:
+            count = GaugeMetricFamily(
+                "hrms_automation_continuing_sweeps",
+                "Daily checks currently continuing over several ticks, by template.",
+                labels=["template"],
+            )
+            oldest = GaugeMetricFamily(
+                "hrms_automation_continuing_oldest_seconds",
+                "Seconds since the oldest continuing check of the template first continued.",
+                labels=["template"],
+            )
+            idle = GaugeMetricFamily(
+                "hrms_automation_continuing_idle_seconds",
+                "Longest seconds since any continuing check of the template last moved; "
+                "a healthy one moves every tick (15 minutes).",
+                labels=["template"],
+            )
+            for template, row in continuing.items():
+                count.add_metric([template], row["count"])
+                oldest.add_metric([template], row["oldest_seconds"])
+                idle.add_metric([template], row["idle_seconds"])
+            families.extend([count, oldest, idle])
     families.extend(_storage_families())
     families.append(
         _gauge("hrms_build_info", "Build/runtime identity.", 1,

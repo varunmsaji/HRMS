@@ -32,9 +32,18 @@ A marker is written once per rule, reason and day, so it does not repeat every 1
 
 ## 3. FAILED and DEAD
 
-- **A daily check FAILED** means discovery or delivery raised, or the rule matched more than 2000 people (it then sends nothing and fails safe, `too_many_subjects`). It is retried automatically up to three attempts. **DEAD** means the third attempt failed; nothing more happens for that rule that day.
+- **A daily check FAILED** means discovery or delivery raised, (there is no longer a limit on how many people a check may match; see `SCALE_AND_BATCHING_DESIGN.md`). It is retried automatically; a try that delivered nobody new counts toward three, one that made progress does not. **DEAD** means three tries in a row made no progress; nothing more happens for that rule that day.
+- **A daily check "In progress"** (stored as `PENDING`, `trace.phase = continuing`) is a large company being worked through over several 15-minute ticks. It is healthy; it carries on by itself and is never alerted on. It becomes `PARTIAL` with `expired_unfinished` only if the company's day ends first, and that is listed under needs attention. `DEAD` with `discovery_limit` means a fixed-size template (repeated absence) returned more than its single-pass limit; it is not retried.
 - **A person FAILED** means the notification could not be created (`delivery_incomplete`) or an unexpected error occurred (`delivery_error`); it retries on later ticks until three attempts, then DEAD.
 - Logs: `automation.sweep_unhealthy` (company, rule, template, status), `automation.sweep_error` (the cause), `automation.delivery_error`. They contain ids and counts, never people.
+
+## 3a. Stopped checks (Gate 1 remediation)
+
+- **`PARTIAL` with `expired_unfinished`:** the company's day ended before everyone was told. Those already told are not told again; the next day's check starts afresh (date-based reminders such as missing punch are sent again under the new day's identity, week-based ones continue). The rule stays under Needs attention for 24 hours. It cannot be retried as a whole; retrying one failed person still works and never closes it.
+- **`PARTIAL` with `rule_disabled`:** the rule was switched off while its check was unfinished. Switching it back on the same day continues the check.
+- **A suspended or closed company:** the scheduler does not run it, but the daily housekeeping (03:45) still marks its unfinished checks `expired_unfinished` once their day has passed (and ages out its old history). A company with no valid time zone is skipped.
+- **A preview that says "at least N":** it stopped early to stay quick; the real check is not limited that way.
+- **A retry refused with `NOT_RETRYABLE_LOOKUP_INCOMPLETE`:** the person could not be looked up in time; nothing was changed. Try again later.
 
 ## 4. Retrying safely
 
@@ -81,6 +90,10 @@ Scraped through the private authenticated `/metrics` (Prometheus is an optional 
 
 Without Prometheus, `infra/monitoring/hrms_monitor.sh` (cron, every 5 minutes) reports the heartbeat stages through `job_health`, and the signals `automation_sweep_failures` (FAILED or DEAD) and `automation_rules_skipped`. It is stateless: it alerts on every failing run and sends no "recovered" message. Alerts resolve by themselves once their expression is false; there is no built-in acknowledgement, which would be an Alertmanager silence once one is configured.
 
+## 8a. Rule-level alerts (Gate 2)
+
+The alert meanings, likely causes, PromQL and recovery for rule errors, expired or stalled checks, retries, lease loss and delivery are in `docs/operations/OBSERVABILITY_RUNBOOK.md` sections 18.5 to 18.10 and 19; the metrics are listed in `RULE_LEVEL_MONITORING.md`. Healthy continuation ("In progress") fires nothing.
+
 ## 9. Recovery and rollback
 
 Recovery order for any automation incident: (1) confirm `job_health` is green or understand which stage is not; (2) fix the cause (timezone, settings, worker, Redis, database); (3) let the next tick run, or retry failed people from History; (4) confirm the sweep is Done and the alert has resolved; (5) write down the first-seen time, the template and the company.
@@ -91,4 +104,4 @@ Rollback, mildest first: **disable the rule** (card, any time); **remove the `au
 
 ## 10. Known limitations
 
-In-app notifications only; four fixed automations; up to 15 minutes late; once per rule per business date; three crashed attempts lose that rule's check for the day; more than 2000 matches sends nothing; push is best-effort and off by default; missing-punch reminders repeat daily for the same missing days while they are in the look-back window (by design); repeated absence is "repeated", not "consecutive"; a reviewer reassigned after today's check is reminded at the next business day's check, not the same day (the daily check runs once per rule per business date), and the previous reviewer's earlier reminder is left as it was; there are no branch-scoped figures; "company-wide HR" means an HR administrator with no branch assignment; alerts are defined and tested but delivery is not configured; none of this has run in staging or production.
+In-app notifications only; four fixed automations; up to 15 minutes late; once per rule per business date; three attempts in a row that deliver nobody lose that rule's check for the day; a very large company is worked through over several ticks (not all at once), and the time budget, page size and per-pass limit are provisional and unmeasured on real hardware; push is best-effort and off by default; missing-punch reminders repeat daily for the same missing days while they are in the look-back window (by design); repeated absence is "repeated", not "consecutive"; a reviewer reassigned after today's check is reminded at the next business day's check, not the same day (the daily check runs once per rule per business date), and the previous reviewer's earlier reminder is left as it was; there are no branch-scoped figures; "company-wide HR" means an HR administrator with no branch assignment; alerts are defined and tested but delivery is not configured; none of this has run in staging or production.
