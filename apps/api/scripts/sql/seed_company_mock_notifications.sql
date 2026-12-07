@@ -72,7 +72,7 @@ JOIN employee e ON e.id = q.employee_id
 WHERE q.status IN ('SUBMITTED', 'PENDING')
   AND COALESCE((SELECT e2.user_id FROM employee e2 WHERE e2.id = q.approver), _co.admin_user_id)
       IS DISTINCT FROM e.user_id
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ---- employee is told the outcome -------------------------------------------------------------
 INSERT INTO notification (id, company_id, recipient_user_id, type, category, priority, title, body,
@@ -91,7 +91,7 @@ SELECT md5('mock-notif:decided:' || q.id || ':' || q.status)::uuid, q.company_id
        q.decided_at, q.decided_at
 FROM _req q JOIN _meta m ON m.kind = q.kind JOIN employee e ON e.id = q.employee_id
 WHERE q.status IN ('APPROVED', 'REJECTED', 'CANCELLED') AND e.user_id IS NOT NULL
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ---- payslips of the last two paid pay runs ---------------------------------------------------
 INSERT INTO notification (id, company_id, recipient_user_id, type, category, priority, title, body,
@@ -113,7 +113,7 @@ JOIN employee e ON e.id = pre.employee_id
 WHERE pr.status = 'PAID' AND e.user_id IS NOT NULL
   AND pr.id IN (SELECT id FROM pay_run WHERE company_id = _co.company_id AND status = 'PAID'
                 ORDER BY period_month DESC LIMIT 2)
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 SELECT type, count(*) FILTER (WHERE read_at IS NULL) AS unread, count(*) AS total
 FROM notification WHERE company_id = (SELECT company_id FROM _co) GROUP BY 1 ORDER BY 1;

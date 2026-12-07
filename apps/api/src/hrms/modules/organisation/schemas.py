@@ -1118,6 +1118,13 @@ class ShiftRead(BaseModel):
     updated_at: str
     current_version_id: UUID | None = None
     draft_version_id: UUID | None = None
+    # RW-06 - the open published schedule's shape, so a pick-list can say "Evening · 14:00-22:00"
+    # without a second request per shift. Read-only and derived; None when nothing is published.
+    current_shift_type: str | None = None
+    current_start_time: str | None = None
+    current_end_time: str | None = None
+    current_window_start: str | None = None
+    current_window_end: str | None = None
 
 
 class ShiftDeleteRequest(BaseModel):
@@ -1167,6 +1174,7 @@ def shift_to_read(
     *,
     current_version_id: UUID | None = None,
     draft_version_id: UUID | None = None,
+    current_version: "ShiftVersion | None" = None,
 ) -> ShiftRead:
     return ShiftRead(
         id=shift.id,
@@ -1190,6 +1198,13 @@ def shift_to_read(
         updated_at=_format_timestamp(shift.updated_at) or "",
         current_version_id=current_version_id,
         draft_version_id=draft_version_id,
+        current_shift_type=current_version.shift_type if current_version is not None else None,
+        current_start_time=_format_time(current_version.start_time) if current_version else None,
+        current_end_time=_format_time(current_version.end_time) if current_version else None,
+        current_window_start=(
+            _format_time(current_version.window_start) if current_version else None
+        ),
+        current_window_end=_format_time(current_version.window_end) if current_version else None,
     )
 
 

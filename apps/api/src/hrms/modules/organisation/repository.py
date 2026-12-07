@@ -879,14 +879,24 @@ class ShiftVersionRepository:
         return int((await session.execute(stmt)).scalar_one())
 
     async def get(
-        self, session: AsyncSession, *, company_id: UUID, shift_id: UUID, version_id: UUID
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        shift_id: UUID,
+        version_id: UUID,
+        for_update: bool = False,
     ) -> ShiftVersion | None:
+        """`for_update` (SL-01): lock the row and read its committed state, even when the session
+        already holds an older copy, so what is validated is what is then written."""
         stmt = select(ShiftVersion).where(
             ShiftVersion.id == version_id,
             ShiftVersion.shift_id == shift_id,
             ShiftVersion.company_id == company_id,
             ShiftVersion.deleted_at.is_(None),
         )
+        if for_update:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return (await session.execute(stmt)).scalar_one_or_none()
 
     async def get_open_draft(

@@ -3,15 +3,21 @@
 The schedule is derived entirely from stored data: published `ShiftRoster` rows, each shift's
 published `ShiftVersion` timings and `shift.min_staff` target, and the employee's current
 assignment (department / branch). Nothing is computed from constants.
+
+Who works which shift on a date follows the one precedence rule of `work_schedule.shift_id_for`
+(RW-01): a PUBLISHED roster row for the date, else the shift on the employee assignment covering the
+date, else none. A roster week-off removes the person from that day.
 """
 
 from collections import defaultdict
+from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.core.audit.service import AuditService
@@ -25,6 +31,7 @@ from hrms.modules.attendance.service import (
     _ensure_employee_visible,
     _resolve_visible_employee_ids,
 )
+from hrms.modules.attendance.work_schedule import shift_id_for
 from hrms.modules.employee.models import Employee, EmployeeAssignment
 from hrms.modules.notification.approvals import fmt_date
 from hrms.modules.notification.producer import (
@@ -38,6 +45,10 @@ from hrms.modules.notification.types import (
     SHIFT_SWAP_DECIDED,
     SHIFT_SWAP_REQUESTED,
     SHIFT_SWAPS_PATH,
+)
+from hrms.modules.organisation.calendar_resolution import (
+    CalendarResolutionService,
+    working_fraction_of,
 )
 from hrms.modules.organisation.models import Department, Shift, ShiftVersion
 from hrms.shared.business_time import business_today
@@ -197,6 +208,167 @@ class RosterScheduleService:
         ).all()
         return {r.shift_id: (r.start_time, r.end_time) for r in rows}
 
+    # -- effective shift (roster, else assignment) --------------------------------------------
+
+    async def _off_day_flags(self, company_id: UUID, on: date) -> dict[UUID, tuple[bool, bool]]:
+        """(operates on holidays, operates on weekly offs) of each shift's version covering `on`."""
+        rows = (
+            await self._session.execute(
+                select(
+                    ShiftVersion.shift_id,
+                    ShiftVersion.operates_on_holiday,
+                    ShiftVersion.operates_on_weekly_off,
+                ).where(
+                    ShiftVersion.company_id == company_id,
+                    ShiftVersion.status == "PUBLISHED",
+                    ShiftVersion.deleted_at.is_(None),
+                    ShiftVersion.effective_from <= on,
+                    or_(ShiftVersion.effective_to.is_(None), ShiftVersion.effective_to >= on),
+                )
+            )
+        ).all()
+        return {
+            r.shift_id: (bool(r.operates_on_holiday), bool(r.operates_on_weekly_off)) for r in rows
+        }
+
+    async def _effective_shifts(
+        self,
+        company_id: UUID,
+        employee_ids: Collection[UUID],
+        days: Sequence[date],
+        *,
+        calendar_aware: bool = False,
+    ) -> dict[tuple[UUID, date], UUID | None]:
+        """The shift each employee works on each date: the engine's precedence
+        (`work_schedule.shift_id_for`), resolved for many employees and dates in two queries.
+        A date with no working shift (no shift, a rostered day off, or a week-off override) maps
+        to None. Rows are filtered by `company_id`, so another company's data is never read.
+
+        `calendar_aware` (RW-01): a person on their *default* shift is not working on a weekly
+        off or holiday of their work calendar unless the shift operates on that kind of day, which
+        is how the attendance engine reads it. A person with a published roster row for the date
+        is working exactly as rostered, whatever the calendar says. The work calendar is resolved
+        once per employee for the first date, so a calendar assignment that changes in the middle
+        of the range is not followed; the engine, which resolves per date, remains the authority
+        for attendance."""
+        if not employee_ids or not days:
+            return {}
+        first, last = min(days), max(days)
+        ids = list(employee_ids)
+        assignments = (
+            (
+                await self._session.execute(
+                    select(EmployeeAssignment).where(
+                        EmployeeAssignment.company_id == company_id,
+                        EmployeeAssignment.employee_id.in_(ids),
+                        EmployeeAssignment.deleted_at.is_(None),
+                        EmployeeAssignment.effective_from <= last,
+                        or_(
+                            EmployeeAssignment.effective_to.is_(None),
+                            EmployeeAssignment.effective_to >= first,
+                        ),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        rosters = (
+            (
+                await self._session.execute(
+                    select(ShiftRoster).where(
+                        ShiftRoster.company_id == company_id,
+                        ShiftRoster.employee_id.in_(ids),
+                        ShiftRoster.status == "PUBLISHED",
+                        ShiftRoster.deleted_at.is_(None),
+                        ShiftRoster.roster_date >= first,
+                        ShiftRoster.roster_date <= last,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_employee: dict[UUID, list[EmployeeAssignment]] = defaultdict(list)
+        for a in assignments:
+            by_employee[a.employee_id].append(a)
+        roster_by_cell = {(r.employee_id, r.roster_date): r for r in rosters}
+        out: dict[tuple[UUID, date], UUID | None] = {}
+        from_default: list[tuple[UUID, date]] = []
+        for emp_id in ids:
+            for d in days:
+                assignment = next(
+                    (
+                        a
+                        for a in by_employee.get(emp_id, ())
+                        if a.effective_from <= d and (a.effective_to is None or a.effective_to >= d)
+                    ),
+                    None,
+                )
+                roster = roster_by_cell.get((emp_id, d))
+                shift_id, source = shift_id_for(assignment, roster)
+                if roster is not None and roster.is_week_off_override:
+                    shift_id = None
+                out[(emp_id, d)] = shift_id
+                if shift_id is not None and source == "ASSIGNMENT":
+                    from_default.append((emp_id, d))
+        if calendar_aware and from_default:
+            await self._drop_non_working_default_days(company_id, out, from_default, first, last)
+        return out
+
+    async def _drop_non_working_default_days(
+        self,
+        company_id: UUID,
+        out: dict[tuple[UUID, date], UUID | None],
+        default_cells: list[tuple[UUID, date]],
+        first: date,
+        last: date,
+    ) -> None:
+        resolver = CalendarResolutionService(self._session, memo={})
+        flags = await self._off_day_flags(company_id, first)
+        classified: dict[tuple[UUID, UUID | None], dict[date, tuple[str, bool]]] = {}
+        per_employee: dict[UUID, dict[date, tuple[str, bool]] | None] = {}
+        for emp_id, d in default_cells:
+            if emp_id not in per_employee:
+                choice = await resolver.resolve_calendar_choice(company_id, emp_id, first)
+                if choice is None:
+                    per_employee[emp_id] = None  # unresolved calendar: keep the person scheduled
+                else:
+                    key = (choice.work_calendar.id, choice.weekly_off_pattern_id)
+                    if key not in classified:
+                        rng = await resolver.classify_range_for_work_calendar(
+                            company_id,
+                            choice.work_calendar.id,
+                            first,
+                            last,
+                            weekly_off_pattern_id_override=choice.weekly_off_pattern_id,
+                            _weekly_off_override_present=True,
+                        )
+                        classified[key] = {
+                            r.date: (r.day_type, working_fraction_of(r) > 0) for r in rng
+                        }
+                    per_employee[emp_id] = classified[key]
+            by_date = per_employee[emp_id]
+            if by_date is None or d not in by_date:
+                continue
+            day_type, works = by_date[d]
+            if works:
+                continue
+            shift_id = out[(emp_id, d)]
+            on_holiday, on_weekly_off = (
+                flags.get(shift_id, (False, False)) if shift_id else (False, False)
+            )
+            operates = (day_type == "HOLIDAY" and on_holiday) or (
+                day_type == "WEEKLY_OFF" and on_weekly_off
+            )
+            if not operates:
+                out[(emp_id, d)] = None
+
+    async def _effective_shift(self, company_id: UUID, employee_id: UUID, on: date) -> UUID | None:
+        return (await self._effective_shifts(company_id, [employee_id], [on])).get(
+            (employee_id, on)
+        )
+
     # -- weekly schedule -----------------------------------------------------------------------
 
     async def weekly_schedule(
@@ -285,10 +457,13 @@ class RosterScheduleService:
             (s.swap_date, s.counterpart_shift_id) for s in pending
         }
 
+        effective = await self._effective_shifts(
+            company_id, list(employees), days, calendar_aware=True
+        )
         by_cell: dict[tuple[UUID, date], list[UUID]] = defaultdict(list)
-        for r in roster:
-            if r.shift_id and not r.is_week_off_override:
-                by_cell[(r.shift_id, r.roster_date)].append(r.employee_id)
+        for (emp_id, day), working_shift in effective.items():
+            if working_shift is not None:
+                by_cell[(working_shift, day)].append(emp_id)
 
         out_shifts: list[ScheduleShift] = []
         below_total = 0
@@ -617,11 +792,12 @@ class RosterScheduleService:
         swap_date: date,
         caller_employee_id: UUID | None,
     ) -> list[SwapCandidate]:
-        """Colleagues in the caller's department who are on a different published shift that day."""
+        """Colleagues in the caller's department who work a different shift that day, whether it
+        comes from a published roster row or from their default assignment (RW-01)."""
         if caller_employee_id is None:
             return []
-        mine = await self._published(company_id, caller_employee_id, swap_date)
-        if not (mine and mine.shift_id and not mine.is_week_off_override):
+        my_shift = await self._effective_shift(company_id, caller_employee_id, swap_date)
+        if my_shift is None:
             return []
         my_department = (
             await self._session.execute(
@@ -633,9 +809,7 @@ class RosterScheduleService:
             )
         ).scalar_one_or_none()
         stmt = (
-            select(Employee, Department.name, Shift.id, Shift.name)
-            .join(ShiftRoster, ShiftRoster.employee_id == Employee.id)
-            .join(Shift, Shift.id == ShiftRoster.shift_id)
+            select(Employee, Department.name)
             .outerjoin(
                 EmployeeAssignment,
                 (EmployeeAssignment.employee_id == Employee.id)
@@ -647,28 +821,43 @@ class RosterScheduleService:
                 Employee.company_id == company_id,
                 Employee.id != caller_employee_id,
                 Employee.status.in_(_LIVE_STATUSES),
-                ShiftRoster.roster_date == swap_date,
-                ShiftRoster.status == "PUBLISHED",
-                ShiftRoster.deleted_at.is_(None),
-                ShiftRoster.is_week_off_override.is_(False),
-                ShiftRoster.shift_id != mine.shift_id,
             )
             .order_by(Employee.first_name, Employee.employee_code)
-            .limit(200)
+            .limit(2000)
         )
         if my_department is not None:
             stmt = stmt.where(EmployeeAssignment.department_id == my_department)
-        rows = (await self._session.execute(stmt)).all()
+        people = (await self._session.execute(stmt)).all()
+        shift_of = await self._effective_shifts(
+            company_id, [emp.id for emp, _dept in people], [swap_date], calendar_aware=True
+        )
+        chosen: list[tuple[Employee, str | None, UUID]] = []
+        for emp, dept in people:
+            their_shift = shift_of.get((emp.id, swap_date))
+            if their_shift is not None and their_shift != my_shift:
+                chosen.append((emp, dept, their_shift))
+        chosen = chosen[:200]
+        shift_names = {
+            sid: name
+            for sid, name in (
+                await self._session.execute(
+                    select(Shift.id, Shift.name).where(
+                        Shift.company_id == company_id,
+                        Shift.id.in_({sid for _e, _d, sid in chosen} or {uuid4()}),
+                    )
+                )
+            ).all()
+        }
         return [
             SwapCandidate(
                 employee_id=emp.id,
                 name=_full_name(emp),
                 code=emp.employee_code,
                 department=dept,
-                shift_id=shift_id,
-                shift_name=shift_name,
+                shift_id=sid,
+                shift_name=shift_names.get(sid, ""),
             )
-            for emp, dept, shift_id, shift_name in rows
+            for emp, dept, sid in chosen
         ]
 
     async def _create(
@@ -686,13 +875,14 @@ class RosterScheduleService:
         # date, and only on the self-service path).
         if swap_date < await self.company_today(company_id):
             raise ValidationError("You can only swap shifts that have not happened yet.")
-        a = await self._published(company_id, requester_id, swap_date)
-        b = await self._published(company_id, counterpart_id, swap_date)
-        if not (a and a.shift_id and not a.is_week_off_override) or not (
-            b and b.shift_id and not b.is_week_off_override
-        ):
-            raise ValidationError("Both employees need a published shift on that date to swap.")
-        if a.shift_id == b.shift_id:
+        shifts_on_date = await self._effective_shifts(
+            company_id, [requester_id, counterpart_id], [swap_date]
+        )
+        a_shift = shifts_on_date.get((requester_id, swap_date))
+        b_shift = shifts_on_date.get((counterpart_id, swap_date))
+        if a_shift is None or b_shift is None:
+            raise ValidationError("Both employees need a shift on that date to swap.")
+        if a_shift == b_shift:
             raise ValidationError("Both employees are already on the same shift that day.")
         already = (
             await self._session.execute(
@@ -726,8 +916,8 @@ class RosterScheduleService:
             swap_date=swap_date,
             requester_employee_id=requester_id,
             counterpart_employee_id=counterpart_id,
-            requester_shift_id=a.shift_id,
-            counterpart_shift_id=b.shift_id,
+            requester_shift_id=a_shift,
+            counterpart_shift_id=b_shift,
             reason=reason,
             status="PENDING",
             counterpart_consented=consented,
@@ -745,6 +935,71 @@ class RosterScheduleService:
         )
         await self._notify_swap(company_id, swap, "REQUESTED", actor_user_id)
         return await self._read(company_id, swap)
+
+    async def _insert_swap_roster_row(
+        self,
+        company_id: UUID,
+        *,
+        employee_id: UUID,
+        swap: ShiftSwapRequest,
+        shift_id: UUID,
+        now: datetime,
+        actor_user_id: UUID | None,
+    ) -> None:
+        unpublished = (
+            await self._session.execute(
+                select(ShiftRoster.id).where(
+                    ShiftRoster.company_id == company_id,
+                    ShiftRoster.employee_id == employee_id,
+                    ShiftRoster.roster_date == swap.swap_date,
+                    ShiftRoster.deleted_at.is_(None),
+                )
+            )
+        ).first()
+        if unpublished is not None:
+            raise ConflictError(
+                "A draft roster entry exists for one of the employees on that date. "
+                "Publish or delete it first."
+            )
+        row = ShiftRoster(
+            id=uuid4(),
+            company_id=company_id,
+            employee_id=employee_id,
+            roster_date=swap.swap_date,
+            shift_id=shift_id,
+            is_week_off_override=False,
+            is_holiday_working_override=False,
+            status="PUBLISHED",
+            reason=f"Shift swap {swap.reference}",
+            version=1,
+            created_by=actor_user_id,
+            updated_by=actor_user_id,
+            created_at=now,
+            updated_at=now,
+        )
+        try:
+            async with self._session.begin_nested():
+                self._session.add(row)
+                await self._session.flush()
+        except IntegrityError as exc:
+            raise ConflictError(
+                "The roster changed since this swap was requested. Decline it and raise a new one."
+            ) from exc
+        await self._audit.record(
+            self._session,
+            company_id=company_id,
+            actor_user_id=actor_user_id,
+            action="SHIFT_ROSTER_CREATED",
+            entity_type="shift_roster",
+            entity_id=row.id,
+            after={
+                "employee_id": str(employee_id),
+                "roster_date": swap.swap_date.isoformat(),
+                "shift_id": str(shift_id),
+                "status": "PUBLISHED",
+                "reason": row.reason,
+            },
+        )
 
     async def decide(
         self,
@@ -791,22 +1046,45 @@ class RosterScheduleService:
             }
             a = locked[swap.requester_employee_id]
             b = locked[swap.counterpart_employee_id]
+            # RW-01 - a person on their default shift has no roster row; what they work is the
+            # assignment's shift. Same precedence as everywhere else.
+            current = await self._effective_shifts(
+                company_id,
+                [swap.requester_employee_id, swap.counterpart_employee_id],
+                [swap.swap_date],
+            )
             if (
-                a is None
-                or b is None
-                or a.shift_id != swap.requester_shift_id
-                or b.shift_id != swap.counterpart_shift_id
+                current.get((swap.requester_employee_id, swap.swap_date)) != swap.requester_shift_id
+                or current.get((swap.counterpart_employee_id, swap.swap_date))
+                != swap.counterpart_shift_id
             ):
                 raise ConflictError(
                     "The roster changed since this swap was requested. "
                     "Decline it and raise a new one."
                 )
-            a.shift_id, b.shift_id = swap.counterpart_shift_id, swap.requester_shift_id
-            for r in (a, b):
-                r.version += 1
-                r.updated_at = now
-                r.updated_by = actor_user_id
-                r.reason = f"Shift swap {swap.reference}"
+            new_shift = {
+                swap.requester_employee_id: swap.counterpart_shift_id,
+                swap.counterpart_employee_id: swap.requester_shift_id,
+            }
+            for emp_id, row in ((swap.requester_employee_id, a), (swap.counterpart_employee_id, b)):
+                if row is not None:
+                    row.shift_id = new_shift[emp_id]
+                    row.version += 1
+                    row.updated_at = now
+                    row.updated_by = actor_user_id
+                    row.reason = f"Shift swap {swap.reference}"
+                    continue
+                # No published row: the person was on their default shift. Record the swapped
+                # shift for this one date as a published roster row, which overrides the default
+                # and leaves the assignment itself (and every other date) untouched.
+                await self._insert_swap_roster_row(
+                    company_id,
+                    employee_id=emp_id,
+                    swap=swap,
+                    shift_id=new_shift[emp_id],
+                    now=now,
+                    actor_user_id=actor_user_id,
+                )
             # Invariant C - both employees' day now runs on the other shift.
             from hrms.modules.attendance.recalc import request_recalc
 
