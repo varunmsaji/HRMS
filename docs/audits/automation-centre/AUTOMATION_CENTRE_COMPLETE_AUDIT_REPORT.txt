@@ -1,0 +1,923 @@
+HRMS AUTOMATION CENTRE: COMPLETE AUDIT REPORT
+Audit date: 30 Nov 2026 | Branch: test | HEAD and PR #81 head: 601b239 | PR open, not merged | CI 6 of 6 green
+All eleven audit documents combined into one file. Source files are in docs/audits/automation-centre/.
+
+CONTENTS
+  Part 1: FINAL_AUDIT_SUMMARY
+  Part 2: IMPLEMENTATION_STATUS
+  Part 3: FEATURE_COMPLETION_MATRIX
+  Part 4: BACKEND_IMPLEMENTATION_AUDIT
+  Part 5: DATABASE_SECURITY_AUDIT
+  Part 6: API_AND_WEB_UI_AUDIT
+  Part 7: MOBILE_INTEGRATION_AUDIT
+  Part 8: TEST_COVERAGE_AND_GAPS
+  Part 9: RELIABILITY_AND_OPERATIONS_AUDIT
+  Part 10: PRODUCTION_READINESS_CHECKLIST
+  Part 11: REMAINING_WORK_AND_ROADMAP
+
+################################################################################
+PART 1 OF 11: FINAL_AUDIT_SUMMARY.md
+################################################################################
+
+# Final audit summary
+
+Read-only audit of the Automation Centre Phase 1 on 30 Nov 2026. State: branch `test`, HEAD and PR #81 head `601b2398`, PR open and not merged, CI 6 of 6 green (run 46396047514). Repository `/media/varun/varun29/work/staff-spectrum/HRMS`. Evidence classes used throughout: **implemented** (code exists), **tested** (a passing test in CI), **verified in staging** (none), **verified in production** (none). Detail is in the other documents in this folder.
+
+## A. Overall completion
+
+| Area | Estimate |
+|---|---|
+| Backend | 79% |
+| Database and security | 77% (database 60%, security 100%) |
+| API | 86% |
+| Web UI | 78% |
+| Mobile integration | 53% |
+| Testing | 36% |
+| Operational readiness | 37% |
+| **Overall Phase 1** | **68%** |
+
+Method: 60 requirement rows from the original design documents (`FEATURE_COMPLETION_MATRIX.md`); COMPLETE 1.0, IMPLEMENTED UNVERIFIED 0.6, PARTIALLY COMPLETE 0.4, NOT IMPLEMENTED 0; component score is the average of its rows; overall is a weighted average (backend 25, web 15, operations 15, database 10, security 10, API 10, testing 10, mobile 5). It is a count of requirements met with evidence, not of files or tests. Reading: the feature code is about four-fifths complete and well tested at unit and integration level; most of the missing third is evidence and operations (nothing has run outside CI), plus the defects below.
+
+## B. What is complete (tested in CI)
+
+Forced-RLS tenant isolation with composite keys and narrowed grants; permissions on all three paths; idempotent, leased, retry-safe execution that never repeats a finished action; company-timezone scheduling with a visible, non-UTC invalid-zone marker; 180-day retention; notify-only with no email path; four templates reading existing business data without writing; versioned, validated, audited rules; a read-only dry run; role-tiered visibility enforced by the API with identical refusals; the web library, form, preview, history, retry and tier-aware rendering; mobile path fallback; existing jobs untouched.
+
+## C. What is partially complete
+
+Probation template (works, but recipients are not branch-scoped); repeated-absence template (delivered as "repeated", not "consecutive", edge semantics untested); web history (no date filter, drawer or retry confirmation) and navigation (not permission-gated); mobile deep links (probation falls back to the list; no device run; pending-tap untested); migrations (pass CI and scratch databases, not merged or applied anywhere, no automated downgrade test); monitoring (counters exist, no alerting); documentation (checklists, no operator note).
+
+## D. What is not implemented
+
+Template-version drift handling; visible handling of invalid stored rules; alerting; automation heartbeat; execution-detail endpoint; migration downgrade and backfill test; Playwright coverage; staging acceptance; real two-process Beat, FCM and device verification. Future capabilities in `REMAINING_WORK_AND_ROADMAP.md`: more templates, email (blocked), contract and document expiry (blocked), schedules, event triggers, mobile read-only history, AI drafting, conflict detection.
+
+## E. Critical risks
+
+| Risk | Class |
+|---|---|
+| Probation notices reach branch-limited HR for other branches (name and date in the text) | privacy (F-01) |
+| A template version bump re-keys and can resend a day's notices | data integrity (F-03) |
+| An invalid stored rule is silently skipped | operational (F-04) |
+| Failed or dead sweeps raise no alert | operational (F-05) |
+| Never run with two real Beat processes or real workers | concurrency (R-01); only database-level simulation exists |
+| Push never run against FCM; no device check | delivery |
+| PR #81 bundles about 40 commits and 453 files of other work under an Automation title | release hygiene (F-13) |
+| Tier selection for "company-wide HR" depends on the absence of a branch-assignment row | access policy (S-03) |
+| Reassigned approver not reminded within the same week | correctness (F-06) |
+
+No cross-tenant read or write path was found.
+
+## F. Outstanding work
+
+P0: none for merge. P1: F-01 recipient scoping; F-02 migration test; F-03 and F-04; F-05 alerting; operator note; the staging plan; product sign-off on tiers and absence semantics; human review of the bundled PR. P2: F-06 to F-12 and mobile and Playwright follow-ups. P3: purge suspended companies, explain CI skips, minor polish. Full list in `REMAINING_WORK_AND_ROADMAP.md`.
+
+## G. Final verdicts
+
+| Decision | Verdict |
+|---|---|
+| Implementation completeness | About **68%** of Phase 1 by weighted requirement evidence; feature code about four-fifths done |
+| PR merge readiness | **Ready, with conditions**: CI green and the PR clean; a person must merge (migrations); acknowledge the bundled 40-commit scope; record F-01 as a must-fix before any multi-branch company enables the probation template. No rule is enabled by merging |
+| Staging readiness | **Ready**, after F-01 is fixed or the probation template is left off, in an environment that can run real Beat and workers |
+| Production readiness | **Not ready**: no staging evidence, alerting absent, F-01, F-03 and F-04 open, no rehearsed rollback |
+
+## H. Next recommended phase
+
+"Phase 1.1: hardening and staging verification" before any Phase 2 template. Order: merge decision; F-01; migration test; template-version and invalid-rule handling; alerting and operator note; run the staging plan and record only executed evidence; P2 items; then Phase 2 (more notify-only templates and conflict detection). A ready-to-use prompt is in `REMAINING_WORK_AND_ROADMAP.md`. It has not been executed.
+
+## Audit boundaries
+
+No application code, migration, test, environment variable, dependency, background job or permission was changed. Nothing was staged, committed, stashed, reset, cleaned or reverted; the 49 uncommitted entries (shift, schedule, roster and other work) are untouched. No database was touched in this audit, the shared development database included. No VPS or production access, no deployment, no merge. The only files created are the eleven documents in `docs/audits/automation-centre/` listed in `IMPLEMENTATION_STATUS.md` and `FEATURE_COMPLETION_MATRIX.md` (new, untracked and uncommitted).
+
+
+################################################################################
+PART 2 OF 11: IMPLEMENTATION_STATUS.md
+################################################################################
+
+# Automation Centre Phase 1: implementation status
+
+Audit date 30 Nov 2026. Read-only audit: no application file, migration, test, database, environment variable or uncommitted work was changed, and nothing was staged, committed, merged or deployed. Earlier status reports were not trusted; every claim below was re-derived from the source, Git, the PR and CI logs. "Verified" means verified in CI or on a disposable database. **Nothing has been verified in staging or production, and no rule is enabled for any company.**
+
+## 1. Repository and GitHub state (recorded)
+
+| Item | Value |
+|---|---|
+| Repository root | `/media/varun/varun29/work/staff-spectrum/HRMS` (the session folder `varun28` is an empty stale mount) |
+| Branch / HEAD | `test` / `601b2398fa43aeb5af3132700b2e387be624e43b`, equal to `origin/test` |
+| Working tree | 49 entries: 26 modified, 23 untracked, **0 staged** (shift hours, schedule, roster, mobile attendance and other documents; untouched by this audit) |
+| PR #81 | OPEN, `test` into `main`, mergeable, merge state `CLEAN`, not merged, no review decision, title `feat(hrms): introduce configurable Automation Centre` |
+| PR head | `601b239` (docs-only); previous heads `d01a9ef` (remediation), `ec340fd` (implementation) |
+| Commits in the PR | 40 (the PR bundles push notifications, digests, error handling, mobile UX and parity work with the Automation Centre) |
+| PR size | 453 files against `main` (the API listing; `gh pr view` stops at 100) |
+| CI at `601b239` (run 46396047514) | **6 of 6 pass**: API lint, typecheck, boundaries, unit, integration 1h01m (unit 3332 passed, 23 skipped; integration and security 2879 passed, 81 skipped, 1 xfailed); API migration tests 32 passed; web 177 files, 1314 tests; mobile 1599 passed, 2 skipped; dependency scan; secret scan. No failed jobs |
+| Remediation committed and pushed? | Yes: `d01a9ef` and `601b239` on `origin/test` |
+| Bot comments | The auto-merge workflow has commented repeatedly that it did not merge because the PR changes `apps/api/alembic/versions/20261124090000`, `20261125090000`, `20261126090000`. A person must merge. One Codex review (on an older commit, about FCM token pruning) was addressed |
+
+Commit history for this feature: `ec340fd` (implementation: 57 files, +8592), `d01a9ef` (remediation D1 to D4, 21 files), `601b239` (docs). Between `ec340fd` and `601b239` no dependency, lockfile or `.github` file changed.
+
+**Overlap with uncommitted work.** No uncommitted file is an Automation Centre file. Three overlaps, reported only: (1) `apps/api/src/hrms/modules/organisation/service.py` is dirty (shift draft locking, 30 lines) and also carries the PR's 18 committed Automation lines; the hunks are separate. (2) `apps/mobile/lib/features/employees/domain/employee_directory.dart` is dirty (10 changed lines) and belongs to the employee list that the D1 deep-link fallback opens. (3) `apps/api/scripts/sql/seed_company_mock_notifications.sql` is dirty (`ON CONFLICT` clauses); it is a mock-data seed, not Automation.
+
+**Corrections to earlier reports.** The line "PR #81 is 100 files and has no shift file" was wrong (the list was capped); it is 453 files and includes earlier committed shift, roster and attendance work. It is corrected in `EXECUTION_SEQUENCE.md`. The G3 note that HR "sees counts" is superseded by the three-tier visibility. The roadmap's "actions call `notify()` and `enqueue_email`" was superseded by the no-email decision.
+
+## 2. Completion by component
+
+Method. `FEATURE_COMPLETION_MATRIX.md` lists 60 requirement rows taken from the original documents (roadmap, engine architecture, templates, API proposal, UI plan, security, reliability, testing strategy). Each row gets a status, and each status a credit: COMPLETE 1.0, IMPLEMENTED, UNVERIFIED 0.6, PARTIALLY COMPLETE 0.4, NOT IMPLEMENTED or BLOCKED 0; NOT APPLICABLE rows are excluded. A component score is the average credit of its rows. The overall figure weights the components by what a release depends on (backend 25, web 15, operations 15, database 10, security 10, API 10, testing 10, mobile 5). Rows are requirements, not files or tests, so ten extra tests do not move a score unless they close a requirement. "Complete" requires test evidence; code without it scores 0.6 at most.
+
+| Component | Rows | Score | What holds it back |
+|---|---|---|---|
+| Backend (engine, templates, scheduling) | 17 | **79%** | no real Beat/worker run; template version drift unhandled; invalid rules invisible; absence is "repeated", not "consecutive"; probation recipients not branch-scoped |
+| Database | 4 | **60%** | not merged or applied anywhere but disposable databases and CI; no automated downgrade or backfill test |
+| Security and permissions | 3 | **100%** | no staging or real-login check yet |
+| Database and security together | 7 | 77% | (row average of the two above) |
+| API | 7 (+1 not applicable) | **86%** | no execution-detail endpoint; stats shape adapted |
+| Web UI | 9 | **78%** | nav not permission-gated; history has no date filter, drawer or retry confirmation; accessibility and responsive layout unexercised |
+| Mobile integration | 3 (+1 not applicable) | **53%** | probation links fall back to the list; tap flow not tested end to end; no device run |
+| Testing | 9 | **36%** | no Playwright, real-process concurrency, real push, real-browser HR tiers, staging |
+| Operational readiness | 6 | **37%** | no alerting, no staging acceptance, no rehearsed rollback, no operator note |
+| **Overall Phase 1** | 60 | **68%** | |
+
+Reading the numbers: the **feature code is roughly four-fifths done and well tested at unit and integration level**; the missing third is almost entirely evidence and operations (nothing has run outside CI), plus a short list of real defects below.
+
+## 3. What is complete (verified in CI)
+
+Tenant-isolated schema with forced RLS and composite tenant keys; permissions and grants on every path; the engine's idempotent, leased, retry-safe execution; company-timezone scheduling with a visible, non-UTC invalid-zone marker; 180-day retention; notify-only with no email path; four templates reading existing business data; rule lifecycle with `If-Match`, validation and audit; dry run that cannot write; role-tiered visibility enforced by the API; web library, form, preview, history, retry and role-tiered rendering; mobile path fallback; existing Beat jobs untouched.
+
+## 4. Defects and gaps found (all new in this audit unless stated)
+
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| F-01 | P1 | `PROBATION_ENDING` recipients are not branch-scoped. `permission_holder_user_ids` returns every user whose role grants `EMPLOYEE.CONFIRM` at COMPANY scope, which includes every `HR_ADMIN`; branch narrowing happens only at request time. A branch-limited HR administrator is notified (name, end date) about employees outside their branches. `reviewer_user_ids_for_employee` already solves this for approvals | `catalogue.py` probation `find_subjects`; `notification/producer.py` |
+| F-02 | P1 | No automated test for the migration's downgrade or backfill; the CI migration job does not include the revision. Done by hand twice on scratch databases | `ci.yml` migration step |
+| F-03 | P1 | Template version drift is unhandled. The rule stores `template_version` but nothing compares it; the key embeds the current version, so a bump changes every key and can re-send that day | `engine._key`, `service.save_rule` |
+| F-04 | P1 | A rule with unknown template or invalid stored parameters is skipped with a log line and a counter only; the rule stays enabled and the administrator sees nothing | `engine._run_rule` |
+| F-05 | P1 | No alerting on failed or dead sweeps or on a stalled `automation.run_due`. Counters exist; no alert, dashboard or automation-specific heartbeat | `engine.py`, `ops/` |
+| F-06 | P2 | Pending-approval reminders are keyed per request per ISO week, so an approver reassigned within the week is not reminded until the next week | `catalogue.PendingApprovalTemplate` |
+| F-07 | P2 | "Consecutive absence" was delivered as repeated absence (a recorded decision); weekly-off, holiday and approved-leave handling is inherited and untested through this template; employees with no reporting manager are dropped silently | `AbsencePatternTemplate` |
+| F-08 | P2 | Web: nav item not permission-gated; no history date filter or detail drawer; retry has no confirmation | `nav-items.ts`, `history-panel.tsx` |
+| F-09 | P2 | `lookups.company_tz_name` still returns `"UTC"` for a blank zone (unreachable on the run path, but a trap for future callers) | `lookups.py` |
+| F-10 | P2 | Pending approval imports a private helper (`_stage_reviewers`) and does per-row lookups (N+1) up to the 2000-subject cap; a rule matching more than 2000 sends nothing and fails | `catalogue.py` |
+| F-11 | P2 | Missing-punch re-notifies the same missing day daily for `lookback_days` (design, but undocumented in the card), in addition to the existing 10:00 e-mail | `MissingPunchTemplate` |
+| F-12 | P2 | Task hard limit 1800 s versus sweep lease 1200 s: a very long sweep can be taken over while still running (safe, wasted work); `automation.run_company` is not `acks_late`, so a lost task waits for the next 15-minute tick | `celery_app.py`, `engine.py` |
+| F-13 | P2 | PR #81 carries about 40 commits of unrelated features under an Automation title; reviewers and release notes will miss them | PR |
+| F-14 | P3 | Suspended companies are not purged by retention; CI skip counts (23 unit, 81 integration) are not explained in the logs | `tasks.py`, CI |
+
+## 5. Verdicts (detail in `FINAL_AUDIT_SUMMARY.md`)
+
+| Decision | Verdict |
+|---|---|
+| Implementation completeness | Phase 1 about **68%** overall; feature code about four-fifths |
+| PR merge readiness | **Ready to merge, with conditions** (a person merges; no unresolved merge blocker; F-01 and the unrelated-bundle risk must be acknowledged) |
+| Staging readiness | **Ready for staging**, provided F-01 is fixed or the probation template is left off, and the staging plan in `PRODUCTION_READINESS_CHECKLIST.md` is run |
+| Production readiness | **Not ready** (nothing verified outside CI; F-01 to F-05 open; no alerting) |
+
+
+################################################################################
+PART 3 OF 11: FEATURE_COMPLETION_MATRIX.md
+################################################################################
+
+# Feature completion matrix
+
+Audit date: 30 Nov 2026. Repository `/media/varun/varun29/work/staff-spectrum/HRMS`, branch `test`, HEAD `601b239`, PR #81 (open, not merged). Evidence is from source, Git, the PR and the CI run on `601b239` (run 46396047514, all six jobs green). Nothing was executed against a database in this audit; test results are CI results or results recorded in earlier sessions and labelled as such.
+
+Status vocabulary: COMPLETE (implemented and supported by passing tests), IMPLEMENTED, UNVERIFIED, PARTIALLY COMPLETE, NOT IMPLEMENTED, BLOCKED, NOT APPLICABLE. "Verified" means verified in CI or on a disposable database; **nothing is verified in staging or production.**
+
+| ID | Requirement | Planned behaviour | Actual implementation | Evidence | Test evidence | Status | Remaining work |
+|---|---|---|---|---|---|---|---|
+| BE-01 | Code-owned, versioned template registry | Templates in code with stable code and version | `templates.py` `register_template`; four classes in `catalogue.py`; `version` ClassVar | `templates.py`, `catalogue.py` | `test_every_template_is_registered_with_its_own_notification_type` | COMPLETE | - |
+| BE-02 | Template version drift handled | Rule disabled and audited when the template version moves (RELIABILITY_AND_MONITORING) | `automation_rule.template_version` is stored but never compared. The idempotency key embeds the *current* template version, so a version bump re-keys the day's sweep and subjects and can re-send | `engine._key`, `service.save_rule` | none | NOT IMPLEMENTED | Decide the policy (disable, or keep keys stable across compatible versions) before the first template change |
+| BE-03 | Parameter validation | Pydantic models, unknown keys refused, bounds | `extra="forbid"` models, bounds, cross-field validators; same validation on save and dry run | `templates.py`, `service.validate_params` | `test_dry_run_validates_parameters_and_template`, `test_missing_punch_params_need_someone_to_tell`, `params.test.ts` (7) | COMPLETE | - |
+| BE-04 | Unknown or invalid stored rules handled safely | Rule disabled, history row, admin sees it | Engine skips the rule and counts `unknown_template` / `invalid_params` in the run summary and a log line; the rule stays enabled; no history row; admin sees nothing | `engine._run_rule` | `test_unknown_template_and_bad_params_do_not_stop_other_rules` (other rules continue) | PARTIALLY COMPLETE | Record a visible marker (as for the timezone case) and surface it in Needs attention |
+| BE-05 | Rule create, update, enable, disable | Versioned (`If-Match`), validated, audited, one rule per template per company | `service.save_rule/set_enabled`; `UNIQUE (company_id, template_code)`; `version` column; audit rows `AUTOMATION_RULE_*` | `service.py`, migration | `test_rule_lifecycle_is_versioned_validated_and_audited` | COMPLETE | - |
+| BE-06 | Scheduled per-company execution | Beat every 15 min fanning out per company | `automation-run-due` crontab `*/15`, `dispatch_per_company`, `automation.run_company`; retention task 03:45 | `celery_app.py`, `tasks.py` | `tests/unit/modules/automation/test_tasks.py` (5, no real Beat) | IMPLEMENTED, UNVERIFIED | Run a real worker and two Beat processes on staging |
+| BE-07 | Company timezone and business date | Rule due after company-local time; date is company-local | `_company_zone`, `_due`, `business_date = local_now.date()` | `engine.run_company` | `test_nothing_runs_before_the_company_local_time`, `test_company_local_time_uses_the_company_zone_not_utc` | COMPLETE | - |
+| BE-08 | Missing or invalid timezone | Skip, never UTC, visible | Skip plus one `SKIPPED` marker per rule per UTC day, labelled as UTC detection (D4). Helper `lookups.company_tz_name` still returns `UTC` for a blank zone, but it is unreachable on the run path because the engine skips first | `engine._record_timezone_skips` | 5 engine tests, API test `test_an_unusable_timezone_is_visible_...` | COMPLETE | Remove the latent `UTC` fallback in `lookups.company_tz_name` (P2) |
+| BE-09 | One execution per rule per business date, DB-backed claims | Unique key plus lease | `UNIQUE (company_id, idempotency_key)`, `UPDATE ... WHERE status IN (...)` claim, 20-minute lease, `FOR UPDATE SKIP LOCKED` per subject | `engine._claim_sweep`, `_deliver_once` | `test_concurrent_schedulers_deliver_exactly_once`, `..._one_subject_sends_once`, `test_a_live_lease_is_respected_and_an_expired_one_is_taken_over` (in-process `asyncio.gather`, real Postgres) | COMPLETE | - |
+| BE-10 | Real multi-process worker and Beat concurrency | Tolerates two Beat schedulers | Designed for it; never executed with real processes | `tasks.py` docstring | none | IMPLEMENTED, UNVERIFIED | Staging: two Beat plus two workers |
+| BE-11 | Retry, partial success, terminal failure | 3 attempts, never repeat success, DEAD | `MAX_ATTEMPTS=3`, action row status, notification dedupe key, manual retry grants a fresh 3 attempts | `engine.py` | `test_a_failed_subject_is_retried_without_repeating_...`, `test_three_failures_end_in_dead_...`, `test_an_action_that_already_succeeded_is_not_sent_again`, `test_manual_retry_*` | COMPLETE | - |
+| BE-12 | Retention 180 days | Daily purge | `purge_company`, Beat 03:45, ACTIVE/TRIAL companies only | `engine.purge_company` | `test_retention_deletes_only_this_companys_old_history` | COMPLETE | Suspended companies are not purged (P3) |
+| BE-13 | Notify-only, no email | One action `notify_in_app` | CHECK constraint, no email path, templates read in a read-only transaction | migration, `engine.py` | `test_email_is_not_an_accepted_action`, `test_the_engine_never_enqueues_email`, `test_a_template_cannot_write_during_dry_run_or_a_real_run` | COMPLETE | - |
+| BE-14 | Template: missing punch | Reuse the incomplete-day detector, no duplicate email | Reads `attendance_day.attendance_status = 'INCOMPLETE'` (the stored result, not a recomputation); employee and/or manager; period = business date, so the same missing day is re-notified each day for `lookback_days` | `catalogue.MissingPunchTemplate` | 3 template tests (employee and manager, manager-only, params) | COMPLETE | Edge tests: inactive employee, locked day (P2) |
+| BE-15 | Template: consecutive absence | Consecutive absence alert | Delivered as *repeated* absence: calls `PatternAlertService` (`frequent_absence`, optional `repeat_absent_weekday`), thresholds product-wide. Consecutive-day logic does not exist. Holiday, weekly-off and leave handling is inherited from the dashboard rules and not tested through this template. Employees with no reporting manager are dropped silently | `catalogue.AbsencePatternTemplate` | `test_absence_pattern_goes_to_the_manager_once_a_week`, `..._can_include_the_same_weekday_habit` | PARTIALLY COMPLETE | Confirm the product decision; add weekly-off, holiday and approved-leave fixtures; decide a fallback recipient |
+| BE-16 | Template: pending approval (leave, overtime, regularisation) | Remind the current reviewer, never act | Three flows, current-stage reviewers via `notification.approvals._stage_reviewers` (a private helper), weekly period, requester excluded, reminder marked read when decided. A reviewer reassigned *within the same ISO week* is not reminded until next week (key is request plus week). Per-row lookups (N+1) up to the 2000 cap | `catalogue.PendingApprovalTemplate` | `test_pending_approvals_remind_the_current_reviewer_and_change_nothing`, `test_kinds_can_be_switched_off`, `test_the_reminder_is_marked_read_when_the_request_is_decided` | COMPLETE | Reassignment test and decision; make `_stage_reviewers` a public helper (P2) |
+| BE-17 | Template: probation ending | Remind manager and HR before `probation_end_date`, never confirm | Uses `employment.probation_end_date`, `status='PROBATION'`, active and not terminated; manager plus `EMPLOYEE.CONFIRM` holders; overdue window 30 days. **Defect:** recipients come from `permission_holder_user_ids`, which returns every user whose *role* carries the permission at COMPANY scope, so branch-limited `HR_ADMIN` users are told about employees outside their branches (name and date in the body). The sibling `reviewer_user_ids_for_employee` exists to avoid exactly this | `catalogue.ProbationEndingTemplate`, `notification/producer.py` | 3 template tests; none for branch scoping, null date, inactive employee | PARTIALLY COMPLETE | Use the branch-aware reviewer helper; add tests (P1 before enabling for a multi-branch company) |
+| DB-01 | Three tables with composite tenant FKs, FORCE RLS, narrowed grants | As proposed | Verified on a disposable database and in CI | migration `20261126090000` | `test_automation_rls.py` (16), CI | COMPLETE | - |
+| DB-02 | Permissions and grants everywhere | VIEW and MANAGE; admin both, HR view | Migration backfill, `register_company`, dev seed | migration, `organisation/service.py`, `seed/bootstrap.py` | `test_new_companies_get_the_agreed_default_grants`, `test_seed_automation_permissions.py` (2) | COMPLETE | - |
+| DB-03 | Migration chain merged and applied | Applied in staging, then production | Three migrations pass CI and a disposable database; not merged; not applied in staging or production | PR #81 open | CI migration job (32), local run (earlier session) | PARTIALLY COMPLETE | Merge, then apply to staging first |
+| DB-04 | Automated downgrade and backfill test | Migration test for the new revision | None. The CI migration job runs `test_attendance_r2_migrations.py` only; downgrade and backfill were run by hand once | `ci.yml` | none | NOT IMPLEMENTED | Add `test_automation_migration.py` to the strict job (P1) |
+| SEC-01 | Tenant isolation including the worker role | Company A cannot read company B | Runner uses `session_scope(company_id)` as `hrms_app`; RLS and FK tests | `engine.py`, `test_automation_rls.py` | 16 security tests, 31 engine tests as `hrms_app` | COMPLETE | - |
+| SEC-02 | Role-tiered run visibility (D3) | full / status / none | `router.visibility_of`, `person_detail_access` (one identical 403 before any lookup); stats and templates trimmed | `router.py`, `service.py` | `test_branch_privacy.py` (8 functions, 18 cases) with deliberate-break controls | COMPLETE | Real-browser and real-login check on staging |
+| SEC-03 | Small-group and zero disclosure | No counts for restricted callers | No counts of any size, zero included; no branch-scoped aggregates exist | `EXECUTION_SEQUENCE.md` | privacy tests | COMPLETE | Branch attribution of runs if branch-scoped counts are ever wanted |
+| API-01 | Template list and one template | GET | `GET /v1/automation/templates`, `/templates/{code}` | `router.py` | `test_library_lists_the_four_templates...` | COMPLETE | - |
+| API-02 | Save, enable, disable | PUT with `If-Match`; enable/disable | `PUT /rules/{code}`, `POST /rules/{code}/enable\|disable` | `router.py` | lifecycle and view-only tests | COMPLETE | - |
+| API-03 | `GET /rules` | List rules | Not built; the rule is embedded in each template | - | - | NOT APPLICABLE | None: the template list carries the rule |
+| API-04 | Dry run | `POST .../test`, read-only | `POST /templates/{code}/dry-run`, read-only transaction, capped at 50, recipient counts only | `engine.dry_run` | `test_dry_run_sends_and_writes_nothing`, `..._is_capped_at_fifty` | COMPLETE | - |
+| API-05 | Execution history | Paged, filtered | `GET /executions` with template, status, kind, paging | `router.py` | `test_history_filters_retry_and_statistics` | COMPLETE | - |
+| API-06 | Execution detail | `GET /executions/{id}` | Not built; row detail is inline in the list | - | - | NOT IMPLEMENTED | Build only if the UI gets a detail drawer |
+| API-07 | Retry | `POST /executions/{id}/retry` | Built, audited, refused for restricted callers | `router.py`, `engine.retry_execution` | `test_manual_retry_*`, privacy tests | COMPLETE | - |
+| API-08 | Statistics | Enabled, failed today, dead | `GET /stats`: per-status person counts over N days, rules needing attention, `visibility` | `service.stats` | stats tests | COMPLETE | Adapted shape; the plan's three counts are not returned |
+| WEB-01 | Navigation gated by `AUTOMATION.VIEW` | Hide the nav item without the permission | Item is always shown under Administration (the repo's nav convention); a user without the permission gets an error state | `nav-items.ts` | none | PARTIALLY COMPLETE | Gate the item or show a clear no-access state (P2) |
+| WEB-02 | Template library, enable and disable | Cards, confirmed turn-on, immediate turn-off | `template-card`, `enable-dialog` (shows today's reach), turn-off | `components/automation` | `page.test.tsx` (26) | COMPLETE | - |
+| WEB-03 | Parameter form and time-zone label | Generated from schema | `rule-dialog`, `params.ts`, server error mapping | `rule-dialog.tsx` | vitest | COMPLETE | - |
+| WEB-04 | Dry-run preview | Up to 50, truncation note | `PreviewPanel` | `rule-dialog.tsx` | vitest | COMPLETE | - |
+| WEB-05 | History | Filters (template, status, date), detail drawer, retry with confirmation | Filters: automation, outcome, kind; pagination; inline retry with no confirmation dialog; no date filter; no drawer | `history-panel.tsx` | vitest | PARTIALLY COMPLETE | Date filter, confirmation, drawer (P2) |
+| WEB-06 | Loading, empty, error, 409 states | All designed | Present for library and history | components | vitest | COMPLETE | - |
+| WEB-07 | Role tiers in the UI | Hide what the API withholds | Driven by `stats.visibility` | `page.tsx` | vitest for status and none tiers | COMPLETE | - |
+| WEB-08 | Accessibility | Labelled controls, named switches | Labels, roles, aria on retry; no automated a11y check | components | none | IMPLEMENTED, UNVERIFIED | Axe or manual keyboard pass |
+| WEB-09 | Responsive layout | Phone width usable | `md:grid-cols-2`, table; not exercised at phone width | components | none | IMPLEMENTED, UNVERIFIED | Manual pass |
+| MOB-01 | Template notifications appear in inbox and push | Generic inbox | Reuses the notification list; no per-type icon; push via `notify()` only when `PUSH_PROVIDER=fcm` | `notification/service.py` | existing tests; none automation-specific | IMPLEMENTED, UNVERIFIED | Device check |
+| MOB-02 | Deep links for the four types | Open the item | Leave, overtime and regularisation item routes exist; missing punch and absence go to `/app/regularizations` and `/app/attendance`; probation falls back to the employee list (D1) | `app_notification.dart` | `notifications_test.dart` (router-level) | PARTIALLY COMPLETE | Employee-detail screen is a product decision; device check |
+| MOB-03 | Killed-state, unauthenticated and invalid taps | Safe | Pending tap waits for sign-in; invalid or foreign URLs fall back to the notifications list. Unit-tested for path mapping only | `notification_popup_host.dart` | path tests only; no test of the pending-until-signed-in flow | IMPLEMENTED, UNVERIFIED | Widget test and a device test |
+| MOB-04 | Mobile automation screens | None in Phase 1 | None | - | - | NOT APPLICABLE | Phase 3 candidate |
+| OPS-01 | Metrics | Prometheus counters | `hrms_automation_executions_total`, `hrms_automation_sweeps_total` | `engine.py` | none | PARTIALLY COMPLETE | Confirm they are scraped and add a dashboard |
+| OPS-02 | Alerting on failed or dead rules | Alert | None; failures show only in the admin screen and logs | - | - | NOT IMPLEMENTED | Alert on `FAILED`/`DEAD` sweeps and on a stale `automation.run_due` |
+| OPS-03 | Audit logging | Rule changes and retries | Audited with params, never people | `service.py` | audit assertions in lifecycle test | COMPLETE | - |
+| OPS-04 | Operator runbook | Short note on the 15-minute tick and timezone | Release checklist only | `RELEASE_CHECKLIST.md` | - | PARTIALLY COMPLETE | Write the operator note |
+| OPS-05 | Staging acceptance of the four scenarios | Each passes once | Not run | - | none | NOT IMPLEMENTED | Run `TESTING_STRATEGY.md` end-to-end scenarios |
+| OPS-06 | Rollback | Documented | Documented in the checklist (disable rule, remove Beat entry, redeploy, downgrade); never rehearsed | `RELEASE_CHECKLIST.md` | downgrade run once on a scratch DB | PARTIALLY COMPLETE | Rehearse on staging |
+| TST-01 | API unit, integration, security | Real DB, as `hrms_app` | Present and green in CI at `601b239` | tests/ | CI run 46396047514 | COMPLETE | - |
+| TST-02 | Web unit and integration | Component tests | Present and green | `page.test.tsx` | CI | COMPLETE | - |
+| TST-03 | Mobile tests for this feature | Fallback and tap tests | Path and router tests only | `notifications_test.dart` | CI mobile job | PARTIALLY COMPLETE | Pending-tap and push-payload tests |
+| TST-04 | Migration tests for the new revision | Up, down, backfill | Upgrade via CI `alembic upgrade head`; no automated downgrade or backfill | - | - | PARTIALLY COMPLETE | See DB-04 |
+| TST-05 | Playwright end-to-end | One browser pass | None exist; CI has no Playwright step | `apps/web/e2e` | none | NOT IMPLEMENTED | Add a spec and a CI step, or a signed-off manual pass |
+| TST-06 | Real multi-process Beat and worker | Two Beat processes | Never run | - | none | NOT IMPLEMENTED | Staging |
+| TST-07 | Real push delivery (FCM) | Delivered to a device | Never run; `PUSH_PROVIDER` defaults to disabled | - | none | NOT IMPLEMENTED | Staging with test Firebase credentials |
+| TST-08 | Real-browser HR tiers | Three logins | Never run | - | none | NOT IMPLEMENTED | Staging |
+| TST-09 | Template edge cases | Null dates, inactive staff, weekly off, reassignment | Core cases covered; edge cases listed in BE-14 to BE-17 missing | `test_templates.py` (13) | - | PARTIALLY COMPLETE | Add the missing cases (P1 for probation scoping) |
+
+## Totals
+
+| Status | Rows |
+|---|---|
+| COMPLETE | 30 |
+| PARTIALLY COMPLETE | 13 |
+| NOT IMPLEMENTED | 9 |
+| IMPLEMENTED, UNVERIFIED | 6 |
+| NOT APPLICABLE | 2 |
+
+60 rows. Component scores and the scoring method are in `IMPLEMENTATION_STATUS.md`.
+
+
+################################################################################
+PART 4 OF 11: BACKEND_IMPLEMENTATION_AUDIT.md
+################################################################################
+
+# Backend implementation audit
+
+Source: `apps/api/src/hrms/modules/automation/` (`templates.py`, `catalogue.py`, `engine.py`, `service.py`, `router.py`, `tasks.py`, `lookups.py`, `schemas.py`, `models.py`, `permissions.py`) at `601b239`. Evidence is code reading plus the CI run on that commit; nothing was executed against a database during this audit.
+
+## A. Template registry
+
+| Question | Finding |
+|---|---|
+| Where defined | Four classes in `catalogue.py`, registered at import through `register_template` into `TEMPLATES` (`templates.py`); `tasks.py` and `service.py` import the catalogue so they are always registered |
+| Code-owned, versioned, stable id | Yes: `code` (`MISSING_PUNCH`, `ABSENCE_PATTERN`, `PENDING_APPROVAL`, `PROBATION_ENDING`), integer `version` ClassVar. A duplicate code with a different class is refused |
+| Parameter schema validated | Yes: Pydantic models with `extra="forbid"`, ranges, and cross-field validators ("choose someone to notify", "choose a kind of request"). The JSON schema is served to the form |
+| Invalid parameters rejected | On save, on dry run (same function), and with `INVALID_PARAMETERS` and per-field details |
+| Old rule configs after a template change | **Not handled (F-03).** `automation_rule.template_version` is written at creation and never read. The idempotency key includes the template's current version, so a version bump re-keys the day's sweep and every subject key, and the same notifications can go out again that day. The original design said the rule would be disabled and audited on a mismatch; that is not implemented |
+| Unknown or retired template | Engine counts `unknown_template` and skips; the API 404s on a code that is not registered. The stored rule stays enabled and nothing is shown to the administrator (F-04) |
+
+## B. Rule management
+
+Create (disabled), update, enable, disable exist. One rule per template per company (`UNIQUE (company_id, template_code)`). Updates need `If-Match`; a stale version returns 409 `VERSION_CONFLICT`; a concurrent create loses on the unique key and returns the same code. `_lock_rule` takes `FOR UPDATE`. Every create, update, enable, disable and retry is written to the audit log with the parameters, never the people. There are no configuration snapshots beyond the audit rows (`before`/`after`) and the `version` counter. Permission checks: `AUTOMATION.MANAGE` for writes, `AUTOMATION.VIEW` for reads, plus the visibility tier. Tests: `test_rule_lifecycle_is_versioned_validated_and_audited`, `test_view_only_user_can_read_but_never_change`, `test_a_user_without_the_permission_is_refused_everywhere`, `test_companies_cannot_see_or_touch_each_others_rules_and_history`.
+
+## C. Trigger and evaluation engine
+
+| Behaviour | Finding | Test |
+|---|---|---|
+| Scheduled execution | Beat `automation-run-due`, crontab `*/15`, fan-out `dispatch_per_company` to `automation.run_company` per ACTIVE or TRIAL company | `test_tasks.py` (5; no real Beat) |
+| Per-company execution | Yes; each database step runs in `session_scope(company_id)` as the runtime role, no bypass role | engine tests as `hrms_app` |
+| Company timezone, business date | `local_now = now.astimezone(zone)`, `business_date = local_now.date()`, due when local time has passed the rule's `local_time` | two tests |
+| Several rules independently | Per rule sweep keys, each with its own `local_time`; one rule's exception is caught and counted (`rule_error`) and the loop continues | `test_independent_rules_run_on_their_own_schedules...`, `test_a_failing_rule_does_not_block_a_healthy_one...` |
+| Missed tick recovery | A rule is considered at every tick after its time, so a missed tick is recovered at the next one the same business date. A sweep abandoned mid-run is retaken after the 20-minute lease (max 3 attempts) | lease test |
+| Disabled rules | Not selected (`WHERE enabled`) | `test_a_disabled_rule_does_nothing` |
+| Invalid company timezone | Skipped with a visible `SKIPPED` marker per rule per UTC day (D4); no UTC fallback in the run path | five engine tests, one API test |
+| Fan-out and limits | Per-company task limits 1500 s soft and 1800 s hard; at most 2000 subjects per sweep (a rule matching more fails closed and sends nothing); dry run capped at 50 | tests for cap |
+
+Gap F-12: the lease (1200 s) is shorter than the hard limit (1800 s), so a sweep that is merely slow can be taken over by the next tick; delivery is claimed per subject so no duplicate message results, but work is duplicated. `automation.run_company` is not `acks_late`: a worker killed mid-task loses the task until the next 15-minute tick.
+
+## D. Condition evaluation and reuse of business logic
+
+| Template | What it reads | New business logic? |
+|---|---|---|
+| Missing punch | the stored `attendance_day.attendance_status = 'INCOMPLETE'` (written by the attendance engine) for unlocked days in the lookback window, active employees | none (no recomputation of punches, grace or lateness) |
+| Absence | `PatternAlertService.alerts` (the same service behind the attendance pattern alerts); kinds `frequent_absence`, optionally `repeat_absent_weekday` | none; thresholds are product-wide settings |
+| Pending approval | the three request tables' stored `status`, `approval_stage`, age column; reviewers from `notification.approvals._stage_reviewers` | one new rule: age in whole company-local days against `min_age_days` |
+| Probation | `employee.status = 'PROBATION'`, `employment.probation_end_date` | a date-window predicate only |
+
+Nothing duplicates lateness, grace, leave-approval or overtime-approval formulas. Coupling risk: the pending template imports a private helper.
+
+## E. Action execution
+
+Only `notify_in_app` exists (CHECK constraint on `automation_action_execution.action_code`; test `test_email_is_not_an_accepted_action`). The notification type is one per template (`AUTOMATION_*`). Recipients are resolved on the server from business data (employee login, reporting manager, stage reviewers, permission holders); rule parameters cannot carry user ids (`extra="forbid"`; the published API shape has no recipient field: `test_the_published_api_shape_has_no_email_or_channel_field`). `notify` is called inside the subject's transaction with a per-recipient dedupe key `AUTO:<execution key>`; because `notify` swallows its own failures, success is read back from the `notification` rows. The existing push follow-on is reused (`_queue_push` after commit when `PUSH_PROVIDER` is not `disabled`); there is **no automation-specific push test** and push has never been run against FCM. No template writes: templates run in a read-only transaction (Postgres enforces it) and `test_a_template_cannot_write_during_dry_run_or_a_real_run` proves it. No approval, rejection, confirmation, reassignment or payroll change is reachable. **Email is not implemented or exposed.**
+
+## Template behaviour matrices
+
+### 1. Missing punch (`MISSING_PUNCH`)
+
+| Behaviour | Result | Evidence |
+|---|---|---|
+| Reuses the incomplete-day detector | Reads the stored `INCOMPLETE` status; does not recompute | code |
+| Existing 10:00 reminder job unchanged | Yes; no diff to the attendance reminder code | `git diff` of the automation commits |
+| No duplicate e-mail | Adds none; the existing e-mail and the new in-app note can both reach an employee (documented in the card text) | `test_missing_punch_tells_the_employee_and_manager_and_queues_no_email` |
+| Recipients | Employee (own login) and/or reporting manager at the business date; at least one must be chosen | tests |
+| Duplicates | One note per employee per day; one per manager per day; the same missing day is repeated daily while inside `lookback_days` (F-11) | idempotency tests |
+| Company timezone and date | Window is business date minus N days to yesterday (today excluded) | code |
+| Edge cases not tested | inactive or terminated employee (excluded by SQL, untested), locked day, employee without login | gap |
+
+### 2. Repeated absence (`ABSENCE_PATTERN`)
+
+| Behaviour | Result |
+|---|---|
+| Reuses `PatternAlertService` read-only | Yes |
+| "Consecutive" absence | Not implemented; the service counts absences in a window (recorded decision, "repeated absence") |
+| Working days, holidays, weekly off, approved leave | Inherited from `AttendanceSummaryService` rules; never tested through this template |
+| Employee status | Inherited from the dashboard population; not tested here |
+| Duplicates | One note per manager per ISO week (`period = _week`) |
+| Recipients | Reporting manager only; employees with no manager are dropped silently (F-07) |
+| Tests | `test_absence_pattern_goes_to_the_manager_once_a_week`, `..._can_include_the_same_weekday_habit` |
+
+### 3. Pending approval (`PENDING_APPROVAL`)
+
+| Behaviour | Leave | Overtime | Regularisation |
+|---|---|---|---|
+| Pending status used | `SUBMITTED` | `PENDING` | `SUBMITTED` |
+| Age column | `submitted_at` | `created_at` | `submitted_at` |
+| Reviewer resolution | current stage via `_stage_reviewers` | same | same |
+| Decided requests excluded | yes (status filter) | yes | yes |
+| Reminder changes the request | no (verified by comparing statuses) | no | no |
+| Retry duplicates | none (execution key plus notification dedupe) | none | none |
+| Link | `/app/leave-applications/<id>` | `/app/overtime/<id>` | `/app/regularizations/<id>` |
+
+Reassigned approver: the reviewer is resolved at run time, so a reassignment is honoured at the next sweep, but the key is request plus ISO week, so the new approver is not told in the same week (F-06). The requester is excluded as a reviewer. The reminder is marked read when the request is decided (`settle`). Tests: `test_pending_approvals_remind_the_current_reviewer_and_change_nothing`, `test_kinds_can_be_switched_off`, `test_the_reminder_is_marked_read_when_the_request_is_decided`.
+
+### 4. Probation ending (`PROBATION_ENDING`)
+
+| Behaviour | Result | Evidence |
+|---|---|---|
+| Uses `probation_end_date` | Yes, from `employment` | code |
+| Lead time | `lead_days` 1 to 90; plus a 30-day "has passed" window; older dates ignored | `test_probation_reminders_go_to_the_manager_and_confirmers_once` |
+| Missing date | `IS NOT NULL` excludes it silently | untested |
+| Inactive employees | `is_active`, not deleted, joined, not past `last_working_day` | untested |
+| Changed date | New period string, so a fresh reminder | `test_a_changed_probation_date_gets_a_fresh_reminder` |
+| Recipients | reporting manager plus all `EMPLOYEE.CONFIRM` holders, minus the employee | tests |
+| **Recipient scoping** | **Defect F-01**: confirm holders include branch-limited HR for other branches | code |
+| Confirms the employee | never | code and tests |
+| Deep link | web: `/app/employees/<id>` exists; mobile: falls back to `/app/employees` | CI mobile test |
+
+## Reuse and compatibility of shared code
+
+The two automation commits touch these non-automation source files only: `entrypoints/worker.py` (one import), `core/celery_app.py` (two Beat entries), `core/task_policy.py` (three classified tasks), `app.py` (router mount), `notification/types.py` (four types), `notification/approvals.py` (the reminder type added to an existing `settle()` call), `organisation/service.py` (`register_company` grants), `seed/bootstrap.py`, `nav-items.ts`, `app_notification.dart`. Attendance, leave, payroll, employee, email outbox, digest and termination-sweep modules are not modified by these commits. Their existing tests pass in the same CI run.
+
+
+################################################################################
+PART 5 OF 11: DATABASE_SECURITY_AUDIT.md
+################################################################################
+
+# Database and security audit
+
+Source: `apps/api/alembic/versions/20261126090000_automation_centre.py` (and the two earlier revisions in the PR), `automation/router.py`, `permissions.py`, `core/rbac/service.py`, and the security tests. Database facts were established earlier on throwaway databases (this audit did not touch any database) and in CI.
+
+## 1. Migration chain and where it has been exercised
+
+| Revision | Table or change | Down revision |
+|---|---|---|
+| `20261124090000` | `device_token` (push) | `20261122090000` |
+| `20261125090000` | `attendance_digest_setting` | `20261124090000` |
+| `20261126090000` | `automation_rule`, `automation_execution`, `automation_action_execution`, two permissions, role grants | `20261125090000` |
+
+Single head `20261126090000` (checked by scanning every `revision` and `down_revision`).
+
+| Exercised | Evidence | Status |
+|---|---|---|
+| Disposable database, upgrade, downgrade `-1`, upgrade, re-upgrade over pre-existing roles | run by hand twice in earlier sessions (scratch Postgres containers and a scratch database on the local Docker server); not repeated here | yes, not automated |
+| CI | the API job runs `alembic upgrade head` on a fresh database every run, and the integration and security suites run on it; the separate migration job runs `test_attendance_r2_migrations.py` and a guard test (32 passed), **not** this revision | upgrade only |
+| Staging | no | **no** |
+| Production | no | **no** |
+| Merged | no, PR #81 open | **no** |
+
+Do not read CI success as applied-in-staging: none of the three has run on any shared or production database.
+
+## 2. Tables
+
+### `automation_rule`
+Columns: `id` uuid PK default `gen_random_uuid()`, `company_id` uuid not null, `template_code` varchar(64) not null, `template_version` int default 1, `enabled` bool default false, `params` jsonb default `{}`, `version` int default 1, `created_by_user_id`, `updated_by_user_id` (FK to `user`, SET NULL), `created_at`, `updated_at`. Constraints: `UNIQUE (company_id, id)`, `UNIQUE (company_id, template_code)`, `params` at most 4096 bytes, `version >= 1`, FK `company_id` to `company` (RESTRICT). Index `(company_id, enabled)`.
+
+### `automation_execution`
+Columns: `id`, `company_id`, `rule_id`, `idempotency_key` varchar(200), `subject_type` varchar(32), `subject_id` uuid (no FK, by design), `business_date` date, `status` varchar(16) default `PENDING`, `attempt`, `lease_token`, `locked_until`, `skip_reason`, `failure_code`, `trace` jsonb, `started_at`, `finished_at`, timestamps. Constraints: `UNIQUE (company_id, id)`; `UNIQUE (company_id, idempotency_key)` (unique per company so a collision cannot reveal another company's key); status CHECK (`PENDING, RUNNING, SUCCEEDED, PARTIAL, FAILED, SKIPPED, DEAD`); `attempt >= 0`; a RUNNING row must carry a lease token and expiry; `trace` at most 2048 bytes; **composite FK** `(company_id, rule_id)` to `automation_rule (company_id, id)` RESTRICT. Indexes: `(company_id, created_at DESC)`, `(rule_id, status)`, partial `(locked_until) WHERE status = 'RUNNING'`.
+
+### `automation_action_execution`
+Columns: `id`, `company_id`, `execution_id`, `action_code` varchar(32), `status` (`PENDING, SUCCEEDED, FAILED, SKIPPED`), `failure_code`, `notification_id` (no FK), timestamps. Constraints: `UNIQUE (execution_id, action_code)`; **CHECK `action_code IN ('notify_in_app')`**; composite FK `(company_id, execution_id)` to the execution, ON DELETE CASCADE. Index on `execution_id`.
+
+## 3. RLS, grants, downgrade, retention
+
+| Property | Finding | Evidence |
+|---|---|---|
+| RLS enabled and forced on all three | yes (`relrowsecurity` and `relforcerowsecurity` both true) | scratch database; `test_all_three_tables_force_rls_with_a_company_policy` in CI |
+| Policy | `tenant_isolation USING (company_id = current_setting('app.company_id', true)::uuid)`, no separate WITH CHECK, so the USING expression also constrains INSERT and UPDATE | `test_cross_company_insert_is_denied`, `..._update_and_delete_touch_nothing`, `test_a_row_cannot_be_moved_to_another_company` |
+| No tenant context | no rows | `test_no_tenant_context_means_no_rows` |
+| Composite tenant keys | children cannot point at another company's parent even for a role that bypasses RLS | `test_children_cannot_point_at_another_companys_parent_even_without_rls` |
+| Grants to `hrms_app` | rule: SELECT, INSERT, UPDATE (never DELETE); execution and action: also DELETE (retention only); no TRUNCATE | scratch database; `test_runtime_role_cannot_delete_rules_or_truncate`, `test_runtime_role_can_delete_executions_for_retention` |
+| Existing policies and grants weakened | no: the migration is additive; the earlier revisions are additive too | diff |
+| Downgrade | drops the three tables, deletes the two permissions **and every role grant of them (including a custom role's)**; rule configuration and history are lost | scratch database, by hand |
+| Retention | `DELETE ... created_at < now() - 180 days` per company, daily 03:45, ACTIVE and TRIAL companies only; cascades to actions | `test_retention_deletes_only_this_companys_old_history` |
+| Business data duplicated? | no. Rows hold ids, short status and reason codes, counts in `trace`, a lease token, a notification id. Notification text is built at send time and lives only in `notification` | schema |
+
+Residual notes: `subject_id` and `notification_id` have no foreign keys, so ids can outlive their targets (intentional: history must survive deletion); `device_token.user_id` is a single-column FK to the global `user` table (no tenant column exists there; the table has its own RLS).
+
+## 4. Permissions and seeding
+
+| Path | AUTOMATION.VIEW | AUTOMATION.MANAGE | Evidence |
+|---|---|---|---|
+| Existing tenants (migration backfill) | `COMPANY_ADMIN`, `HR_ADMIN` (system, non-deleted roles only) | `COMPANY_ADMIN` | scratch database run with deleted, custom and branch-manager roles that correctly received nothing |
+| New tenants (`register_company`) | same | same | `test_new_companies_get_the_agreed_default_grants`, registration flow test |
+| Dev seed (`seed/bootstrap.py`) | demo admin | demo admin | `test_seed_automation_permissions.py` (idempotent, no other role) |
+| `BRANCH_MANAGER` | none | none | grants test |
+
+## 5. Role visibility (D3), verified at the API
+
+| Caller | `visibility` | Can see |
+|---|---|---|
+| Company administrator, or a custom role holding the permission | `full` | everything |
+| System `HR_ADMIN` with no branch assignment ("company-wide HR") | `status` | rule settings and each rule's last-run status only |
+| `HR_ADMIN` with an assigned branch, and every `BRANCH_MANAGER` | `none` | rule settings only |
+
+Enforcement is in the API (`router.visibility_of`, `person_detail_access`): history, previews and retry return one identical 403 `AUTOMATION_DETAILS_RESTRICTED` before any lookup or validation, whatever the page, filter, template code or execution id; stats are returned with empty counts; templates omit or trim `last_run`. The web screen hides what the API withholds, but is not what enforces it. Tests: `test_branch_privacy.py`, 8 functions and 18 cases covering a branch-limited HR, a branch manager and a company-wide HR, 12 history query shapes, 5 preview shapes, retry for a real and an unknown id even when `AUTOMATION.MANAGE` is held, error-body leakage, cross-company isolation, and the timezone visibility. Deliberate breaks of the guard failed the tests.
+
+**Interpretation to confirm.** "Company-wide HR" is defined as "no `user_branch_access` row", because the system HR role is always branch-restricted elsewhere. An HR administrator whose branch assignments were removed therefore moves from `none` to `status`.
+
+**Small-group disclosure.** Restricted callers get no count of any size, zero included, and no branch-scoped figure exists because runs are not attributed to a branch. Company administrators get exact figures. No suppression floor is applied anywhere because no count reaches a restricted caller.
+
+## 6. Security findings
+
+| ID | Severity | Finding |
+|---|---|---|
+| F-01 | P1 | Probation reminders go to every `HR_ADMIN` regardless of branch (employee name and date in the body); contradicts the branch restriction elsewhere |
+| S-02 | P2 | Existing `_company_wide` guard (`BRANCH_RESTRICTED_AUTOMATION`) is effectively unreachable today because branch narrowing is not applied to `AUTOMATION.*` codes; it is a safety net, not a control |
+| S-03 | P2 | Visibility for "company-wide HR" depends on the absence of a table row; a data change moves a user between tiers |
+| S-04 | P3 | Rule `params` are free JSON up to 4 KB validated in application code only; the CHECK limits size, not shape |
+
+Nothing in the audit suggests a cross-tenant read or write path; the evidence is the RLS and engine tests running as the real `hrms_app` role.
+
+
+################################################################################
+PART 6 OF 11: API_AND_WEB_UI_AUDIT.md
+################################################################################
+
+# API and web UI audit
+
+Source: `automation/router.py`, `service.py`, `schemas.py`; web `app/app/automation/page.tsx`, `components/automation/*`, `lib/automation/*`. Evidence is code plus CI at `601b239`. No browser or server was run during this audit, so UI statements are code and vitest evidence only.
+
+## 1. Endpoint inventory (`/v1/automation`)
+
+All routes take the tenant from the authenticated context (`tenant.company_id`) and run under RLS as `hrms_app`. "View" is `AUTOMATION.VIEW`; "Manage" is `AUTOMATION.MANAGE`; every route also refuses a branch-restricted data scope (`BRANCH_RESTRICTED_AUTOMATION`, a safety net that is effectively unreachable today).
+
+| Method and route | Permission | Request | Response | Validation and errors | Tests |
+|---|---|---|---|---|---|
+| `GET /templates` | View | none | list of `TemplateRead` (code, version, title, description, category, notification type, parameter JSON schema, defaults, company timezone, `rule`, `last_run`) | `last_run` omitted for tier `none`; counts emptied unless `full` | `test_library_lists_the_four_templates_with_forms_and_no_channel_choice`, `test_listing_shows_the_saved_rule_and_the_last_run`, privacy tests |
+| `GET /templates/{code}` | View | none | one `TemplateRead` | 404 for an unknown code | same |
+| `PUT /rules/{code}` | Manage | `RuleSave {params}`; `If-Match` required when the rule exists | `RuleRead` | 404 unknown template; 422 `INVALID_PARAMETERS` with per-field details; 422 `IF_MATCH_REQUIRED`; 409 `VERSION_CONFLICT`; creates disabled | `test_rule_lifecycle_is_versioned_validated_and_audited`, `test_view_only_user_can_read_but_never_change` |
+| `POST /rules/{code}/enable`, `/disable` | Manage | `If-Match` (required header) | `RuleRead` | 409 on stale version; 404 if no rule | lifecycle test |
+| `POST /templates/{code}/dry-run` | View and tier `full` | optional `DryRunRequest {params}` | `DryRunRead` (business date, total, truncated, up to 50 items with recipient count, title, body) | 422 `INVALID_PARAMETERS`, 422 `COMPANY_TIMEZONE_UNAVAILABLE`; other tiers get 403 `AUTOMATION_DETAILS_RESTRICTED` before anything is read | dry-run tests, privacy tests |
+| `GET /executions` | View and tier `full` | `page`, `page_size`, `template_code`, `status` (enumerated pattern), `kind` (`sweep` or `subject`) | list of `ExecutionRead` with pagination | 422 on a malformed filter for an allowed caller; the 403 comes first for restricted callers | `test_history_filters_retry_and_statistics`, privacy tests |
+| `POST /executions/{id}/retry` | Manage and tier `full` | none | `ExecutionRead` | 404 unknown id; 409 `NOT_RETRYABLE_*` (sweeps retry automatically, not failed, rule disabled, template unavailable); audited | `test_manual_retry_*`, privacy test |
+| `GET /stats` | View | `days` 1 to 180 | `StatsRead {days, by_status, rules_needing_attention, visibility}` | counts empty and attention trimmed by tier | stats tests, privacy tests |
+
+Not built, though planned: `GET /rules` (not applicable: each template carries its rule) and `GET /executions/{id}` (execution detail; the list row carries the same fields). There is no endpoint to delete a rule, by design (rules are disabled, never deleted).
+
+Behavioural checks:
+
+- **Permission enforcement is in the API.** `require_permission` on every route; `visibility_of` and `person_detail_access` decide what a permitted caller may see. A user with no permission is refused everywhere (`test_a_user_without_the_permission_is_refused_everywhere`).
+- **Identifiers exposed.** Only to tier `full`: execution ids, subject ids (employee, leave, overtime, regularisation) and employee display names. Tier `status` and `none` receive no execution, subject or notification identifiers, names or message text. Rule and template identifiers are not sensitive. The `trace` field is counts only.
+- **Dry run is read-only.** It runs in a transaction made read-only by Postgres, never calls `notify`, and returns at most 50 items; `test_dry_run_sends_and_writes_nothing` and `test_dry_run_of_a_real_template_sends_nothing` count notification and execution rows before and after. It does not create action records.
+- **Probing.** A restricted caller's refusal is identical for every page, filter, template code and execution id, so zero and existence cannot be inferred from status codes or bodies (`test_history_in_every_form_is_refused_identically`, `test_previews_are_refused_whatever_the_template_or_parameters`, `test_retry_is_refused_even_when_manage_was_granted`).
+- **Idempotent writes.** Enabling or disabling is a normal versioned update; retry never repeats a finished action.
+
+## 2. Web UI (`/app/automation`)
+
+| Area | Finding | Evidence |
+|---|---|---|
+| Navigation | "Automation" under Administration, **shown to every admin-nav user** (the repo's nav convention); a user without `AUTOMATION.VIEW` gets an error state instead of the page. The plan said to gate it (F-08) | `nav-items.ts` |
+| Statistics | "Last N days: X people handled" plus counts of problem statuses (tier `full` only); a "Needs attention" banner from `rules_needing_attention` (tiers `full` and `status`) | `page.tsx`, vitest |
+| Template library | Cards with category, description, On/Off/Not set up, a Last check line, Set up / Edit settings / View settings, Turn on, Turn off | vitest |
+| Configuration dialog | Form generated from the JSON schema; labels, help text, company-timezone note; server field errors mapped to inputs; read-only for users without `AUTOMATION.MANAGE` | vitest |
+| Enable and disable | Turn on asks first and shows today's reach (a dry run) and still works if the reach cannot be computed; Turn off is immediate and says so | vitest |
+| Dry-run preview | Up to 50 items, truncation note, "Nothing has been sent"; hidden for tiers other than `full` | vitest |
+| History | Filters Automation, Outcome and kind (people or daily checks); pagination; per-row retry (Manage and failed or dead rows only). **No date filter, no detail drawer, retry without a confirmation dialog** (F-08) | `history-panel.tsx` |
+| Timezone marker | Shown as "Noticed `<date>` (UTC)" with the reason, never as a business date | vitest |
+| Loading, empty, error, conflict states | Present (`LoadingState`, `EmptyState`, `ErrorState`, 409 message and reload) | vitest |
+| Permission-based rendering | `canManage` from `AUTOMATION.MANAGE`; `canSeeDetails` and `canSeeStatus` from the API's `visibility` | vitest for `full`, `status`, `none` |
+| Responsive layout | `md:grid-cols-2` for the cards and a table for history; never exercised at phone width | none |
+| Accessibility | labelled controls, dialog roles, `aria-label` on retry, `role="alert"` and `role="status"` on messages; no axe or keyboard test | none |
+
+Tests: `page.test.tsx` 26 and `params.test.ts` 7 (CI web job: 177 files, 1314 tests, build, typecheck and lint green at `601b239`).
+
+**Direct-request check.** UI hiding is not relied on: for a branch-limited HR, a branch manager and a company-wide HR the API itself refuses history, previews and retry and trims stats and templates. This is proven by API integration tests as the real runtime role, not by the vitest tests. **No real-browser session of any role has been run** (no Playwright test exists for this feature; CI has no Playwright step).
+
+## 3. Findings
+
+| ID | Severity | Finding |
+|---|---|---|
+| F-08 | P2 | Nav item not gated; history lacks a date filter and drawer; retry has no confirmation |
+| A-02 | P2 | No `GET /executions/{id}`; harmless while the list row carries everything, needed if a drawer is built |
+| A-03 | P3 | `stats` adapted from the planned "enabled, failed today, dead" counts to per-status person counts; document the shape for consumers |
+| A-04 | P2 | Accessibility and phone-width layout unverified |
+
+
+################################################################################
+PART 7 OF 11: MOBILE_INTEGRATION_AUDIT.md
+################################################################################
+
+# Mobile integration audit
+
+Phase 1 has no mobile automation builder or history screen (not applicable by design). This audit covers how the mobile app handles the four notifications the templates produce. Source: `apps/mobile/lib/features/notifications/**`, `apps/api/src/hrms/modules/notification/push.py`, `apps/mobile/test/notifications_test.dart`, `push_registration_test.dart`. Evidence is code plus CI at `601b239` (mobile job: `flutter analyze` clean, 1599 tests passed, 2 skipped). **No device, emulator or real FCM message was used at any point.**
+
+## 1. What the server sends
+
+Each automation notification is a normal `notification` row (type `AUTOMATION_MISSING_PUNCH`, `AUTOMATION_ABSENCE_PATTERN`, `AUTOMATION_APPROVAL_PENDING`, `AUTOMATION_PROBATION_ENDING`), delivered to the in-app inbox. A push follow-on is queued after commit only when `PUSH_PROVIDER` is not `disabled` (default `disabled`). The FCM data payload carries `notification_id` and `action_url` as strings (`push.py`).
+
+| Template | `action_url` | Mobile route that exists |
+|---|---|---|
+| Missing punch, employee | `/app/regularizations` | yes (`/app/regularizations`) |
+| Missing punch, manager | `/app/attendance` | yes (the employee's own attendance screen; not a team view) |
+| Repeated absence | `/app/attendance` | yes, same caveat |
+| Pending leave | `/app/leave-applications/<id>` | yes |
+| Pending overtime | `/app/overtime/<id>` | yes |
+| Pending regularisation | `/app/regularizations/<id>` | yes |
+| Probation ending | `/app/employees/<id>` | **no detail route**; mapped to the existing list `/app/employees` (D1) |
+
+## 2. Route resolution and fallback
+
+`safeNotificationPath` accepts only `/app/...` paths (rejects `//`, any `://`, null, blank), then `mobileRouteFor` maps web-only paths: `/app/rosters/schedule` to `/app/shift-swaps`, and any `/app/employees/<anything>` to `/app/employees`. Anything refused falls back to the notifications list. A path that passes the check but has no route in the router would show the router's default error page: the router has no `errorBuilder`. Only the employee-detail path was found to be in that state for these templates.
+
+Tests (CI): `notifications_test.dart` covers the allow/deny rules, the item paths, the new employee mapping (including `/app/employees/`, `/app/employees/abc/edit`, `/app/employees/../../etc` and lookalikes) and a router-level test that builds a tap exactly as an Android push delivers it (`PushTap.fromData`), pushes the resolved path and asserts the employee list, or the notifications list for null, blank, `javascript:` and foreign URLs.
+
+## 3. Behaviours
+
+| Behaviour | Code | Test | Real device |
+|---|---|---|---|
+| Notification type to display | one generic icon (only face enrolment has its own); title and body shown as sent | existing inbox tests | no |
+| Android push payload read | `PushTap.fromData` trims and ignores blanks | `push_registration_test.dart` ("PushTap reads the notification id and action url") | no |
+| Tap while app in background or foreground | `onTap` stream and foreground refresh | none automation-specific | no |
+| Tap that launched the app (killed state) | `launchTap()` on start, then `_onPushTap` | none (the test fake returns null) | no |
+| Tap before sign-in | stored as `_pendingTap`, opened by `ref.listen(authControllerProvider)` once authenticated | **no test** | no |
+| Invalid or hostile `action_url` | falls back to the notifications list | yes | no |
+| Marks the notification read on tap | `markRead(id)`, errors recorded, not thrown | none specific | no |
+| Push registration and unregistration | register once, rotated token, unregister, no-op when disabled | 7 tests | no |
+| Deep link to a record the user cannot open | mobile opens the screen and the API refuses | none | no |
+
+## 4. Findings
+
+| ID | Severity | Finding |
+|---|---|---|
+| M-01 | P1 | No device verification of any automation notification path (inbox, push, tap in all app states). Required in staging before the first company enables a rule |
+| M-02 | P2 | Pending-tap-until-sign-in and killed-state launch have no tests |
+| M-03 | P2 | Manager missing-punch and absence notifications open the employee's own attendance screen, not a team view; the message and the destination do not match |
+| M-04 | P2 | F-01 interaction: a branch-limited HR can receive a probation notice for an employee they cannot open; the mobile fallback opens a list they may not be able to see in full |
+| M-05 | P3 | No automation-specific icon or grouping in the inbox |
+| M-06 | note | The dirty mobile file `employee_directory.dart` belongs to the employee list that the D1 fallback opens; any change there affects this fallback, so retest D1 when that work lands |
+
+## 5. Outstanding mobile work
+
+Phase 1 needs: a device pass of the four notifications (in-app and push; foreground, background, killed, signed out); the pending-tap test; a decision on M-03 (a team attendance route). Later phases: a read-only automation history screen for managers and HR (`AUTOMATION.VIEW`), gated by the same visibility tiers; no mobile rule builder.
+
+
+################################################################################
+PART 8 OF 11: TEST_COVERAGE_AND_GAPS.md
+################################################################################
+
+# Test coverage and gaps
+
+Evidence rule: a result counts only if a CI log or a recorded run shows it. In this audit nothing was run against a database; results are from **CI run 46396047514 on `601b239`** (all six jobs pass) or from runs recorded in earlier sessions and labelled so.
+
+## 1. CI at `601b239`
+
+| Job | Result | Detail |
+|---|---|---|
+| API: lint, typecheck, boundaries, unit, integration | pass, 1h01m | ruff clean (993 files formatted), mypy 312 files clean, import contract 1 kept; harness guard 13 passed; unit 3332 passed, **23 skipped**; integration plus security 2879 passed, **81 skipped**, 1 xfailed |
+| API: migration tests | pass, 1m8s | 32 passed (the file `test_attendance_r2_migrations.py` and a guard test; **not** the automation revision) |
+| Mobile: analyze, test | pass | 1599 passed, 2 skipped |
+| Web: lint, typecheck, vitest, build | pass | 177 files, 1314 tests; `/app/automation` builds |
+| Dependency scan, secret scan | pass | |
+
+No job failed or was cancelled. The skip counts are not explained in the logs (the steps do not print skip reasons); the automation test files contain no skip or xfail markers.
+
+## 2. Test inventory for this feature
+
+| Test category | Existing tests | Latest result | Coverage gaps | Additional tests required |
+|---|---|---|---|---|
+| API unit | `tests/unit/modules/automation/test_tasks.py` (5): task classification, fan-out | pass (CI) | no scheduler behaviour, no key-format tests | key stability and due-predicate unit tests (pure) |
+| API integration, engine | `test_engine.py` (31) as `hrms_app` on real Postgres: tick and idempotency, local time, timezone (invalid, blank, once per day, recovery, isolation), independent rules, failing rule, concurrency (`asyncio.gather`), lease, retries, dead, crash mid-delivery, too many subjects, retention, dry run, read-only templates, no email | pass (CI) | no real multi-process runs | staging runs (section 4) |
+| API integration, templates | `test_templates.py` (13) | pass (CI) | null probation date, inactive employee, branch scoping, reassigned approver, weekly-off and holiday absence fixtures, locked day | the edge cases in `BACKEND_IMPLEMENTATION_AUDIT.md` |
+| API integration, HTTP | `test_api.py` (12): grants, view-only, permissions, library, API shape, lifecycle, listing, isolation, dry run, history and retry | pass (CI) | `IF_MATCH_REQUIRED` and `VERSION_CONFLICT` are tested for `PUT`; a missing `If-Match` header on enable and disable (a framework 422) is not tested | one small test |
+| API privacy and tiers | `test_branch_privacy.py` (8 functions, 18 cases, three role personas) | pass (CI) | no real login or browser | staging check |
+| Security and RLS | `tests/security/test_automation_rls.py` (16) with the real runtime role | pass (CI) | none found | none |
+| Seed | `test_seed_automation_permissions.py` (2) | pass (CI) | | |
+| Web | `page.test.tsx` (26), `params.test.ts` (7) | pass (CI) | no phone-width, no keyboard or axe, no real browser | Playwright or a signed-off manual pass |
+| Flutter | `notifications_test.dart` (2 automation-relevant tests inside a file of about 20), `push_registration_test.dart` (7) | pass (CI) | pending-tap flow, killed-state launch, real payload | widget tests; device run |
+| Migration | CI `alembic upgrade head` on a fresh database in the API job | pass | no downgrade, no backfill, no existing-data test for the revision | `test_automation_migration.py` in the strict migration job |
+| Playwright | none for this feature; two unrelated specs exist (`policy-followers`, `work-calendar`); CI has no Playwright step | not run | all workflows | one spec for admin and one for each HR tier |
+
+## 3. Execution evidence for the named items
+
+| Item | Execution evidence | Verdict |
+|---|---|---|
+| Full API test suite | CI at `601b239`: 3332 unit + 2879 integration and security passed (skips as above) | executed in CI; local clean-environment unit run 3337 passed in an earlier session |
+| Full web test suite | CI: 1314 passed (177 files) | executed |
+| Full mobile test suite | CI: 1599 passed, 2 skipped | executed |
+| Migration upgrade | CI every run; scratch databases | executed |
+| Migration downgrade and backfill | by hand on scratch databases, twice, earlier sessions | executed manually, **not automated, not repeated here** |
+| Real two-process Beat concurrency | none | **no evidence** |
+| Real push delivery (FCM) | none; `PUSH_PROVIDER=disabled` by default | **no evidence** |
+| Playwright end-to-end | none exists | **no evidence** |
+| View-only or restricted HR in a real browser | none | **no evidence** (API tier tests only) |
+| Staging execution | none | **no evidence** |
+
+## 4. Concurrency evidence, classified separately
+
+1. **Unit-level**: policy and fan-out unit tests only (`test_tasks.py`).
+2. **Database-level**: `test_concurrent_schedulers_deliver_exactly_once`, `test_concurrent_delivery_of_one_subject_sends_once`, `test_a_live_lease_is_respected_and_an_expired_one_is_taken_over`. These run two coroutines through `asyncio.gather` in one Python process, each on its own database connection, against real Postgres. That does exercise row locks, the unique key and `SKIP LOCKED` at the database, but it is **one process and one event loop**.
+3. **Real multi-process worker evidence**: none.
+4. **Real two-process Celery Beat evidence**: none.
+
+Simulated concurrency here is evidence about the database claim logic, not about production concurrency.
+
+## 5. The four unit failures seen locally earlier (clean-baseline comparison)
+
+Recorded in `EXECUTION_SEQUENCE.md` (executed in an earlier session; the worktree used was removed, so the logs are summarised there, not re-run now): `test_face_features_default_to_disabled`, `test_development_has_no_explicit_origins_but_a_valid_fallback` and two cases of `test_invalid_combinations_fail_clearly` failed at the clean `ec340fd` baseline in a separate worktree with the same local environment, and all 65 tests in those files passed with a clean process environment; the cause is local `apps/api/.env` values (face provider, comparison and shadow flags, liveness engine, CORS origins) overriding the defaults the tests assert. CI has no `.env` and passed them. Classification: caused by the developer machine's configuration, evidenced by baseline reproduction and a clean-environment pass, not by this feature. Whole unit suite in a clean environment: 3337 passed, 18 skipped, 0 failed (earlier session).
+
+## 6. Test-quality notes
+
+- Strong: tenant isolation tests use the real runtime role; deliberate-break controls were run for the privacy and engine safeguards (earlier sessions); tests assert negative outcomes (no notification, no row, status unchanged).
+- Weak: edge cases for templates; no test where two real processes race; no test that a template version bump does not resend (the behaviour is unhandled, F-03); no test of the invalid-stored-rule visibility (F-04).
+- Process: the restricted-role tests create real branches and `user_branch_access` rows through helper code; they are the only coverage of tier selection.
+
+## 7. Required additions (prioritised in `REMAINING_WORK_AND_ROADMAP.md`)
+
+P1: migration downgrade and backfill test; probation branch-scoping test with a branch-limited HR; template-version-drift test once a policy exists; staging runs for multi-process Beat, FCM and the three HR tiers in a browser. P2: template edge cases; pending-tap widget test; Playwright spec. P3: key-format and due-predicate pure unit tests.
+
+
+################################################################################
+PART 9 OF 11: RELIABILITY_AND_OPERATIONS_AUDIT.md
+################################################################################
+
+# Reliability and operations audit
+
+Source: `engine.py`, `tasks.py`, `celery_app.py`, `task_policy.py`, the Automation tests, `RELIABILITY_AND_MONITORING.md` (the original design) and `ci.yml`. Code reading plus CI evidence; nothing was run in this audit and no production or staging system was accessed.
+
+## 1. Execution guarantees, verified against the code
+
+| Property | Mechanism | Evidence class |
+|---|---|---|
+| One sweep per **rule** per company-local business date | key `rule_id : template_version : RULE : - : date`, `UNIQUE (company_id, idempotency_key)`; a `SUCCEEDED` sweep is never claimable. (Per rule, not per company: four rules give up to four sweeps a day) | database-level concurrency tests |
+| Database-backed claim | `UPDATE ... WHERE status IN ('PENDING','FAILED','PARTIAL') OR (RUNNING AND locked_until < now())`, `attempt < 3` | database-level |
+| Lease and recovery | 20-minute lease; an expired RUNNING sweep is retaken at a later tick; a sweep past 3 attempts becomes DEAD for that date; a worker whose lease was lost logs `automation.sweep_lease_lost` and does not overwrite | database-level (`test_a_live_lease_is_respected_and_an_expired_one_is_taken_over`) |
+| Per-subject claim | `FOR UPDATE SKIP LOCKED` on the subject's execution row; a loser returns `busy` and the sweep ends `PARTIAL` | database-level |
+| Atomic delivery | notification, action row and execution status in one transaction; a crash rolls all three back | `test_a_crash_mid_delivery_leaves_no_half_state` |
+| Duplicate prevention | execution key, action row `SUCCEEDED`, and notification `dedupe_key AUTO:<key>` per recipient | tests above |
+| Independent action retry | one action exists; a retry never repeats a succeeded action; manual retry resets attempts to 0 and re-checks the subject still qualifies, else `SKIPPED` | retry tests |
+| Terminal failure | `DEAD` after 3 attempts, visible in History; no separate dead-letter queue | tests |
+| One rule failing does not block another | per-rule exception capture | two tests |
+| History cleanup | 180 days, daily, per company, cascades | test |
+| Existing scheduled jobs | Beat dict gains two entries; nothing removed or altered; task policy gains three entries | diff, CI |
+
+## 2. Concurrency evidence (classified, not blended)
+
+| Class | Evidence |
+|---|---|
+| Unit | `test_tasks.py` (5) |
+| Database-level | in-process `asyncio.gather` tests on real Postgres through separate connections (exactly-once delivery by two simulated schedulers; one subject delivered by two callers; live versus expired lease) |
+| Real multi-process workers | none |
+| Real two-process Celery Beat | none |
+
+## 3. Reliability gaps
+
+| ID | Severity | Gap |
+|---|---|---|
+| R-01 | P1 | Never run with two real Beat processes and more than one worker against a shared Redis and database |
+| R-02 | P1 | Template version bump re-keys the day and can resend (F-03) |
+| R-03 | P1 | Invalid or unknown stored rules are silent (F-04) |
+| R-04 | P2 | Lease 1200 s versus hard task limit 1800 s: a slow sweep can be retaken while running (safe, duplicated work); the next tick after a lost task is the only recovery because `run_company` is not `acks_late` (F-12) |
+| R-05 | P2 | A sweep that fails three times in a day (including `too_many_subjects`, which is retried every tick until DEAD) is lost for that day; the next day starts fresh. Nothing alerts |
+| R-06 | P2 | Pending approval does N+1 lookups for up to 2000 rows per sweep; no load figure exists (the original audit also said none was run) |
+| R-07 | P2 | A manual retry can run while the same sweep's next tick is processing the subject; the per-subject lock makes one of them `busy`, so the outcome is correct but a retry may report `busy` |
+| R-08 | P3 | Retention skips suspended companies |
+
+## 4. Monitoring, alerting and runbooks
+
+| Control | State |
+|---|---|
+| Prometheus counters | `hrms_automation_executions_total{template,outcome}` and `hrms_automation_sweeps_total{template,status}` are defined and incremented; whether they are scraped, graphed or alerted on is **not established** (no dashboard or alert rule found in the repository) |
+| Logs | structured warnings and errors for skipped timezone, invalid params, sweep and delivery errors, lease lost, too many subjects |
+| Beat liveness | the existing `health.scheduler_heartbeat` and `ops.job_health` prove Beat and a worker are alive; **nothing specific to `automation.run_due`** |
+| In-product visibility | "Needs attention" banner and History for administrators (`full`) and the banner for company-wide HR (`status`) |
+| Alerting | **none** for FAILED or DEAD sweeps, a stale `run_due`, or retention failures (F-05) |
+| Operator documentation | `RELEASE_CHECKLIST.md` only; no short operator note on the 15-minute tick, company time zone and how to read History |
+
+## 5. Backup, deployment and rollback
+
+| Topic | State |
+|---|---|
+| Backup and recovery | the migration is additive but the PR carries three revisions; the checklist says to back up before the production upgrade. No automation-specific restore procedure; history is disposable by design (180 days) but rule configuration is not |
+| Deployment dependencies | migrations first; then API, worker **and Beat** restarted so the new schedule is registered; web release for `/app/automation`; mobile release independent; push stays disabled unless approved |
+| Rollback ladder | disable a rule (preferred); remove the Beat entry and redeploy (no global kill switch by decision); previous image (safe, tables unused by older code); `alembic downgrade 20261125090000` (drops tables and both permissions with all grants; irreversible loss of rule configuration and history) |
+| Rehearsal | none in staging; the downgrade was run on scratch databases only |
+| User acceptance | none |
+
+## 6. Operational readiness verdict
+
+Not ready for production. The engine's safety properties are strong at database level, but nothing has run under real processes, nothing alerts on failure, there is no operator note, and no rollback or recovery step has been rehearsed outside a scratch database.
+
+
+################################################################################
+PART 10 OF 11: PRODUCTION_READINESS_CHECKLIST.md
+################################################################################
+
+# Production readiness checklist
+
+Audit date 30 Nov 2026, PR #81 at `601b239`. A green CI pipeline is not production readiness: CI proves the code passes its own tests on a fresh database. It does not prove the migrations, schedules, push delivery, browser behaviour or alerting work on a real environment. This document supersedes the checklist in `RELEASE_CHECKLIST.md` where they differ; that file remains the working checklist for the merge itself.
+
+## 1. Independent readiness assessment
+
+| Dimension | Rating | Basis |
+|---|---|---|
+| Code completeness | Mostly ready (about 80% of the feature code) | `FEATURE_COMPLETION_MATRIX.md`; open defects F-01, F-03, F-04 |
+| Test completeness | Not ready for production | strong API, security and web tests; no Playwright, real-process concurrency, FCM, browser HR tiers or staging runs |
+| Database readiness | Ready for staging | additive migrations, RLS forced, composite keys, grants verified on scratch databases and CI; no automated downgrade or backfill test; not applied anywhere shared |
+| Security readiness | Ready for staging, with F-01 fixed first | RLS and API visibility tiers proven as `hrms_app`; probation recipients not branch-scoped |
+| Operational readiness | Not ready | no alerting, no operator note, no rehearsal |
+| Monitoring | Partial | counters exist; no dashboard or alert evidence |
+| Alerting | Absent | none for failed or dead sweeps or a stale `run_due` |
+| Backup and recovery | Partial | checklist step only; history is disposable, rule configuration is not |
+| Deployment readiness | Partial | dependencies known (migrations, API, worker and Beat restart, web); never rehearsed |
+| Rollback readiness | Partial | ladder documented; downgrade run only on scratch databases |
+| User acceptance | None | no company has enabled a rule; no UAT |
+
+## 2. Verdicts
+
+1. **Ready for merge: yes, with conditions.** CI is green at the final head, the PR is mergeable and clean, the remediation is committed, and no merge blocker was found in this audit. A **person** must merge because the PR changes `apps/api/alembic/versions/` (the auto-merge workflow refuses). Conditions: the reviewer acknowledges that the PR is 40 commits and 453 files of mixed work under an Automation title (F-13); F-01 is recorded as a must-fix before any multi-branch company enables the probation template; no rule is enabled by the merge (rules start disabled and none exist).
+2. **Ready for staging: yes**, once the staging environment can run Beat, a worker, Redis and Postgres as in production, and either F-01 is fixed or the probation template stays off. Staging is where the missing evidence must be produced.
+3. **Ready for production: no.** Blockers are in section 5.
+4. **Not ready, with specific blockers:** section 5 lists them.
+
+## 3. Merge prerequisites
+
+- [x] CI green at the final PR head (`601b239`, run 46396047514).
+- [x] One Alembic head; chain `20261124090000` to `20261125090000` to `20261126090000`; scratch-database upgrade, downgrade and backfill run by hand.
+- [x] Automation commits touch no shift, schedule or roster file; `organisation/service.py` change is 18 Automation lines.
+- [x] No dependency, lockfile or workflow change.
+- [ ] A person with merge rights reviews the three migrations and merges (the bot's repeated comment says so).
+- [ ] The reviewer acknowledges the 40-commit bundle and the F-01 condition.
+- [ ] Optional but recommended before merge: add the migration downgrade and backfill test (F-02).
+
+## 4. Staging requirements (none done)
+
+1. Apply the three migrations to a staging copy of real-shaped data; run `downgrade -1` and upgrade again; confirm RLS forced on the three tables.
+2. Two Beat processes, at least two workers, one Redis, one Postgres. Enable one rule for one test company; over several ticks confirm exactly one notification per subject and a single `SUCCEEDED` sweep per rule per day. Kill a worker mid-sweep and confirm recovery after the 20-minute lease.
+3. The four end-to-end scenarios from `TESTING_STRATEGY.md`, one fixture employee each, including a second tick that sends nothing and turning the rule off.
+4. Real browser sessions for each tier: company administrator, company-wide HR (no branch), branch-limited HR, branch manager. Direct API calls to history, preview and retry return 403 for the last three.
+5. FCM with test Firebase credentials: an automation notification reaches a test phone; with push disabled nothing is queued.
+6. Android: tap each of the four notification types in foreground, background, killed and signed-out states; probation opens the employee list.
+7. A company with a blank or invalid time zone shows "Needs attention", one History row per day, no notifications; fixing the zone resumes normal runs.
+8. A multi-branch company: confirm which HR users receive the probation notice (F-01).
+9. Existing jobs still fire on schedule: attendance reminders, digests, email outbox, termination sweep, heartbeat.
+10. Retention with an aged row.
+
+## 5. Production blockers
+
+| Blocker | Why |
+|---|---|
+| Staging verification above not done | nothing has run outside CI |
+| F-01 probation recipient scoping | privacy across branches |
+| F-03 and F-04 | silent resend or silent skip after a template change |
+| F-05 no alerting | failures would go unnoticed |
+| Operator note and rollback rehearsal | on-call cannot act |
+| Product sign-off on D3 tiers and the "company-wide HR" definition | access policy |
+
+## 6. Production deployment dependencies
+
+Migrations applied first; then API, worker and Beat restarted together so `automation.run_due` (every 15 minutes) and `automation.run_retention` (03:45) are registered; web release for `/app/automation`; mobile release independent; `PUSH_PROVIDER` stays `disabled` unless separately approved. Confirm each company's `timezone` is correct before enabling any rule. Take a database backup before upgrading (the PR carries three revisions).
+
+## 7. Rollback
+
+Preferred: disable the rule. Next: remove the `automation-run-due` Beat entry and redeploy (there is no global kill switch by decision). Next: redeploy the previous image (the tables are unused by older code). Last resort: `alembic downgrade 20261125090000`, which drops the three tables and both permissions with every role grant (custom roles included) and loses rule configuration and history. Notifications already sent cannot be recalled.
+
+## 8. Known limitations
+
+In-app notification only; four fixed templates; no custom rules; up to 15 minutes late; one sweep per rule per business date; three crashed attempts lose that day's sweep for that rule; more than 2000 matches sends nothing; push is best-effort and at most once; run visibility is tiered with no branch-scoped figures; invalid time-zone markers are dated with the UTC day noticed; no mobile automation screens; automation notifications deep-link to web paths with mobile fallbacks.
+
+
+################################################################################
+PART 11 OF 11: REMAINING_WORK_AND_ROADMAP.md
+################################################################################
+
+# Remaining work and roadmap
+
+Audit date 30 Nov 2026. Priorities: P0 blocks release, P1 is required before staging or production, P2 is important follow-up, P3 is future.
+
+## 1. Outstanding work
+
+### P0: release blockers
+None found for merge. For production see `PRODUCTION_READINESS_CHECKLIST.md` section 5; those items are P1 below.
+
+### P1: required before staging or production
+
+| # | Task | Closes |
+|---|---|---|
+| 1 | Make probation recipients branch-aware: use the same branch-scoped reviewer resolution the approvals use, drop recipients who cannot open the employee; tests with a branch-limited HR and a multi-branch company | F-01, M-04 |
+| 2 | Add `test_automation_migration.py` (upgrade, downgrade, backfill over existing roles) to the strict migration CI job | F-02 |
+| 3 | Decide and implement the template-version policy (disable and audit on mismatch, or keep keys stable across compatible versions), with a test that a bump does not resend | F-03 |
+| 4 | Make an invalid or unknown stored rule visible (a marker like the timezone one, in Needs attention) | F-04 |
+| 5 | Alerting and a dashboard: FAILED and DEAD sweeps, a stale `automation.run_due`, retention failure; an automation heartbeat | F-05 |
+| 6 | Run the staging plan: migrations on staging, two Beat plus workers, four scenarios, browser tiers, FCM, Android | R-01, M-01 |
+| 7 | Short operator note (15-minute tick, time zone, reading History, rollback) | OPS-04 |
+| 8 | Product sign-off: D3 tiers, "company-wide HR" definition, repeated versus consecutive absence | F-07, S-03 |
+| 9 | Human review of the 40-commit PR before merge | F-13 |
+
+### P2: important follow-up
+
+| # | Task | Closes |
+|---|---|---|
+| 10 | Reassigned-approver behaviour and test (reminder within the week) | F-06 |
+| 11 | Template edge-case tests: null probation date, inactive employee, locked day, weekly off, holiday, approved leave, no manager fallback | F-07 |
+| 12 | Web: gate the nav item, add a history date filter, detail drawer and retry confirmation; phone-width and accessibility pass | F-08, A-04 |
+| 13 | Remove the `UTC` fallback in `lookups.company_tz_name` | F-09 |
+| 14 | Replace the private `_stage_reviewers` import with a public helper; batch the per-row lookups | F-10 |
+| 15 | Document or change the daily repetition of missing-punch notes | F-11 |
+| 16 | Align the sweep lease with the task limits; consider `acks_late` for `run_company` | F-12 |
+| 17 | Mobile: pending-tap and killed-state tests; a team attendance route for manager notices | M-02, M-03 |
+| 18 | Playwright spec for administrator and HR tiers and a CI step | TST-05 |
+
+### P3
+Purge suspended companies; explain CI skip counts; automation-specific inbox icon; pure unit tests for key format and due predicate; document the stats shape.
+
+## 2. Original vision versus Phase 1
+
+| Capability | Classification | Notes |
+|---|---|---|
+| Four notify-only templates | Already implemented (with F-01 to F-07 caveats) | |
+| Dry-run preview, history, retry, statistics | Already implemented | |
+| Role-tiered visibility | Already implemented | beyond the original plan |
+| Operational monitoring and alerting | **Phase 1 incomplete** | P1 above |
+| Template version management | **Phase 1 incomplete** | P1 above |
+| Execution detail endpoint and drawer | Phase 1 incomplete (P2) | |
+| More prebuilt templates (late arrival, low leave balance, leave return, payroll preparation reminder, missing salary structure, birthday to HR) | Phase 2 candidate | already scoped in the roadmap; each needs the same idempotency and RLS tests |
+| Email action | **Blocked** | `email_outbox` has no row-level security, a nullable `company_id` and no recipient-ownership check; needs the five prerequisites in `EXECUTION_SEQUENCE.md` and its own migration; do not start before an outbox hardening change |
+| Contract expiry | Blocked by missing data | no contract end date exists in the employee module |
+| Document expiry | Blocked by missing data (unconfirmed) | the expiry column on employee documents was never confirmed; do not invent it in the automation schema |
+| Onboarding task workflows | Not recommended inside the Centre | creating onboarding cases is a business write that belongs to the onboarding module's own button |
+| Payroll reminders | Phase 2 candidate | reminders only, no amounts in the text |
+| More advanced schedules (weekly, month-end) | Phase 3 candidate | needs a schedule model; keep the single 15-minute tick |
+| Event-driven triggers and a transactional outbox | Phase 3 candidate, only if a template cannot be a sweep | existing events already notify; do not add a bus to duplicate them |
+| Mobile execution history (read-only) | Phase 3 candidate | gated by the same visibility tiers; no rule builder on mobile |
+| Advanced workflow builder | Not recommended | |
+| AI-assisted drafting | Phase 3 candidate, behind an owner decision | default off, same Pydantic validation, cannot enable a rule |
+| Automation conflict detection | Phase 2 candidate | warn when two enabled rules would notify the same person about the same thing |
+| Two instances of one template per company | Phase 2 candidate | needs dropping the unique key and a branch story |
+| Human actions (reassign approver, start onboarding) | Not recommended | |
+
+## 3. Recommended next phase: "Phase 1.1: hardening and staging verification"
+
+Do this before any Phase 2 template. Order of implementation:
+
+1. Merge decision on PR #81 (a person), with the F-01 condition recorded.
+2. F-01 recipient scoping with tests.
+3. F-02 migration test.
+4. F-03 template-version policy and F-04 invalid-rule visibility.
+5. F-05 alerting and the operator note.
+6. Staging run of the plan in `PRODUCTION_READINESS_CHECKLIST.md`, producing real evidence.
+7. P2 items 10 to 18.
+8. Only then Phase 2 (more notify-only templates, conflict detection).
+
+### Ready-to-use implementation prompt (not executed)
+
+```
+Automation Centre Phase 1.1: hardening and staging verification
+
+Context: PR #81 (test into main) contains the Automation Centre Phase 1. Read
+docs/audits/automation-centre/{IMPLEMENTATION_STATUS,BACKEND_IMPLEMENTATION_AUDIT,
+DATABASE_SECURITY_AUDIT,RELIABILITY_AND_OPERATIONS_AUDIT,REMAINING_WORK_AND_ROADMAP}.md first.
+Do not start Phase 2. Do not add an email action. Do not change the four approved templates'
+wording or parameters unless a task below says so. Do not touch the uncommitted shift,
+schedule or roster work. Stage files by name only; never git add . or -A. Do not merge, deploy,
+or touch production or the VPS.
+
+Tasks, in order, each with tests and a short report:
+1. PROBATION_ENDING recipients: replace permission_holder_user_ids with branch-aware
+   resolution (as reviewer_user_ids_for_employee does) so a branch-limited HR is only told
+   about employees in their assigned branches. Tests: branch-limited HR in another branch gets
+   nothing; company-wide HR and the manager still do; deep link target openable by every recipient.
+2. Add tests/integration/migrations/test_automation_migration.py to the strict migration job:
+   upgrade, downgrade, re-upgrade over existing companies and roles (system, custom, deleted).
+3. Template version policy: choose and implement (disable and audit on mismatch, or keep keys
+   stable across compatible versions) and test that a version bump never resends.
+4. Invalid or unknown stored rules: record a visible SKIPPED marker (once per rule per UTC day,
+   like the timezone marker) and list the rule in rules_needing_attention.
+5. Alerting: automation-specific heartbeat, alerts for FAILED/DEAD sweeps and a stale
+   automation.run_due, dashboard for the two counters; write the operator note.
+6. P2 items from REMAINING_WORK_AND_ROADMAP.md (reassigned approver, template edge cases, nav
+   gate, history date filter and retry confirmation, lookups UTC fallback, lease versus task limit).
+7. Produce docs/audits/automation-centre/STAGING_VERIFICATION.md only from executed evidence.
+
+Report each task separately with changed files, tests and results. Stop and wait for approval
+before any staging action.
+```
+
+
