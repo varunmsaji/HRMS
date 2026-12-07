@@ -175,7 +175,7 @@ export default function ShiftsPage() {
         backHref="/app/settings/attendance"
         backLabel="Attendance"
         title="Shifts"
-        description="Shift timings, breaks, and grace periods your company can assign later."
+        description="Shift timings and breaks your company can assign to employees. Lateness and grace are set in the attendance policy."
         actions={
           shifts && shifts.length > 0 ? (
             <Button type="button" onClick={openCreate}>
