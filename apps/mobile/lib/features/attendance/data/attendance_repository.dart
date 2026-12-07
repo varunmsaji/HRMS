@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/api_error.dart';
 import '../../../core/providers.dart';
+import '../domain/attendance_filters.dart';
 import '../domain/attendance_totals.dart';
 import '../domain/pattern_alerts.dart';
 import '../domain/day_timeline.dart';
@@ -401,17 +402,21 @@ class AttendanceRepository {
 
   /// The dashboard totals for [dateFrom]…[dateTo] (at most 92 days; [dateTo] is the focus day),
   /// counted by the backend over every attendance day the caller may see.
-  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo}) => _client.get(
-        '/attendance/summary?${Uri(queryParameters: {'date_from': dateFrom, 'date_to': dateTo}).query}',
+  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo, AttendanceFilters? filters}) => _client.get(
+        '/attendance/summary?${Uri(queryParameters: {'date_from': dateFrom, 'date_to': dateTo, ...?filters?.toQuery()}).query}',
         parse: (d) => AttendanceTotals.fromJson(d as Map<String, dynamic>),
       );
 
   /// Who keeps being late or absent, looked at up to [asOf] (`YYYY-MM-DD`; the server defaults to
-  /// today). The server limits it to the people the caller may see.
-  Future<PatternAlerts> patternAlerts({String? asOf}) => _client.get(
-        '/attendance/pattern-alerts${asOf == null ? '' : '?${Uri(queryParameters: {'as_of': asOf}).query}'}',
-        parse: (d) => PatternAlerts.fromJson(d as Map<String, dynamic>),
-      );
+  /// today), for the same population as [attendanceSummary] when [filters] are given. The server
+  /// limits it to the people the caller may see.
+  Future<PatternAlerts> patternAlerts({String? asOf, AttendanceFilters? filters}) {
+    final query = {if (asOf != null) 'as_of': asOf, ...?filters?.toQuery()};
+    return _client.get(
+      '/attendance/pattern-alerts${query.isEmpty ? '' : '?${Uri(queryParameters: query).query}'}',
+      parse: (d) => PatternAlerts.fromJson(d as Map<String, dynamic>),
+    );
+  }
 
   /// Every attendance day in the range, as [listAttendanceDaysCovered] loads them.
   Future<List<AttendanceDay>> listAttendanceDays({String? employeeId, required String dateFrom, required String dateTo, String? attendanceStatus}) async =>

@@ -5,6 +5,7 @@ import 'package:hrms_mobile/core/api/api_client.dart';
 import 'package:hrms_mobile/core/export/file_share.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
+import 'package:hrms_mobile/features/attendance/domain/attendance_filters.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_export.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_totals.dart';
 import 'package:hrms_mobile/features/attendance/domain/pattern_alerts.dart';
@@ -33,10 +34,10 @@ class _Repo implements AttendanceRepository {
   }
 
   @override
-  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo}) async => AttendanceTotals.fromJson(totalsJson(dateTo, dateFrom));
+  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo, AttendanceFilters? filters}) async => AttendanceTotals.fromJson(totalsJson(dateTo, dateFrom));
 
   @override
-  Future<PatternAlerts> patternAlerts({String? asOf}) async => PatternAlerts.fromJson({
+  Future<PatternAlerts> patternAlerts({String? asOf, AttendanceFilters? filters}) async => PatternAlerts.fromJson({
         'as_of': asOf ?? '2026-10-14',
         'thresholds': {'window_days': 30, 'weekday_window_days': 56, 'late_days': 5, 'absent_days': 4, 'incomplete_days': 3, 'weekday_absences': 3},
         'alerts': [],

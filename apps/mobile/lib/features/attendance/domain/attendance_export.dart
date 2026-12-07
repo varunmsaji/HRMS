@@ -1,3 +1,5 @@
+import 'attendance_filters.dart';
+
 /// Server-built exports of the muster register and the attendance reports (web
 /// `apps/web/src/lib/attendance/export.ts`). The server covers up to a year and only the employees
 /// the caller may see, so a file is not limited to the rows the phone loaded.
@@ -39,6 +41,10 @@ String? exportWindowError(String from, String to, String today) {
 String? pdfRegisterError(String from, String to) =>
     _days(from, to) > maxPdfRegisterDays ? 'A PDF register can cover at most $maxPdfRegisterDays days. Choose Excel or CSV for a longer period.' : null;
 
-String musterExportPath(String from, String to, String format) => '/attendance/export/muster?${Uri(queryParameters: {'date_from': from, 'date_to': to, 'format': format}).query}';
+/// The request for the muster register. The active [filters] go to the server, which builds the
+/// file for exactly that population; nothing is filtered here.
+String musterExportPath(String from, String to, String format, {AttendanceFilters? filters}) =>
+    '/attendance/export/muster?${Uri(queryParameters: {'date_from': from, 'date_to': to, 'format': format, ...?filters?.toQuery()}).query}';
 
-String reportExportPath(String report, String from, String to, String format) => '/attendance/reports/$report/export?${Uri(queryParameters: {'date_from': from, 'date_to': to, 'format': format}).query}';
+String reportExportPath(String report, String from, String to, String format, {AttendanceFilters? filters}) =>
+    '/attendance/reports/$report/export?${Uri(queryParameters: {'date_from': from, 'date_to': to, 'format': format, ...?filters?.toQuery()}).query}';

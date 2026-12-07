@@ -4,20 +4,26 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/api_error.dart';
-import '../../../core/auth/permissions.dart' show attendanceViewAll;
+import '../../../core/auth/permissions.dart' show attendanceViewAll, employeeViewAll, orgShiftManage;
+import '../../../core/format.dart' show formatDayDate;
 import '../../../core/forms/choice_sources.dart';
-import '../../../core/forms/form_spec.dart' show Choice;
 import '../../../core/providers.dart';
 import '../../../core/time.dart';
 import '../../auth/state/auth_controller.dart';
+import '../../profile/presentation/profile_screen.dart' show employeeRepositoryProvider;
+import '../../employees/domain/employee_directory.dart' show DirectoryRow, directoryRowsChunk;
 import '../data/attendance_repository.dart';
+import '../domain/attendance_drilldown.dart';
+import '../domain/attendance_filters.dart';
 import '../domain/attendance_export.dart';
 import '../domain/attendance_insights.dart';
 import '../domain/attendance_mismatch.dart' show attentionRank;
 import '../domain/attendance_pulse.dart';
 import '../domain/attendance_totals.dart';
 import '../domain/pattern_alerts.dart';
+import 'attendance_drill_screen.dart';
 import 'attendance_export_dialog.dart';
+import 'attendance_filter_sheet.dart';
 import 'attendance_period_detail_screen.dart';
 import 'attendance_reports_screen.dart';
 import 'attendance_day_detail_screen.dart';
@@ -86,6 +92,20 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
   /// it (the card is then left out); an error shows on the card only.
   _Loaded<PatternAlerts>? _patterns;
 
+  /// The population filters in force. Only ever replaced once the server has answered for them, so
+  /// the totals on screen always belong to the filters shown.
+  AttendanceFilters _filters = AttendanceFilters.none;
+  bool _applying = false;
+
+  /// Employee status by id (`/employees`), or null when the caller cannot list employees.
+  Map<String, String?>? _statusById;
+
+  /// Each employee's current department and branch (the employee directory); null when it could
+  /// not be read, in which case those two filters leave the person lists alone, as on web.
+  Map<String, GroupIds>? _groups;
+  Map<String, ({String? department, String? branch})> _groupNames = const {};
+  List<FilterOption> _shiftOptions = const [];
+
   /// The organisation view. Web offers the payroll report only there (`showPayroll`).
   bool get _canViewAll => (ref.read(authControllerProvider).user?.permissions ?? const <String>[]).contains(attendanceViewAll);
 
@@ -93,7 +113,9 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
   String get _today => businessToday(_zone);
   ({String from, String to}) get _bounds => resolveInsightsRange(_range, _today);
   ({String from, String to}) get _window => windowRangeIso(_bounds.from, _bounds.to);
-  List<AttendanceDay> get _rangeDays => rowsBetween(_days, _bounds.from, _bounds.to);
+  /// The loaded days narrowed to the filters, for every list of people (web `applyPopulationFilters`).
+  List<AttendanceDay> get _population => applyPopulationFilters(_days, _filters, statusById: _statusById, groups: _groups);
+  List<AttendanceDay> get _rangeDays => rowsBetween(_population, _bounds.from, _bounds.to);
 
   @override
   void initState() {
@@ -122,6 +144,108 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
     }
   }
 
+  bool _can(String permission) => (ref.read(authControllerProvider).user?.permissions ?? const <String>[]).contains(permission);
+
+  /// Pattern alerts for [filters]; null (card left out) when the caller may not see them.
+  Future<_Loaded<PatternAlerts>?> _patternsFor(AttendanceRepository repo, AttendanceFilters filters) async {
+    try {
+      return _Loaded<PatternAlerts>.ok(await repo.patternAlerts(asOf: _bounds.to, filters: filters));
+    } catch (e) {
+      return e is ApiError && e.status == 403 ? null : _Loaded<PatternAlerts>.fail(_msg(e));
+    }
+  }
+
+  /// Department and branch per employee in the loaded days, from the directory, in batches (web
+  /// `useDirectoryDetails`). The same 2,000-employee ceiling; null when it cannot be read.
+  Future<Map<String, DirectoryRow>?> _directory(List<AttendanceDay> days) async {
+    final ids = {for (final d in days) d.employeeId}.take(directoryRowsChunk * 10).toList();
+    if (ids.isEmpty) return const {};
+    try {
+      return await ref.read(employeeRepositoryProvider).directoryRows(ids);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  List<FilterOption> get _departmentOptions => groupFilterOptions(
+        directory: [for (final g in _groupNames.entries) (id: _groups?[g.key]?.departmentId, name: g.value.department)],
+        breakdown: [for (final g in _t?.byDepartment ?? const <GroupStat>[]) (id: g.id, name: g.name)],
+      );
+  List<FilterOption> get _branchOptions => groupFilterOptions(
+        directory: [for (final g in _groupNames.entries) (id: _groups?[g.key]?.branchId, name: g.value.branch)],
+        breakdown: [for (final g in _t?.byBranch ?? const <GroupStat>[]) (id: g.id, name: g.name)],
+      );
+
+  AttendanceFilterChoices get _choices => AttendanceFilterChoices(
+        departments: _departmentOptions,
+        branches: _branchOptions,
+        shifts: _shiftOptions,
+        statuses: employeeStatusOptions(_statusById?.values ?? const <String?>[]),
+      );
+
+  String _optionName(List<FilterOption> options, String key) => options.where((o) => o.key == key).map((o) => o.name).firstOrNull ?? 'Selected';
+
+  /// What each active filter reads as, in the order the sheet lists them.
+  List<({String label, AttendanceFilters Function() cleared})> get _filterChips => [
+        if (_filters.departmentId != null) (label: 'Department: ${_optionName(_departmentOptions, _filters.departmentId!)}', cleared: () => _filters.copyWith(departmentId: null)),
+        if (_filters.branchId != null) (label: 'Branch: ${_optionName(_branchOptions, _filters.branchId!)}', cleared: () => _filters.copyWith(branchId: null)),
+        if (_filters.shiftId != null) (label: 'Shift: ${_optionName(_shiftOptions, _filters.shiftId!)}', cleared: () => _filters.copyWith(shiftId: null)),
+        if (_filters.employeeStatus != null) (label: 'Employment: ${employeeStatusLabel(_filters.employeeStatus!)}', cleared: () => _filters.copyWith(employeeStatus: null)),
+      ];
+
+  String get _filterSummary => _filterChips.map((c) => c.label).join(' · ');
+
+  /// Reloads what the server counts (totals and patterns) for [next]. The filters are replaced only
+  /// when that succeeds; on a failure the previous filters and figures stay and the message is
+  /// returned. The loaded days are not fetched again: the lists narrow from them locally.
+  Future<String?> _applyFilters(AttendanceFilters next) async {
+    if (next == _filters) return null;
+    setState(() => _applying = true);
+    try {
+      final repo = ref.read(attendanceRepositoryProvider);
+      final w = _window;
+      final totals = await repo.attendanceSummary(dateFrom: w.from, dateTo: w.to, filters: next);
+      final patterns = await _patternsFor(repo, next);
+      if (!mounted) return null;
+      setState(() {
+        _filters = next;
+        _totals = _Loaded<AttendanceTotals>.ok(totals);
+        _patterns = patterns;
+      });
+      return null;
+    } catch (e) {
+      return "Couldn't apply the filters. ${_msg(e)}";
+    } finally {
+      if (mounted) setState(() => _applying = false);
+    }
+  }
+
+  Future<void> _removeFilter(AttendanceFilters next) async {
+    final error = await _applyFilters(next);
+    if (error != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+  }
+
+  void _setDirectory(Map<String, DirectoryRow>? directory) {
+    _groups = directory == null ? null : {for (final e in directory.entries) e.key: (departmentId: e.value.departmentId, branchId: e.value.branchId)};
+    _groupNames = directory == null ? const {} : {for (final e in directory.entries) e.key: (department: e.value.department, branch: e.value.branch)};
+  }
+
+  /// The directory is read when the sheet first opens (its department and branch choices and the
+  /// person lists need it), not on every load: totals come with the summary.
+  Future<void> _openFilters() async {
+    if (_groups == null && _can(employeeViewAll)) {
+      setState(() => _applying = true);
+      final directory = await _directory(_days);
+      if (!mounted) return;
+      setState(() {
+        _applying = false;
+        if (directory != null) _setDirectory(directory);
+      });
+    }
+    if (!mounted) return;
+    showAttendanceFilterSheet(context, initial: _filters, choices: _choices, onApply: _applyFilters);
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -131,21 +255,20 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
     try {
       final repo = ref.read(attendanceRepositoryProvider);
       final daysFuture = repo.listAttendanceDaysCovered(dateFrom: w.from, dateTo: w.to);
-      final totalsFuture = _loaded(() => repo.attendanceSummary(dateFrom: w.from, dateTo: w.to));
-      final patternsFuture = () async {
-        try {
-          return _Loaded<PatternAlerts>.ok(await repo.patternAlerts(asOf: _bounds.to));
-        } catch (e) {
-          return e is ApiError && e.status == 403 ? null : _Loaded<PatternAlerts>.fail(_msg(e));
-        }
-      }();
-      final namesFuture = loadChoices(ref.read(apiClientProvider), const ['employees']).then((c) => {for (final e in c['employees'] ?? const <Choice>[]) e.value: e.label}).catchError((_) => <String, String>{});
+      final totalsFuture = _loaded(() => repo.attendanceSummary(dateFrom: w.from, dateTo: w.to, filters: _filters));
+      final patternsFuture = _patternsFor(repo, _filters);
+      final employeesFuture = _all('/employees').then<List<_Rec>?>((r) => r).catchError((_) => null);
+      final shiftsFuture = _can(orgShiftManage) ? _all('/shifts').then<List<_Rec>?>((r) => r).catchError((_) => null) : Future<List<_Rec>?>.value(null);
       final otFuture = _section(() => _all('/overtime', filters: {'date_from': w.from, 'date_to': w.to}));
       final regFuture = _section(() => _all('/regularizations', filters: {'request_status': 'SUBMITTED'}));
       final periodFuture = _section(() => _all('/attendance-periods'));
       final days = await daysFuture;
       final totals = await totalsFuture;
-      final names = await namesFuture;
+      final employees = await employeesFuture;
+      final shifts = await shiftsFuture;
+      final names = {for (final e in employees ?? const <_Rec>[]) '${e['id']}': personChoiceLabel(e)};
+      final statuses = employees == null ? null : {for (final e in employees) '${e['id']}': e['status'] as String?};
+      final directory = _can(employeeViewAll) && (_groups != null || _filters.departmentId != null || _filters.branchId != null) ? await _directory(days.days) : null;
       final patterns = await patternsFuture;
       final ot = await otFuture;
       final regs = await regFuture;
@@ -160,6 +283,9 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
         _periods = periods;
         _totals = totals;
         _patterns = patterns;
+        _statusById = statuses;
+        _setDirectory(directory);
+        _shiftOptions = [for (final x in shifts ?? const <_Rec>[]) (key: '${x['id']}', name: '${x['name']}')];
       });
     } catch (e) {
       if (mounted) setState(() => _error = _msg(e));
@@ -332,7 +458,7 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
   Widget _workHours() {
     final w = _window;
     final s = summarizeWorkHours(_rangeDays);
-    final daily = dailyHours(_days, w.from, w.to);
+    final daily = dailyHours(_population, w.from, w.to);
     final dev = s.deviationMinutes;
     return _card(
       'Work hours',
@@ -398,7 +524,7 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
   Widget _heatmap() {
     final w = _window;
     final dates = musterDates(w.from, w.to);
-    final rows = buildMuster(_days, dates, _name);
+    final rows = buildMuster(_population, dates, _name);
     final scheme = Theme.of(context).colorScheme;
     Color colorFor(AttendanceDay d) => switch (attendanceBucketOf(d)) {
           'PRESENT' => Colors.green,
@@ -432,7 +558,8 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
                     from: _bounds.from,
                     to: _bounds.to,
                     today: _today,
-                    path: musterExportPath,
+                    path: (from, to, format) => musterExportPath(from, to, format, filters: _filters),
+                    filtersNote: _filters.isActive ? _filterSummary : null,
                     pdfLimited: true,
                   ),
                 ),
@@ -761,13 +888,23 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
           const SizedBox(height: 12),
           Text('How late', style: Theme.of(context).textTheme.labelLarge),
           for (final b in s.bands)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(children: [
-                SizedBox(width: 92, child: Text(b.label, style: const TextStyle(fontSize: 12))),
-                Expanded(child: LinearProgressIndicator(value: b.count / maxBand, minHeight: 8, color: toneColors(context, Tone.warning).fg, borderRadius: BorderRadius.circular(4))),
-                SizedBox(width: 32, child: Text('${b.count}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 12))),
-              ]),
+            Semantics(
+              button: b.count > 0,
+              label: b.count > 0 ? '${b.label}: ${b.count} late. Show these days' : null,
+              child: InkWell(
+                key: ValueKey('late_band_${b.key}'),
+                // Only a band with someone in it opens a list, as on web.
+                onTap: b.count > 0 ? () => _openLateBand(b.key, b.label) : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(children: [
+                    SizedBox(width: 92, child: Text(b.label, style: const TextStyle(fontSize: 12))),
+                    Expanded(child: LinearProgressIndicator(value: b.count / maxBand, minHeight: 8, color: toneColors(context, Tone.warning).fg, borderRadius: BorderRadius.circular(4))),
+                    SizedBox(width: 32, child: Text('${b.count}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 12))),
+                    if (b.count > 0) const Icon(Icons.chevron_right_rounded, size: 16),
+                  ]),
+                ),
+              ),
             ),
         ],
         const SizedBox(height: 12),
@@ -783,6 +920,40 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
     );
   }
 
+  /// The loaded days the drill lists draw from: the window the charts count, narrowed to the active
+  /// filters (web `scope=window`). Not limited to the selected range, as on web.
+  List<AttendanceDay> get _windowDays {
+    final w = _window;
+    return rowsBetween(_population, w.from, w.to);
+  }
+
+  void _openDrill({required String title, required List<AttendanceDay> rows, required String Function(AttendanceDay) detail}) {
+    final w = _window;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => AttendanceDrillScreen(
+        title: title,
+        rangeLabel: '${formatDayDate(w.from)} – ${formatDayDate(w.to)}',
+        rows: rows,
+        name: _name,
+        detail: detail,
+        filtersNote: _filters.isActive ? _filterSummary : null,
+        partialNote: _partialNote(),
+      ),
+    ));
+  }
+
+  void _openLateBand(String key, String label) => _openDrill(
+        title: 'Late $label',
+        rows: lateBandRows(_windowDays, key),
+        detail: (d) => '${lateMinutesCounted(d)} min late',
+      );
+
+  void _openWeekday(int index) => _openDrill(
+        title: 'Absent on ${weekdayNames[index]}',
+        rows: absentWeekdayRows(_windowDays, index),
+        detail: (d) => 'Absent',
+      );
+
   Widget _weekdayPattern() {
     final t = _t;
     if (t == null) return _sectionError(_totals?.error ?? 'Attendance totals could not be loaded.');
@@ -792,11 +963,31 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (worst != null) Text('${worst.label}s have the highest absence — ${formatPct(worst.rate)} of expected days.'),
       const SizedBox(height: 8),
-      MiniColumnChart(bars: [for (final s in stats) ChartBar(s.label, s.rate)], format: (v) => formatPct(v), color: toneColors(context, Tone.danger).fg),
+      MiniColumnChart(
+        bars: [
+          for (var i = 0; i < stats.length; i++)
+            ChartBar(
+              stats[i].label,
+              stats[i].rate,
+              // Only a weekday with absences opens a list, as on web.
+              onTap: stats[i].absent > 0 ? () => _openWeekday(stats[i].index >= 0 ? stats[i].index : i) : null,
+              semanticLabel: '${stats[i].label}: ${stats[i].absent} absent days. Show these days',
+            ),
+        ],
+        format: (v) => formatPct(v),
+        color: toneColors(context, Tone.danger).fg,
+      ),
     ]);
   }
 
  // ---- tabs ----------------------------------------------------------------------------------
+
+  /// Shown when filters are on and nobody in the population is left to count.
+  Widget _noMatch() {
+    final t = _t;
+    if (!_filters.isActive || t == null || t.focus.totalEmployees > 0) return const SizedBox.shrink();
+    return Padding(key: const ValueKey('filters_no_match'), padding: const EdgeInsets.only(bottom: 12), child: AppCard(child: _muted('Nothing matches these filters. Change or clear them to see attendance.')));
+  }
 
   Widget _tab(List<Widget> children) => RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(16), children: [if (_partialNote() case final note?) note, ...children]));
 
@@ -824,9 +1015,9 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
     } else {
       // Swiping is off: the attendance grid and the charts scroll sideways, and a swipe there must not change tab.
       body = TabBarView(physics: const NeverScrollableScrollPhysics(), children: [
-        _tab([_ratePulse(), _summaryBlock(), _needsAttention(), _patternAlerts(), _readiness(), _heatmap()]),
+        _tab([_noMatch(), _ratePulse(), _summaryBlock(), _needsAttention(), _patternAlerts(), _readiness(), _heatmap()]),
         _tab([_breakdown(), _trend(), _punctuality(), _absenceLeave(), _workHours(), _overtimeCard()]),
-        AttendanceReportsPanel(partialNote: _partialNote(), showPayroll: _canViewAll, days: _rangeDays, overtime: _rangeOvertime, overtimeError: _overtime.error, periods: _periods.data, name: _name, zone: _zone, today: _today, rangeLabel: _rangeLabel, exportFrom: _bounds.from, exportTo: _bounds.to),
+        AttendanceReportsPanel(partialNote: _partialNote(), showPayroll: _canViewAll, days: _rangeDays, overtime: _rangeOvertime, overtimeError: _overtime.error, periods: _periods.data, name: _name, zone: _zone, today: _today, rangeLabel: _rangeLabel, exportFrom: _bounds.from, exportTo: _bounds.to, filters: _filters, filtersNote: _filters.isActive ? _filterSummary : null),
       ]);
     }
     return DefaultTabController(
@@ -834,6 +1025,15 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Attendance insights'),
+          actions: [
+            if (!_loading && _error == null)
+              IconButton(
+                key: const ValueKey('filter_button'),
+                tooltip: _filters.isActive ? 'Filters (${_filters.count})' : 'Filters',
+                onPressed: _applying ? null : _openFilters,
+                icon: Badge(isLabelVisible: _filters.isActive, label: Text('${_filters.count}'), child: const Icon(Icons.filter_list_rounded)),
+              ),
+          ],
           bottom: const TabBar(tabs: [Tab(text: 'Today'), Tab(text: 'Trends'), Tab(text: 'Reports')]),
         ),
         body: Column(children: [
@@ -855,6 +1055,18 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
                 ),
             ]),
           ),
+          if (_filters.isActive && !_loading && _error == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(spacing: 6, runSpacing: 0, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  for (final c in _filterChips) InputChip(label: Text(c.label), visualDensity: VisualDensity.compact, onDeleted: _applying ? null : () => _removeFilter(c.cleared())),
+                  TextButton(key: const ValueKey('filter_clear_all'), onPressed: _applying ? null : () => _removeFilter(AttendanceFilters.none), child: const Text('Clear all')),
+                ]),
+              ),
+            ),
+          if (_applying) const LinearProgressIndicator(minHeight: 2),
           Expanded(child: body),
         ]),
       ),

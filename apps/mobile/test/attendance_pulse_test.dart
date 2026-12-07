@@ -7,6 +7,7 @@ import 'package:hrms_mobile/core/auth/permissions.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/core/time.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
+import 'package:hrms_mobile/features/attendance/domain/attendance_filters.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_insights.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_pulse.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_totals.dart';
@@ -364,7 +365,7 @@ class _Repo implements AttendanceRepository {
   final Map<String, dynamic>? totals;
 
   @override
-  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo}) async {
+  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo, AttendanceFilters? filters}) async {
     if (totals == null) throw ApiError(status: 500, code: 'BOOM', message: 'The summary is down.');
     return AttendanceTotals.fromJson(totals!);
   }

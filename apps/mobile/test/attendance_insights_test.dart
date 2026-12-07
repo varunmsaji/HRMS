@@ -5,6 +5,7 @@ import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
+import 'package:hrms_mobile/features/attendance/domain/attendance_filters.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_insights.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_reports.dart' show overtimeTotals;
 import 'package:hrms_mobile/features/attendance/domain/attendance_totals.dart';
@@ -160,7 +161,7 @@ class _Repo implements AttendanceRepository {
   final bool patternsForbidden;
 
   @override
-  Future<PatternAlerts> patternAlerts({String? asOf}) async {
+  Future<PatternAlerts> patternAlerts({String? asOf, AttendanceFilters? filters}) async {
     if (patternsForbidden) throw ApiError(status: 403, code: 'FORBIDDEN', message: 'no');
     return PatternAlerts.fromJson(patterns ?? {'as_of': asOf ?? '2026-10-14', 'thresholds': _thresholds, 'alerts': []});
   }
@@ -176,7 +177,7 @@ class _Repo implements AttendanceRepository {
   }
 
   @override
-  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo}) async =>
+  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo, AttendanceFilters? filters}) async =>
       AttendanceTotals.fromJson({...totalsJson(dateTo, addDaysIso(dateTo, -7)), 'calculated_at': calculatedAt});
 
   @override

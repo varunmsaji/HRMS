@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
@@ -85,6 +86,15 @@ class _CompanyProfileScreenState extends ConsumerState<CompanyProfileScreen> {
     );
   }
 
+  /// The company's sign-in code, shown only to a caller who may manage the company (the API
+  /// refuses everyone else, so this is a second guard, not the boundary). Null or blank: no card.
+  String? _code(Rec p) {
+    final canView = (ref.read(authControllerProvider).user?.permissions ?? const <String>[]).contains(orgCompanyManage);
+    final raw = p['login_code'];
+    if (!canView || raw is! String || raw.trim().isEmpty) return null;
+    return raw.trim();
+  }
+
   Widget _view(Rec p) {
     final f = profileToForm(p);
     String? s(String key) => (f[key] == null || '${f[key]}'.isEmpty) ? null : '${f[key]}';
@@ -106,6 +116,7 @@ class _CompanyProfileScreenState extends ConsumerState<CompanyProfileScreen> {
           ),
         ]),
       ),
+      if (_code(p) case final code?) _CompanyCodeCard(code: code),
       _Section('Basic information', [
         _Field('Company name', s('name')),
         _Field('Legal name', s('legal_name')),
@@ -137,6 +148,47 @@ class _CompanyProfileScreenState extends ConsumerState<CompanyProfileScreen> {
         _Field('Trial ends at', p['trial_ends_at'] as String?),
       ]),
     ]);
+  }
+}
+
+/// The code employees type with their employee ID to sign in (web `CompanyCodeCard`). It is an
+/// identifier, not a secret, so it is shown in full. Read-only: it is never part of a profile patch.
+class _CompanyCodeCard extends StatelessWidget {
+  const _CompanyCodeCard({required this.code});
+  final String code;
+
+  Future<void> _copy(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      messenger.showSnackBar(const SnackBar(content: Text('Company code copied')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Could not copy. Select the code and copy it by hand.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('company_code_card'),
+      margin: const EdgeInsets.only(top: 12, bottom: 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: scheme.primaryContainer.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(14), border: Border.all(color: scheme.primary.withValues(alpha: 0.3))),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Company code', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 2),
+            SelectableText(code, key: const ValueKey('company_code_value'), style: const TextStyle(fontFamily: 'monospace', fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('Employees who sign in with their employee ID type this code the first time. People who sign in with an email do not need it.', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        IconButton(key: const ValueKey('company_code_copy'), tooltip: 'Copy company code', icon: const Icon(Icons.copy_rounded), onPressed: () => _copy(context)),
+      ]),
+    );
   }
 }
 

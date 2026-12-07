@@ -9,6 +9,7 @@ import '../../../core/widgets/ui.dart';
 import '../data/attendance_repository.dart';
 import '../domain/attendance_pulse.dart';
 import '../domain/attendance_export.dart';
+import '../domain/attendance_filters.dart';
 import '../domain/attendance_reports.dart';
 import 'attendance_export_dialog.dart';
 import 'attendance_period_detail_screen.dart' show AttendancePeriodDetailScreen;
@@ -32,6 +33,8 @@ class AttendanceReportsPanel extends ConsumerStatefulWidget {
     this.exportTo,
     this.partialNote,
     this.showPayroll = true,
+    this.filters,
+    this.filtersNote,
   });
 
   /// Shown above the reports when [days] is not the whole range.
@@ -44,6 +47,10 @@ class AttendanceReportsPanel extends ConsumerStatefulWidget {
   /// The period an export opens on (`YYYY-MM-DD`); null leaves the export button out.
   final String? exportFrom;
   final String? exportTo;
+
+  /// The population filters; sent with the export so the server builds the file for them.
+  final AttendanceFilters? filters;
+  final String? filtersNote;
 
   /// Attendance days in the selected range.
   final List<AttendanceDay> days;
@@ -223,7 +230,8 @@ class _AttendanceReportsPanelState extends ConsumerState<AttendanceReportsPanel>
                 from: widget.exportFrom!,
                 to: widget.exportTo!,
                 today: widget.today,
-                path: (from, to, format) => reportExportPath(serverReports[_report]!, from, to, format),
+                path: (from, to, format) => reportExportPath(serverReports[_report]!, from, to, format, filters: widget.filters),
+                filtersNote: widget.filtersNote,
               ),
             ),
           ),

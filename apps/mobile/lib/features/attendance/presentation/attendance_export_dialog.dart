@@ -19,16 +19,17 @@ Future<void> showAttendanceExport(
   required String today,
   required String Function(String from, String to, String format) path,
   bool pdfLimited = false,
+  String? filtersNote,
 }) =>
     showDialog<void>(
       context: context,
-      builder: (_) => _ExportDialog(title: title, filePrefix: filePrefix, from: from, to: to, today: today, path: path, pdfLimited: pdfLimited, ref: ref),
+      builder: (_) => _ExportDialog(title: title, filePrefix: filePrefix, from: from, to: to, today: today, path: path, pdfLimited: pdfLimited, filtersNote: filtersNote, ref: ref),
     );
 
 String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 class _ExportDialog extends StatefulWidget {
-  const _ExportDialog({required this.title, required this.filePrefix, required this.from, required this.to, required this.today, required this.path, required this.pdfLimited, required this.ref});
+  const _ExportDialog({required this.title, required this.filePrefix, required this.from, required this.to, required this.today, required this.path, required this.pdfLimited, required this.ref, this.filtersNote});
   final String title;
   final String filePrefix;
   final String from;
@@ -37,6 +38,9 @@ class _ExportDialog extends StatefulWidget {
   final String Function(String from, String to, String format) path;
   final bool pdfLimited;
   final WidgetRef ref;
+
+  /// The active filters in words; the server applies them (they are in [path]'s query).
+  final String? filtersNote;
 
   @override
   State<_ExportDialog> createState() => _ExportDialogState();
@@ -93,6 +97,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           onChanged: _busy ? null : (v) => setState(() => _format = v ?? _format),
         ),
         const SizedBox(height: 8),
+        if (widget.filtersNote != null) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('Filtered: ${widget.filtersNote}', key: const ValueKey('export_filters_note'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
         Text(
           problem ?? _failure ?? 'Up to a year, for the employees you can see.',
           style: TextStyle(fontSize: 12, color: problem != null || _failure != null ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant),

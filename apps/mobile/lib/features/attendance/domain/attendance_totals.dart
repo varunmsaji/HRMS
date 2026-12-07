@@ -136,13 +136,13 @@ class TotalsPunctuality {
         checkedIn: _i(j['checked_in']),
         late: _i(j['late']),
         avgLateMinutes: _d(j['avg_late_minutes']),
-        bands: [for (final b in _list(j['bands'])) (label: '${b['label']}', count: _i(b['count']))],
+        bands: [for (final b in _list(j['bands'])) (key: '${b['key']}', label: '${b['label']}', count: _i(b['count']))],
       );
 
   final int checkedIn;
   final int late;
   final double? avgLateMinutes;
-  final List<({String label, int count})> bands;
+  final List<({String key, String label, int count})> bands;
 
   int get onTime => checkedIn - late;
   double? get lateRate => pct(late, checkedIn);
@@ -150,12 +150,15 @@ class TotalsPunctuality {
 }
 
 class WeekdayStat {
-  const WeekdayStat({required this.label, required this.expected, required this.absent, required this.rate});
+  const WeekdayStat({required this.label, required this.expected, required this.absent, required this.rate, this.index = -1});
 
   factory WeekdayStat.fromJson(Map<String, dynamic> j) =>
-      WeekdayStat(label: '${j['label']}', expected: _i(j['expected']), absent: _i(j['absent']), rate: _d(j['rate']));
+      WeekdayStat(label: '${j['label']}', expected: _i(j['expected']), absent: _i(j['absent']), rate: _d(j['rate']), index: (j['index'] as num?)?.toInt() ?? -1);
 
   final String label;
+
+  /// 0 = Monday … 6 = Sunday (the server's own index); -1 when a row did not carry one.
+  final int index;
   final int expected;
   final int absent;
 
