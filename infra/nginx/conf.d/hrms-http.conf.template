@@ -8,7 +8,8 @@
 # HTTP-01 challenge (and renew later) without a separate server block per domain.
 server {
     listen 80;
-    server_name ${WEB_DOMAIN} ${API_DOMAIN} ${STORAGE_DOMAIN};
+    # WEB_REDIRECT_DOMAINS (optional, e.g. www) is listed so its ACME challenge works too.
+    server_name ${WEB_DOMAIN} ${API_DOMAIN} ${STORAGE_DOMAIN} ${WEB_REDIRECT_DOMAINS};
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;

@@ -212,10 +212,15 @@ docker compose -f docker-compose.prod.yml up -d nginx
 
 # 2. Request the certificate (webroot method — infra/nginx/conf.d/hrms.conf.template's
 #    /.well-known/acme-challenge/ location is what makes this work).
-docker compose -f docker-compose.prod.yml run --rm certbot certonly \
+#    `--entrypoint certbot` is required: the service's own entrypoint is the renewal loop, which
+#    ignores these arguments and sleeps for 12 hours. Add `-d` for every WEB_REDIRECT_DOMAINS
+#    name (e.g. `-d "www.${WEB_DOMAIN}"`). To add a name to an existing certificate later, run
+#    the same command with `--expand` and all names, then restart nginx.
+set -a; . ./.env; set +a
+docker compose -f docker-compose.prod.yml run --rm --entrypoint certbot certbot certonly \
     --webroot -w /var/www/certbot \
     -d "${WEB_DOMAIN}" -d "${API_DOMAIN}" -d "${STORAGE_DOMAIN}" \
-    --email "${LETSENCRYPT_EMAIL}" --agree-tos --no-eff-email
+    --email "${LETSENCRYPT_EMAIL}" --agree-tos --no-eff-email --non-interactive
 
 # 3. Turn on HTTPS now. (Nginx would also notice the certificate by itself within 5 minutes.)
 docker compose -f docker-compose.prod.yml restart nginx
