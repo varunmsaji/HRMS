@@ -13,6 +13,8 @@ CompanyStatus = Literal[
 #: A mandatory, human-readable reason (stored in the audit trail and emailed to the company).
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
 
+PlatformRole = Literal["ADMIN", "SUPER_ADMIN"]
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -33,10 +35,12 @@ class PlatformTokenData(BaseModel):
     token_type: Literal["Bearer"] = "Bearer"
     expires_at: datetime
     username: str
+    role: PlatformRole
 
 
 class PlatformMe(BaseModel):
     username: str
+    role: PlatformRole
 
 
 class ReasonRequest(_Strict):
@@ -139,6 +143,7 @@ class PlanItem(BaseModel):
 class PlatformAdminItem(BaseModel):
     id: UUID
     username: str
+    role: PlatformRole
     status: Literal["ACTIVE", "DISABLED"]
     locked: bool
     last_login_at: datetime | None
@@ -149,6 +154,7 @@ class PlatformAdminItem(BaseModel):
 class PlatformAdminCreate(_Strict):
     username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    role: PlatformRole = "ADMIN"
 
     @field_validator("username")
     @classmethod

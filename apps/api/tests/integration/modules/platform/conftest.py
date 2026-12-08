@@ -57,29 +57,52 @@ async def login_platform(client: AsyncClient, username: str, password: str) -> A
     )
 
 
-@pytest.fixture
-async def platform_admin(client: AsyncClient) -> AsyncIterator[PlatformAdminCtx]:
+async def _make_platform_admin(client: AsyncClient, role: str) -> tuple[PlatformAdminCtx, UUID]:
     username = f"pa-{uuid4().hex[:10]}"
     admin_id = uuid4()
     factory = get_session_factory()
     async with factory() as session:
         session.add(
             PlatformAdmin(
-                id=admin_id, username=username, password_hash=hash_password(PLATFORM_PASSWORD)
+                id=admin_id,
+                username=username,
+                password_hash=hash_password(PLATFORM_PASSWORD),
+                role=role,
             )
         )
         await session.commit()
     response = await login_platform(client, username, PLATFORM_PASSWORD)
     assert response.status_code == 200, response.text
     token = response.json()["data"]["access_token"]
+    return PlatformAdminCtx(admin_id, username, {"Authorization": f"Bearer {token}"}), admin_id
+
+
+async def _delete_platform_admin(admin_id: UUID) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            text("DELETE FROM platform_admin WHERE id = :i"), {"i": str(admin_id)}
+        )
+        await session.commit()
+
+
+@pytest.fixture
+async def platform_admin(client: AsyncClient) -> AsyncIterator[PlatformAdminCtx]:
+    """A SUPER_ADMIN: sees everything, including logs, emails and admin management."""
+    ctx, admin_id = await _make_platform_admin(client, "SUPER_ADMIN")
     try:
-        yield PlatformAdminCtx(admin_id, username, {"Authorization": f"Bearer {token}"})
+        yield ctx
     finally:
-        async with factory() as session:
-            await session.execute(
-                text("DELETE FROM platform_admin WHERE id = :i"), {"i": str(admin_id)}
-            )
-            await session.commit()
+        await _delete_platform_admin(admin_id)
+
+
+@pytest.fixture
+async def plain_platform_admin(client: AsyncClient) -> AsyncIterator[PlatformAdminCtx]:
+    """An ADMIN: runs the platform (companies, plans, audit) but sees no logs or errors."""
+    ctx, admin_id = await _make_platform_admin(client, "ADMIN")
+    try:
+        yield ctx
+    finally:
+        await _delete_platform_admin(admin_id)
 
 
 @pytest.fixture

@@ -18,10 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hrms.core.config.settings import Settings, get_settings
 from hrms.core.db.session import get_session
 from hrms.core.errors.auth import InvalidTokenError, UnauthorizedError
+from hrms.core.errors.base import PermissionDeniedError
 from hrms.modules.platform.repository import PlatformRepository
 
 _bearer = HTTPBearer(auto_error=False)
 _AUDIENCE = "platform"
+SUPER_ADMIN = "SUPER_ADMIN"
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,7 @@ class PlatformPrincipal:
     admin_id: UUID
     username: str
     session_id: UUID
+    role: str = "ADMIN"
 
 
 def create_platform_token(
@@ -90,4 +93,15 @@ async def get_current_platform_admin(
         or record.expires_at <= now
     ):
         raise InvalidTokenError("Session is no longer valid")
-    return PlatformPrincipal(admin_id=admin.id, username=admin.username, session_id=record.id)
+    # The role comes from the database row, never from the token, so a demotion applies at once.
+    return PlatformPrincipal(
+        admin_id=admin.id, username=admin.username, session_id=record.id, role=admin.role
+    )
+
+
+async def require_super_admin(
+    principal: Annotated[PlatformPrincipal, Depends(get_current_platform_admin)],
+) -> PlatformPrincipal:
+    if principal.role != SUPER_ADMIN:
+        raise PermissionDeniedError("This area is restricted to super admins")
+    return principal

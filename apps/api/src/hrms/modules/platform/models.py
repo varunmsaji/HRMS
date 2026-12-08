@@ -21,6 +21,8 @@ class PlatformAdmin(Base):
     username: Mapped[str] = mapped_column(String(64))
     password_hash: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="ACTIVE")
+    # `ADMIN` runs the platform; `SUPER_ADMIN` also sees logs/errors and manages admin accounts.
+    role: Mapped[str] = mapped_column(String(20), default="ADMIN", server_default="ADMIN")
     failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

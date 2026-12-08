@@ -1,4 +1,5 @@
-"""Create (or reset the password of) a platform super admin. Run on the server; there is
+"""Create (or reset the password of) a platform account (default role SUPER_ADMIN; use
+--role ADMIN for the day-to-day admin who must not see logs). Run on the server; there is
 deliberately no public endpoint for this.
 
     uv run python scripts/create_platform_admin.py --username admin --password '...'
@@ -27,7 +28,7 @@ from hrms.modules.platform.models import PlatformAdmin
 _USERNAME = re.compile(r"^[a-z0-9._-]{3,64}$")
 
 
-async def main(username: str, password: str, reset: bool) -> int:
+async def main(username: str, password: str, reset: bool, role: str) -> int:
     username = username.strip().lower()
     if not _USERNAME.fullmatch(username):
         print("username must be 3-64 chars of a-z 0-9 . _ -", file=sys.stderr)
@@ -48,10 +49,13 @@ async def main(username: str, password: str, reset: bool) -> int:
             if existing is None:
                 session.add(
                     PlatformAdmin(
-                        id=uuid4(), username=username, password_hash=hash_password(password)
+                        id=uuid4(),
+                        username=username,
+                        password_hash=hash_password(password),
+                        role=role,
                     )
                 )
-                print(f"created platform admin {username!r}")
+                print(f"created platform {role} {username!r}")
             else:
                 existing.password_hash = hash_password(password)
                 existing.failed_login_count = 0
@@ -69,5 +73,11 @@ if __name__ == "__main__":
     parser.add_argument("--username", required=True)
     parser.add_argument("--password", required=True)
     parser.add_argument("--reset", action="store_true")
+    parser.add_argument(
+        "--role",
+        choices=("ADMIN", "SUPER_ADMIN"),
+        default="SUPER_ADMIN",
+        help="role for a NEW account (--reset never changes the role)",
+    )
     args = parser.parse_args()
-    sys.exit(asyncio.run(main(args.username, args.password, args.reset)))
+    sys.exit(asyncio.run(main(args.username, args.password, args.reset, args.role)))
