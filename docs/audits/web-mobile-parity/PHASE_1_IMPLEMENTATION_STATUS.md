@@ -1,5 +1,7 @@
 # Phase 1 implementation status (Flutter only)
 
+> **Updated 7 Dec 2026.** Committed in `968ba58` and on `origin/test`. On 7 Dec `flutter analyze` reported no issues and `flutter test` passed (1,512 passed, 2 skipped). Still not tried on a device or against a running API. The "Nothing is staged or committed" line below is the 29 Nov state.
+
 Date: 29 Nov 2026. Branch `test`, base commit `2cc4790`. Nothing is staged or committed.
 Scope: login code, attendance filters, filter-aware export, chart drill-downs. No backend, database, web, VPS or deployment change.
 

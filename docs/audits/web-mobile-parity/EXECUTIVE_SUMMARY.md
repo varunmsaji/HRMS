@@ -1,12 +1,14 @@
 # Web and mobile parity — executive summary
 
+> **Updated 7 Dec 2026.** The body below is the 29 Nov audit. Where it conflicts with the current state, `CURRENT_STATUS_2026-12-07.md` wins: Phase 1 and the shift API fields are now committed, and the Automation Centre is a new web-only gap.
+
 Date: 29 Nov 2026. Branch: `test` at `2cc4790` (`origin/test`). This is a code audit. No screen was exercised on a device or in a browser, and no application code was changed.
 
 ## Current assessment
 
 The phone already does the day-to-day work of the web app: own attendance, team attendance, insights, six reports, pattern alerts, muster, export, leave, payroll, people, onboarding, rosters, and company setup. The remaining gaps are a small set of behaviours inside screens that already exist, plus a few tools that should stay on the web.
 
-Uncommitted work is still in the working tree and is not released. It includes shift pick-list hours (`current_start_time` and related fields on `ShiftRead`) and shift-draft concurrency. Mobile must not be built against that response until it is committed and deployed. See `SHIFT_HOURS_PARITY.md`.
+As of 29 Nov, uncommitted work was in the working tree. It has since been committed (7 Dec, `074cf1f`, `620d1e6`) but is not on `main`. It includes shift pick-list hours (`current_start_time` and related fields on `ShiftRead`) and shift-draft concurrency. Mobile must not be built against that response until it is committed and deployed. See `SHIFT_HOURS_PARITY.md`.
 
 ## Important missing capabilities
 
