@@ -551,3 +551,51 @@ async def test_breaks_as_long_as_the_shift_cannot_be_published(
     finally:
         await _cleanup_shifts(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.asyncio
+async def test_the_shift_list_carries_the_published_timing_for_pick_lists(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """RW-06 - a pick-list can label a shift with its hours without a request per shift."""
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        shift = await _create_shift(client, headers, name="Evening")
+        listed = (await client.get("/v1/shifts", headers=headers)).json()["data"]
+        row = next(s for s in listed if s["id"] == shift["id"])
+        assert row["current_start_time"] is None and row["current_shift_type"] is None
+
+        url = f"/v1/shifts/{shift['id']}/versions/{shift['draft_version_id']}"
+        saved = await client.patch(
+            url,
+            headers={**headers, "If-Match": "1"},
+            json={
+                "shift_type": "FIXED",
+                "effective_from": "2026-01-01",
+                "start_time": "14:00",
+                "end_time": "22:00",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        published = await client.post(
+            f"{url}/publish", headers={**headers, "If-Match": "2"}, json={}
+        )
+        assert published.status_code == 200, published.text
+
+        for body in (
+            (await client.get("/v1/shifts", headers=headers)).json()["data"],
+            [(await client.get(f"/v1/shifts/{shift['id']}", headers=headers)).json()["data"]],
+        ):
+            row = next(s for s in body if s["id"] == shift["id"])
+            assert (
+                row["current_shift_type"],
+                row["current_start_time"],
+                row["current_end_time"],
+            ) == (
+                "FIXED",
+                "14:00",
+                "22:00",
+            )
+    finally:
+        await _cleanup_shifts(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)

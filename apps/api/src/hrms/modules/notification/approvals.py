@@ -33,6 +33,7 @@ from hrms.modules.notification.producer import (
     settle,
 )
 from hrms.modules.notification.types import (
+    AUTOMATION_APPROVAL_PENDING,
     LEAVE_APPROVAL_REQUESTED,
     LEAVE_DECIDED,
     OVERTIME_APPROVAL_REQUESTED,
@@ -176,7 +177,8 @@ async def notify_approval_change(
         company_id=company_id,
         entity_type=flow.entity_type,
         entity_id=entity_id,
-        types=(flow.pending,),
+        # The automation reminder about the same request goes stale at the same moment.
+        types=(flow.pending, AUTOMATION_APPROVAL_PENDING),
     )
     employee_user = await employee_user_id(session, company_id, row.employee_id)
     summary = flow.describe(row)

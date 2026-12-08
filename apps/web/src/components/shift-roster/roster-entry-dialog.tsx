@@ -18,6 +18,7 @@ import { EmployeeSelect } from "@/components/employee/employee-select";
 import { useEmployeeDirectory } from "@/lib/employee/use-employee-directory";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
+import { shiftOptionLabel, type ShiftLabelFields } from "@/lib/shift/label";
 import type { ShiftRoster } from "@/lib/shift-roster/types";
 import {
   buildCreatePayload,
@@ -30,15 +31,13 @@ import {
   type RosterFormValues,
 } from "@/lib/shift-roster/validate-shift-roster";
 
-interface ShiftOption {
+interface ShiftOption extends ShiftLabelFields {
   id: string;
   name: string;
   code: string | null;
 }
 
-function shiftLabel(shift: ShiftOption): string {
-  return shift.code ? `${shift.name} (${shift.code})` : shift.name;
-}
+const shiftLabel = shiftOptionLabel;
 
 interface RosterEntryDialogProps {
   open: boolean;

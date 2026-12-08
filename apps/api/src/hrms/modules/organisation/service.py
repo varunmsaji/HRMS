@@ -101,6 +101,7 @@ from hrms.modules.organisation.models import (
     Designation,
     Grade,
     HolidayCalendar,
+    ShiftVersion,
     WeeklyOffPattern,
     WorkCalendar,
 )
@@ -534,6 +535,18 @@ class OrganisationService:
             for code, domain, description in ONBOARDING_PERMISSIONS
         ]
 
+        # Automation Centre — `AUTOMATION.VIEW` / `AUTOMATION.MANAGE`. COMPANY_ADMIN gets both;
+        # HR_ADMIN gets `AUTOMATION.VIEW` only (below). Existing tenants got the same grants from
+        # migration 20261126090000.
+        from hrms.modules.automation.permissions import AUTOMATION_PERMISSIONS, AUTOMATION_VIEW
+
+        automation_permission_rows = [
+            await self._repo.get_or_create_permission(
+                self._session, code=code, domain=domain, description=description
+            )
+            for code, domain, description in AUTOMATION_PERMISSIONS
+        ]
+
         # Payroll Phase 5.1 — `PAYROLL.*` (docs/modules/payroll/00_PAYROLL_IMPLEMENTATION_PLAN.md).
         # Same live-registration-path rationale as `onboarding_permission_rows` above.
         from hrms.modules.payroll.permissions import (
@@ -605,6 +618,10 @@ class OrganisationService:
                 self._session, role_id=role.id, permission_id=perm.id
             )
         for perm in payroll_permission_rows:
+            await self._repo.insert_role_permission(
+                self._session, role_id=role.id, permission_id=perm.id
+            )
+        for perm in automation_permission_rows:
             await self._repo.insert_role_permission(
                 self._session, role_id=role.id, permission_id=perm.id
             )
@@ -692,6 +709,8 @@ class OrganisationService:
             # Work calendar: HR_ADMIN and COMPANY_ADMIN both manage calendars, weekly offs,
             # exceptions, assignments and holiday calendars (approved decision B).
             *calendar_permission_rows,
+            # Automation Centre: HR can see rules, history and dry runs, but not change them.
+            *(p for p in automation_permission_rows if p.code == AUTOMATION_VIEW),
         ):
             await self._repo.insert_role_permission(
                 self._session,
@@ -2334,10 +2353,12 @@ class OrganisationService:
             self._session, company_id=company_id, shift_ids=[shift.id for shift in shifts]
         )
         current_by_shift: dict[UUID, UUID] = {}
+        current_rows: dict[UUID, ShiftVersion] = {}
         draft_by_shift: dict[UUID, UUID] = {}
         for version in versions:
             if version.status == "PUBLISHED":
                 current_by_shift[version.shift_id] = version.id
+                current_rows[version.shift_id] = version
             else:
                 draft_by_shift[version.shift_id] = version.id
         return [
@@ -2345,6 +2366,7 @@ class OrganisationService:
                 shift,
                 current_version_id=current_by_shift.get(shift.id),
                 draft_version_id=draft_by_shift.get(shift.id),
+                current_version=current_rows.get(shift.id),
             )
             for shift in shifts
         ]
@@ -2363,6 +2385,7 @@ class OrganisationService:
             shift,
             current_version_id=current.id if current is not None else None,
             draft_version_id=draft.id if draft is not None else None,
+            current_version=current,
         )
 
     async def update_shift(
@@ -3357,7 +3380,12 @@ class OrganisationService:
 
         now = datetime.now(UTC)
         updated = version
-        if values:
+        # SL-01 - every change to a draft, its breaks and duty blocks included, goes through the
+        # same guarded write: it checks the caller's `If-Match` token and bumps `version` in one
+        # UPDATE, which also holds the row's lock until this request commits. Two admins saving
+        # the same draft, or a publish racing an edit, therefore cannot both succeed; the loser
+        # gets the 409 below. A PATCH that changes nothing at all stays a no-op.
+        if values or patch.breaks is not None or patch.duty_blocks is not None:
             result = await self._shift_version_repo.update(
                 self._session,
                 company_id=company_id,
@@ -3522,8 +3550,17 @@ class OrganisationService:
         concurrency tokens instead of one since two different rows are mutated: `expected_version`
         (If-Match) is the draft's own token, `body.expected_previous_version` is the currently
         open PUBLISHED version's token, required only when one exists."""
+        # SL-01 - the draft is locked and re-read before its breaks and duty blocks are, so what is
+        # validated and frozen is exactly what the publisher's token covers: an edit that already
+        # committed shows up as a stale token (409) here, and one still in flight makes this wait
+        # for it and then fail the same way. Without the lock a breaks-only edit could slip in
+        # between the read and the write and be published unvalidated.
         draft = await self._shift_version_repo.get(
-            self._session, company_id=company_id, shift_id=shift_id, version_id=version_id
+            self._session,
+            company_id=company_id,
+            shift_id=shift_id,
+            version_id=version_id,
+            for_update=True,
         )
         if draft is None:
             raise NotFoundError("Resource not found")
@@ -3536,6 +3573,13 @@ class OrganisationService:
         duty_blocks = await self._shift_version_repo.list_duty_blocks(
             self._session, company_id=company_id, shift_version_id=version_id
         )
+        if draft.version != expected_version:
+            raise StaleResourceError(
+                "This shift version has been modified by another request",
+                current=shift_version_to_audit_dict(
+                    shift_version_to_read(draft, breaks, duty_blocks)
+                ),
+            )
         before_read = shift_version_to_read(draft, breaks, duty_blocks)
 
         is_cross_midnight = self._validate_and_derive_for_publish(draft, breaks, duty_blocks)

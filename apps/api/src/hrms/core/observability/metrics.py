@@ -64,6 +64,14 @@ ALLOWED_LABELS: Final = frozenset(
         "limiter",
         "dependency",
         "queue",
+        # Automation Centre: each is a closed, code-defined set - `template` the registered
+        # template codes (never a stored or user-supplied value), `status` the sweep statuses
+        # SUCCEEDED/PARTIAL/FAILED/DEAD, `reason` the skip reasons in `engine.MARKER_REASONS`.
+        "template",
+        "status",
+        "reason",
+        # Gate 2: `kind` of retry (sweep_reclaim, person_attempt, manual), a closed set.
+        "kind",
     }
 )
 
@@ -202,6 +210,79 @@ CELERY_LAST_SUCCESS = Gauge(
     multiprocess_mode="max",
 )
 
+#: Automation Centre. Labels are bounded code values (template code, outcome, status, reason):
+#: never a company, employee, user or notification identifier (`test_observability_config.py`).
+AUTOMATION_EXECUTIONS = Counter(
+    "hrms_automation_executions_total",
+    "Automation subject executions by template and outcome.",
+    ["template", "outcome"],
+)
+AUTOMATION_SWEEPS = Counter(
+    "hrms_automation_sweeps_total",
+    "Automation rule sweeps by template and final status (SUCCEEDED, PARTIAL, FAILED, DEAD).",
+    ["template", "status"],
+)
+AUTOMATION_RULE_SKIPS = Counter(
+    "hrms_automation_rule_skips_total",
+    "Rules that could not run, by reason (recorded once per rule, reason and day).",
+    ["reason"],
+)
+AUTOMATION_SWEEP_SECONDS = Histogram(
+    "hrms_automation_sweep_duration_seconds",
+    "Time one rule's sweep took, from claim to final status (the sweep lease is 1200 s).",
+    ["template"],
+    buckets=(1, 5, 15, 30, 60, 120, 300, 600, 900, 1200, 1800),
+)
+
+# --- Gate 2: rule-level observability ---------------------------------------------------------
+# One rule per template per company, so `template` is the rule's identity here. A company or a rule
+# id is NEVER a label (it would be unbounded and identifying): the company and rule are in the log
+# event named in each description, which carries only ids and counts. `category` is the bounded
+# `error_category` of the exception; `reason`, `kind` and `event` are the closed sets named below.
+AUTOMATION_RULE_ERRORS = Counter(
+    "hrms_automation_rule_errors_total",
+    "An exception escaped one rule's run inside a company's tick (log: automation.rule_failed). "
+    "The tick and the company's other rules carry on, so the overall heartbeat stays healthy; "
+    "this series is how that failure is seen.",
+    ["template", "category"],
+)
+AUTOMATION_SWEEP_ERRORS = Counter(
+    "hrms_automation_sweep_errors_total",
+    "An exception ended a rule's daily check early: reading who to tell, renewing the lease or the "
+    "sweep loop (log: automation.sweep_error), or category `discovery_limit` when a template that "
+    "is not paged returned more than its single-pass limit. Per-person delivery errors are "
+    "counted in hrms_automation_delivery_failures_total instead.",
+    ["template", "category"],
+)
+AUTOMATION_DELIVERY_FAILURES = Counter(
+    "hrms_automation_delivery_failures_total",
+    "A notification could not be created for one person: `delivery_incomplete` (it was not "
+    "stored) or `delivery_error` (an exception while preparing it). Each is retried; see "
+    "hrms_automation_retries_total and the DEAD outcome in hrms_automation_executions_total.",
+    ["template", "reason"],
+)
+AUTOMATION_RETRIES = Counter(
+    "hrms_automation_retries_total",
+    "Work attempted again: `sweep_reclaim` (a daily check claimed again after a failed, partial "
+    "or abandoned run; a continuation of a healthy large check is NOT a retry), `person_attempt` "
+    "(one person's notification attempted again after a failure), `manual` (an administrator's "
+    "retry of one person).",
+    ["template", "kind"],
+)
+AUTOMATION_SWEEPS_UNFINISHED = Counter(
+    "hrms_automation_sweeps_unfinished_total",
+    "A daily check closed before everyone was told: `expired_unfinished` (its business day ended "
+    "first) or `rule_disabled` (the rule was switched off part-way). Counted once per check.",
+    ["template", "reason"],
+)
+AUTOMATION_RUN_EVENTS = Counter(
+    "hrms_automation_run_events_total",
+    "Events in one rule's run that are not outcomes: `lease_lost` (another worker took the check "
+    "over; this one stopped) and `deferred_no_budget` (the run had no time left, so the rule "
+    "waits for the next tick).",
+    ["template", "event"],
+)
+
 ALL_METRICS: tuple[Any, ...] = (
     HTTP_REQUESTS,
     HTTP_DURATION,
@@ -230,6 +311,16 @@ ALL_METRICS: tuple[Any, ...] = (
     CELERY_DURATION,
     CELERY_QUEUE_WAIT,
     CELERY_LAST_SUCCESS,
+    AUTOMATION_EXECUTIONS,
+    AUTOMATION_SWEEPS,
+    AUTOMATION_RULE_SKIPS,
+    AUTOMATION_SWEEP_SECONDS,
+    AUTOMATION_RULE_ERRORS,
+    AUTOMATION_SWEEP_ERRORS,
+    AUTOMATION_DELIVERY_FAILURES,
+    AUTOMATION_RETRIES,
+    AUTOMATION_SWEEPS_UNFINISHED,
+    AUTOMATION_RUN_EVENTS,
 )
 
 _STATUS_CLASSES: Final = {1: "1xx", 2: "2xx", 3: "3xx", 4: "4xx", 5: "5xx"}

@@ -1,0 +1,32 @@
+# EXAMPLE ONLY - placeholders, no real destination. Copy to alertmanager.yml (or merge the
+# `receivers` block into it) and mount the secret files; never commit a real URL or password.
+#
+# Secrets are read from files, so nothing sensitive is in this tracked tree:
+#   mkdir -p infra/monitoring/alertmanager/secrets && chmod 0700 infra/monitoring/alertmanager/secrets
+#   printf '%s' "$OPERATOR_WEBHOOK_URL"   > infra/monitoring/alertmanager/secrets/operator_webhook_url
+#   printf '%s' "$OPERATOR_SMTP_PASSWORD" > infra/monitoring/alertmanager/secrets/smtp_password
+#   chmod 0400 infra/monitoring/alertmanager/secrets/*     (the directory is git-ignored)
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: operator
+  group_by: [alertname, template]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: operator
+    # Option 1: a chat or paging webhook. The URL comes from a mounted file.
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/operator_webhook_url
+        send_resolved: true
+    # Option 2: e-mail through a relay the operator controls (fill in the placeholders).
+    # email_configs:
+    #   - to: OPERATOR_ADDRESS_PLACEHOLDER
+    #     from: ALERTS_FROM_PLACEHOLDER
+    #     smarthost: SMTP_RELAY_PLACEHOLDER:587
+    #     auth_username: SMTP_USER_PLACEHOLDER
+    #     auth_password_file: /etc/alertmanager/secrets/smtp_password
+    #     send_resolved: true

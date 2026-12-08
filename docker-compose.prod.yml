@@ -268,6 +268,9 @@ services:
       API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
       WEB_DOMAIN: ${WEB_DOMAIN:?WEB_DOMAIN is required}
       STORAGE_DOMAIN: ${STORAGE_DOMAIN:?STORAGE_DOMAIN is required}
+      # Optional: names redirected to https://${WEB_DOMAIN} (e.g. "www.example.com"). See
+      # infra/nginx/start.sh and PRODUCTION_DEPLOYMENT.md §11.
+      WEB_REDIRECT_DOMAINS: ${WEB_REDIRECT_DOMAINS:-}
     # infra/nginx/start.sh renders infra/nginx/conf.d/*.template (envsubst-style ${API_DOMAIN}
     # etc.) into /etc/nginx/conf.d/, so the domain names live in one place (this file's own
     # `.env`). It serves HTTP alone until the certificate exists (first deployment, §11 of

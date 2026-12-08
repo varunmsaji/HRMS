@@ -16,6 +16,7 @@ from hrms.core.db.models.identity import (
     UserRole,
 )
 from hrms.modules.attendance.permissions import ATTENDANCE_PERMISSIONS
+from hrms.modules.automation.permissions import AUTOMATION_PERMISSIONS
 from hrms.modules.employee.permissions import EMPLOYEE_PERMISSIONS
 from hrms.modules.identity.permissions import B1_PERMISSIONS
 from hrms.modules.leave.permissions import LEAVE_PERMISSIONS
@@ -61,6 +62,11 @@ async def seed_b1_foundation(session: AsyncSession) -> None:
         *LEAVE_PERMISSIONS,
         *ONBOARDING_PERMISSIONS,
         *PAYROLL_PERMISSIONS,
+        # Automation Centre: the demo company administrator holds VIEW and MANAGE through the
+        # loop below. This seed creates no HR_ADMIN or BRANCH_MANAGER role, so there is nothing
+        # to grant them here (HR gets VIEW only, branch managers nothing: register_company and
+        # migration 20261126090000).
+        *AUTOMATION_PERMISSIONS,
     ]:
         row = (
             await session.execute(select(Permission).where(Permission.code == code))

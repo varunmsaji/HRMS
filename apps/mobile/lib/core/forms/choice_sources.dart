@@ -22,6 +22,10 @@ String _person(Map<String, dynamic> m) {
   return '${name.isEmpty ? 'Unnamed' : name}${code.isEmpty ? '' : ' ($code)'}';
 }
 
+/// How an employee is named in a pick-list (name and code), for callers that read `/employees`
+/// themselves and need the same label.
+String personChoiceLabel(Map<String, dynamic> m) => _person(m);
+
 final Map<String, _Source> _sources = {
   'legal_entities': _Source('/legal-entities', _name, filter: (m) => m['is_active'] != false),
   'branches': _Source('/branches', _name, filter: (m) => m['is_active'] != false),

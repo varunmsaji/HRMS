@@ -1,0 +1,73 @@
+# Krewoxa HRMS - Alertmanager configuration (OPTIONAL component, not applied by default).
+# See docs/operations/ALERT_DELIVERY.md and docs/operations/OBSERVABILITY_ALERT_CATALOG.md.
+#
+# WHAT THIS FILE IS. The routing, grouping and inhibition for the rules in
+# ../prometheus/alerts.yml. The ONLY receiver below is a LOCAL TEST STUB (a small HTTP server that
+# records what it is sent: test/alert_stub.py). It is not an operator destination: nothing in this
+# repository is configured to notify a person. Choosing the real destination (a chat webhook, a
+# mail relay, a pager) is an operator decision; docs/operations/ALERT_DELIVERY.md and
+# alertmanager.operator.example.yml show how to add one WITHOUT putting a URL or password in a
+# tracked file (the `*_file` options read them from a mounted secret).
+#
+# Validate with:  docker run --rm --entrypoint amtool -v "$PWD":/c quay.io/prometheus/alertmanager:v0.27.0 check-config /c/alertmanager.yml
+
+global:
+  # An alert Prometheus stops sending is treated as resolved after this long.
+  resolve_timeout: 5m
+
+route:
+  receiver: operator
+  # One notification per alert name and template: five rules failing for one template arrive
+  # together, and two templates failing arrive separately. A company or person is never a label.
+  group_by: [alertname, template]
+  group_wait: 30s        # wait for the rest of a group before the first notification
+  group_interval: 5m     # new members of an already-notified group
+  repeat_interval: 4h    # re-notify while it is still firing
+  routes:
+    - matchers: [severity="critical"]
+      receiver: operator
+      group_wait: 10s
+      repeat_interval: 1h
+    - matchers: [severity="high"]
+      receiver: operator
+      repeat_interval: 2h
+    # severity="warning" (and anything unlabelled) falls through to the default above.
+
+# One cause should page once. A source alert silences the symptoms it explains, only for the same
+# service (and, where the symptom is per template, the same template).
+inhibit_rules:
+  # The scheduler is not ticking: nothing downstream can complete or continue, so those are
+  # symptoms, not separate faults.
+  - source_matchers: [alertname="AutomationTickStale"]
+    target_matchers:
+      - alertname=~"AutomationCompletionStale|AutomationCompletionMissing|AutomationWorkersNotCompleting|AutomationContinuationStalled"
+    equal: [service]
+  - source_matchers: [alertname="AutomationTickMissing"]
+    target_matchers:
+      - alertname=~"AutomationCompletionStale|AutomationCompletionMissing|AutomationWorkersNotCompleting|AutomationContinuationStalled"
+    equal: [service]
+  # No company is active, so nothing is queued and no completion can ever be recorded.
+  - source_matchers: [alertname="AutomationNothingQueued"]
+    target_matchers: [alertname="AutomationCompletionMissing"]
+    equal: [service]
+  # Workers are not finishing runs: stalled continuation and slow runs follow from it.
+  - source_matchers: [alertname=~"AutomationWorkersNotCompleting|AutomationCompletionStale"]
+    target_matchers: [alertname=~"AutomationContinuationStalled|AutomationContinuationLong|AutomationRunTooLong"]
+    equal: [service]
+  # Deliberately NO inhibition from AutomationSweepDead (F-2). Every automation metric is per
+  # template and aggregates all companies, so company A's dead check cannot be told apart from
+  # company B's independent rule exception or failing sweeps for the same template; suppressing
+  # them would hide B's fault behind A's. A company or rule id must not become a label to fix that.
+  # The API or the database being down explains every automation symptom.
+  - source_matchers: [alertname=~"HrmsApiDown|HrmsDatabaseDown"]
+    target_matchers: [alertname=~"Automation.*"]
+    equal: [service]
+
+receivers:
+  # LOCAL TEST STUB. Replace or extend for a real destination (see the header). `send_resolved`
+  # is on so that recovery is told as well as the fault.
+  - name: operator
+    webhook_configs:
+      - url: http://127.0.0.1:19099/alerts
+        send_resolved: true
+        max_alerts: 20

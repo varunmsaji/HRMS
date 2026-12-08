@@ -16,6 +16,7 @@ import {
   type AssignmentFormValues,
 } from "@/lib/employee/validate-assignment";
 import type { Grade } from "@/lib/grade/types";
+import { shiftOptionLabel } from "@/lib/shift/label";
 import type { Shift } from "@/lib/shift/types";
 
 interface AssignmentFormProps {
@@ -201,7 +202,7 @@ export function AssignmentForm({
               <option value={NO_SHIFT}>No shift</option>
               {shifts.map((shift) => (
                 <option key={shift.id} value={shift.id}>
-                  {shift.name}
+                  {shiftOptionLabel(shift)}
                 </option>
               ))}
             </NativeSelect>

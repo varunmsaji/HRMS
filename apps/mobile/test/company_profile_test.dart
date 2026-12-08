@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/features/organisation/domain/company_profile_form.dart';
@@ -36,12 +38,12 @@ final _profile = {
   'branding': {'logo_url': null, 'theme': {'primary_color': '#4F46E5'}},
 };
 
-Future<FakeApiClient> _pump(WidgetTester tester) async {
+Future<FakeApiClient> _pump(WidgetTester tester, {Map<String, dynamic>? profile, List<String> permissions = const [orgCompanyManage], Object? failure}) async {
   tester.view.physicalSize = const Size(800, 4000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final api = FakeApiClient(objects: {'/companies/current': _profile});
-  await tester.pumpWidget(ProviderScope(overrides: [apiClientProvider.overrideWithValue(api), fakeAuth([orgCompanyManage])], child: const MaterialApp(home: CompanyProfileScreen())));
+  final api = FakeApiClient(objects: {'/companies/current': profile ?? _profile}, failing: {if (failure != null) '/companies/current': failure});
+  await tester.pumpWidget(ProviderScope(overrides: [apiClientProvider.overrideWithValue(api), fakeAuth(permissions)], child: const MaterialApp(home: CompanyProfileScreen())));
   await tester.pumpAndSettle();
   return api;
 }
@@ -95,6 +97,72 @@ void main() {
     expect(call.ifMatch, '4');
     expect(call.body, {
       'address': {'line1': null, 'line2': null, 'city': 'Mumbai', 'state': null, 'postal_code': null, 'country_code': null},
+    });
+  });
+
+  group('company login code', () {
+    final withCode = {..._profile, 'login_code': 'ACME'};
+
+    testWidgets('an authorised admin sees the full code and the explanation', (tester) async {
+      await _pump(tester, profile: withCode);
+      expect(find.byKey(const ValueKey('company_code_card')), findsOneWidget);
+      expect(find.text('ACME'), findsOneWidget);
+      expect(find.text('Company code'), findsOneWidget);
+    });
+
+    testWidgets('copy puts exactly the code on the clipboard and confirms', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await _pump(tester, profile: withCode);
+      await tester.tap(find.byKey(const ValueKey('company_code_copy')));
+      await tester.pump();
+      expect(copied, 'ACME');
+      expect(find.text('Company code copied'), findsOneWidget);
+    });
+
+    testWidgets('a null, empty or blank code shows no card', (tester) async {
+      for (final value in [null, '', '   ']) {
+        await _pump(tester, profile: {..._profile, 'login_code': value});
+        expect(find.byKey(const ValueKey('company_code_card')), findsNothing, reason: 'login_code=$value');
+        expect(find.text('Basic information'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a caller without ORG.COMPANY.MANAGE never sees the code', (tester) async {
+      // The API answers 403 for them; and even if a body did arrive, the screen withholds the code.
+      await _pump(tester, profile: withCode, permissions: const []);
+      expect(find.byKey(const ValueKey('company_code_card')), findsNothing);
+      expect(find.text('ACME'), findsNothing);
+    });
+
+    testWidgets('a refused load shows the permission message and no code', (tester) async {
+      await _pump(tester, profile: withCode, permissions: const [], failure: ApiError(status: 403, code: 'FORBIDDEN', message: 'no'));
+      expect(find.text('You do not have permission to view the company profile.'), findsOneWidget);
+      expect(find.text('ACME'), findsNothing);
+    });
+
+    test('a profile update never carries login_code', () {
+      final form = profileToForm(withCode);
+      expect(form.containsKey('login_code'), isFalse);
+      final patch = buildProfilePatch({...form, 'address_city': 'Mumbai', 'login_code': 'HACK'}, {'address_city': 'Mumbai', 'login_code': 'HACK'});
+      expect(patch.containsKey('login_code'), isFalse);
+      expect(patch.toString().contains('ACME'), isFalse);
+    });
+
+    testWidgets('saving an edit on a profile with a code omits login_code from the PATCH', (tester) async {
+      final api = await _pump(tester, profile: withCode);
+      await tester.tap(find.byTooltip('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Pune'), 'Mumbai');
+      await tester.scrollUntilVisible(find.text('Save changes'), 400, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      final call = api.calls.singleWhere((c) => c.method == 'PATCH');
+      expect((call.body as Map).containsKey('login_code'), isFalse);
     });
   });
 }

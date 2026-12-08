@@ -61,7 +61,16 @@ const _mobileAliases = {'/app/rosters/schedule': '/app/shift-swaps'};
 /// paths (`/app/leave-applications/<id>`, `/app/regularizations/<id>`, `/app/overtime/<id>`,
 /// `/app/onboarding/<id>`, `/app/me/payslips/<run id>`) have the same route here, so they open the
 /// item itself (MOB-UX-003).
-String mobileRouteFor(String path) => _mobileAliases[path] ?? path;
+///
+/// The app has an employee list (`/app/employees`) but no employee-detail screen, so a path under
+/// it (the probation-ending reminder sends `/app/employees/<id>`) opens the list instead of a
+/// route that does not exist.
+String mobileRouteFor(String path) {
+  final alias = _mobileAliases[path];
+  if (alias != null) return alias;
+  if (path.startsWith('/app/employees/')) return '/app/employees';
+  return path;
+}
 
 /// "just now", "5m ago", "3h ago", "2d ago", then a short date.
 String notificationAge(String iso, {DateTime? now}) {

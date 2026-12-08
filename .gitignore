@@ -68,3 +68,8 @@ apps/api/.debug-face-captures/
 .dev-logs-*.out
 documents/technobeala-import/
 stitch_hrms_employer_decision_dashboard*/
+
+# Local verification runs (evidence, logs, scratch; env.sh holds secrets)
+.ops-verify/
+.verify-logs/
+.verify-tmp/

@@ -218,6 +218,45 @@ async def _gather() -> list[Metric]:
                         _gauge("hrms_celery_scheduler_heartbeat_age_seconds",
                                "Age of the last health.scheduler_heartbeat run.", check["value"])
                     )  # fmt: skip
+        # Automation Centre stages (see `ops/job_health.py`). Each age is absent, not 0, until the
+        # stage has run once, so "never ran" and "ran just now" cannot be confused.
+        for check, series, help_text in (
+            ("automation_tick", "hrms_automation_tick_age_seconds",
+             "Age of the last automation.run_due run."),
+            ("automation_completion", "hrms_automation_completion_age_seconds",
+             "Age of the last automation.run_company run that finished without raising."),
+            ("automation_dispatched", "hrms_automation_last_tick_companies_queued",
+             "Companies the last automation.run_due run queued."),
+        ):  # fmt: skip
+            for row in job_report["checks"]:
+                if row["name"] == check and row["value"] is not None:
+                    families.append(_gauge(series, help_text, row["value"]))
+        # Large daily checks worked through over several ticks (see `ops/job_health.py`): how many
+        # are continuing per template, the oldest, and the longest since any last moved. Ids are
+        # never labels. Absent when none is continuing.
+        continuing = job_report.get("continuing") or {}
+        if continuing:
+            count = GaugeMetricFamily(
+                "hrms_automation_continuing_sweeps",
+                "Daily checks currently continuing over several ticks, by template.",
+                labels=["template"],
+            )
+            oldest = GaugeMetricFamily(
+                "hrms_automation_continuing_oldest_seconds",
+                "Seconds since the oldest continuing check of the template first continued.",
+                labels=["template"],
+            )
+            idle = GaugeMetricFamily(
+                "hrms_automation_continuing_idle_seconds",
+                "Longest seconds since any continuing check of the template last moved; "
+                "a healthy one moves every tick (15 minutes).",
+                labels=["template"],
+            )
+            for template, row in continuing.items():
+                count.add_metric([template], row["count"])
+                oldest.add_metric([template], row["oldest_seconds"])
+                idle.add_metric([template], row["idle_seconds"])
+            families.extend([count, oldest, idle])
     families.extend(_storage_families())
     families.append(
         _gauge("hrms_build_info", "Build/runtime identity.", 1,

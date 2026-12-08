@@ -27,7 +27,7 @@ class DirectorySummary {
 /// `GET /employees/directory/rows?ids=…` (API `DirectoryRow`): job title, department, branch,
 /// manager and shift for the employees asked about.
 class DirectoryRow {
-  const DirectoryRow({required this.employeeId, this.designation, this.department, this.branch, this.managerName, this.shiftName});
+  const DirectoryRow({required this.employeeId, this.designation, this.department, this.branch, this.managerName, this.shiftName, this.departmentId, this.branchId});
 
   factory DirectoryRow.fromJson(Map<String, dynamic> json) => DirectoryRow(
     employeeId: json['employee_id'] as String,
@@ -36,6 +36,8 @@ class DirectoryRow {
     branch: json['branch'] as String?,
     managerName: json['manager_name'] as String?,
     shiftName: json['shift_name'] as String?,
+    departmentId: json['department_id'] as String?,
+    branchId: json['branch_id'] as String?,
   );
 
   final String employeeId;
@@ -44,6 +46,10 @@ class DirectoryRow {
   final String? branch;
   final String? managerName;
   final String? shiftName;
+
+  /// The current assignment's department / branch ids (what the attendance filters match).
+  final String? departmentId;
+  final String? branchId;
 }
 
 /// The directory endpoint takes at most this many ids per request.

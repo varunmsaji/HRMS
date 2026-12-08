@@ -38,6 +38,13 @@ export interface Shift {
   current_version_id: string | null;
   /** The open DRAFT version, if any — at most one per shift. */
   draft_version_id: string | null;
+  /** Shape of the open published schedule (read-only, derived), for labelling pick-lists. Absent or
+   * null when nothing is published. Times are "HH:mm". */
+  current_shift_type?: string | null;
+  current_start_time?: string | null;
+  current_end_time?: string | null;
+  current_window_start?: string | null;
+  current_window_end?: string | null;
 }
 
 /** Mirrors `ShiftCreate` / `ShiftUpdate` — identity-only. */

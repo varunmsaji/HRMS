@@ -471,3 +471,190 @@ docker compose -f docker-compose.prod.yml exec -T api sh -c 'tail -n 20000 /app/
 ## 17. Where metrics volumes live and how to reset them
 
 Counters live in the `metrics_mp` volume (`/app/metrics`). They are small (about 64 KB per process ever started) and **safe to wipe during a full redeploy while api, worker and beat are stopped** - counters simply restart from zero, which Prometheus treats as a reset, and "last success" timestamps repopulate when the tasks next run (hence the 26 h grace on `HrmsScheduledTaskNeverSucceeded`). Wiping while the containers run is *not* safe; this runbook does not automate it.
+
+## 18. Automation Centre
+
+The Automation Centre sends in-app reminders on a 15-minute tick (`automation.run_due`, which queues `automation.run_company` for every active company; `automation.run_retention` does the daily housekeeping at 03:45 for every company, suspended ones included: it marks stale unfinished checks and purges old history). The full operating procedure, including reading Needs attention and the History screen, is `docs/audits/automation-centre/OPERATOR_RUNBOOK.md`. The sections below are the entry points the alerts link to.
+
+<a id="automation-scheduler"></a>
+### 18.1 Automation is not ticking or not completing
+
+**Symptoms.** `AutomationTickStale`, `AutomationTickMissing`, `AutomationCompletionStale`, `AutomationNothingQueued`, `AutomationTaskFailing`. No automation reminders go out.
+
+**Inspect first.** `docker compose -f docker-compose.prod.yml exec -T worker python -m hrms.ops.job_health` and read the three automation checks: `automation_tick` (last `run_due`), `automation_dispatched` (companies it queued, 0 means none), `automation_completion` (last company run that finished). A green `scheduler_heartbeat` with a stale `automation_tick` means Beat is alive but is not scheduling the automation entry (Beat was not restarted after the deploy that added it).
+
+**Logs and metrics.** `hrms_automation_tick_age_seconds`, `hrms_automation_completion_age_seconds`, `hrms_automation_last_tick_companies_queued`, `hrms_celery_task_failures_total{task=~"automation..."}`; worker log events `celery_task_failed`, `automation.heartbeat_failed`.
+
+**Safe recovery.** Restart `beat` and `worker` (all automation tasks are idempotent and a repeated tick is a no-op). Run exactly one `beat`.
+
+**Verify after recovery.** `automation_tick` and `automation_completion` ages fall under 900 s within one tick.
+
+**Why only one alert may reach you.** Alertmanager inhibition (`infra/monitoring/alertmanager/alertmanager.yml`) treats a stale or missing tick as the cause: while `AutomationTickStale` or `AutomationTickMissing` is firing, `AutomationCompletionStale`, `AutomationCompletionMissing`, `AutomationWorkersNotCompleting` and `AutomationContinuationStalled` are suppressed (they are visible in the Prometheus UI and in Alertmanager as `suppressed`). Conversely `AutomationWorkersNotCompleting` fires only when the tick is fresh, which is what tells a worker fault from a scheduler fault.
+
+**Completion heartbeat retention.** The completion Redis key lives for **7 days** so a long outage still shows when the last good run was. When the key is gone (or Redis was flushed) the gauge is absent: `AutomationCompletionStale` / `AutomationWorkersNotCompleting` cannot fire, and **`AutomationCompletionMissing`** takes over (`absent(...)` gated by a healthy jobs probe and a fresh tick). `AutomationNothingQueued` also suppresses Missing. `job_health` and `hrms_monitor.sh` still fail when the completion heartbeat is absent. (Original Gate 2 finding F-1; remediated — see `docs/audits/automation-centre/BETA_HARDENING_F1_F4_REPORT.md`.)
+
+<a id="automation-failed-sweeps"></a>
+### 18.2 A rule's daily check failed, died or is slow
+
+**Symptoms.** `AutomationSweepDead`, `AutomationSweepsFailing`, `AutomationDeliveryFailing`, `AutomationSweepSlow`.
+
+**Inspect first.** The `template` label names the automation. Worker log event `automation.sweep_unhealthy` carries `company_id`, `rule_id`, `template`, `status` and counts (no employee data); `automation.sweep_error` carries the cause. In the product, the company administrator sees the rule under Needs attention and the failed rows under History.
+
+**Safe recovery.** A failed check is retried on the next tick, three attempts in all; a DEAD check does not run again that day. After fixing the cause, retry a failed person from History. Never edit execution rows by hand.
+
+**Verify after recovery.** The next tick's check is `SUCCEEDED`; `hrms_automation_sweeps_total{status="FAILED"}` stops increasing.
+
+<a id="automation-rules-skipped"></a>
+### 18.3 A rule could not run, or many notifications were skipped
+
+**Symptoms.** `AutomationRuleCannotRun`, `AutomationExcessiveSkips`.
+
+**Inspect first.** The `reason` label: `no_valid_company_timezone` (company settings), `unknown_template`, `unsupported_template_version` (the rule was switched off and audited; an administrator reviews and turns it on), `invalid_params`, `invalid_configuration`. Worker log event `automation.rule_skipped` names the company and rule. Skipped notifications (`outcome="skipped"`) usually mean people with no active login or no reporting manager.
+
+**Safe recovery.** The administrator corrects the settings in the Automation Centre; the next due tick runs normally for the same business date. No database change is needed.
+
+<a id="automation-retention"></a>
+### 18.4 History purge is stale or failing
+
+**Symptoms.** `AutomationRetentionStale`, `AutomationRetentionFailing`.
+
+**Inspect first.** `hrms_celery_task_last_success_timestamp_seconds{task="automation.run_retention"}` and worker failures for `automation.purge_company`. History older than 180 days stays until the purge succeeds; nothing is lost and no notification is affected.
+
+**Safe recovery.** Fix the underlying database or worker problem; the purge is idempotent and runs again at 03:45.
+
+<a id="automation-rule-errors"></a>
+### 18.5 A rule keeps failing inside its own run
+
+**Symptoms.** `AutomationRuleErrors`. The scheduler tick and the completion heartbeat stay **green**: one rule raising does not stop the company's other rules, so this alert (and `hrms_automation_rule_errors_total`) is the only place it shows. Distinguish it from `AutomationSweepsFailing` (a rule's daily check ended `FAILED`) and `AutomationTickStale` (the scheduler itself).
+
+**Likely causes.** A code defect in one template, a stored rule the current build cannot interpret, or a database error outside the sweep's own handling (for example while recording the sweep). The `category` label of `hrms_automation_rule_errors_total` is the bounded error family (`unexpected`, `db_connection`, ...).
+
+**Inspect first.**
+
+```promql
+sum by (template, category) (increase(hrms_automation_rule_errors_total[1h]))
+sum by (template, category) (increase(hrms_automation_sweep_errors_total[1h]))
+sum by (template, status) (increase(hrms_automation_sweeps_total{status=~"FAILED|DEAD"}[1h]))
+```
+
+Then find the company and rule in the worker log (no employee data in these events):
+`docker compose -f docker-compose.prod.yml logs --since 2h worker | grep '"event": "automation.rule_failed"'` (or `jq -c 'select(.event=="automation.rule_failed")'`); the fields are `company_id`, `rule_id`, `exception_type` and `error_category`. When the log files are on, the same lines are in the worker's module log in the shared logs volume.
+
+**Safe recovery.** If the category is a database or broker failure, fix that first; the next 15-minute tick runs the rule again and nothing already sent is repeated. If it is `unexpected` and repeats on every tick it is a code defect: switch that rule off for the company in the Automation Centre (a switched-off rule is skipped, its other settings are kept) and escalate; do not edit `automation_*` rows by hand.
+
+**Manual retry.** Not applicable to a rule-level error: there is no failed person to retry. Retry only individual people shown as failed in History after the cause is fixed.
+
+**Escalate when** the same template errors on three consecutive ticks, when more than one template errors at once (a shared dependency), or when the category is not a database or broker one.
+
+**Verify after recovery.** `increase(hrms_automation_rule_errors_total[1h])` stops growing and the rule's next daily check is `SUCCEEDED`.
+
+<a id="automation-expired-unfinished"></a>
+### 18.6 A daily check ran out of day
+
+**Symptoms.** `AutomationSweepExpiredUnfinished`; the rule is listed under **Needs attention** for 24 hours and its History row reads `expired_unfinished`.
+
+**Meaning.** A large company's check is worked through over several ticks. The company's business day ended before it finished, so people not yet reached were not told under that day. Those already told are not told again. Reminders that repeat weekly continue on the next day under the same identity; reminders keyed by date start afresh. A suspended company's checks are marked the same way by the 03:45 housekeeping.
+
+**Inspect first.**
+
+```promql
+sum by (template, reason) (increase(hrms_automation_sweeps_unfinished_total[24h]))
+histogram_quantile(0.95, sum by (le, template) (rate(hrms_automation_sweep_duration_seconds_bucket[6h])))
+hrms_automation_continuing_oldest_seconds
+```
+
+Worker log: `automation.sweep_unhealthy` with `failure` `expired_unfinished` carries `company_id`, `rule_id` and `template`. In the product, History shows how many were found, notified, skipped and failed that day (whole-day figures, not just the last run).
+
+**Likely causes.** A very large company (thousands of people), a slow database, too few worker slots, or a worker that stopped part-way (see 18.7).
+
+**Safe recovery.** No data repair is needed: the next day's check runs normally. If it recurs for the same company, increase worker capacity or investigate the slow query. Do not rerun a past day by hand.
+
+**Manual retry.** Retrying a failed *person* from History is still allowed and delivers that one person; it never closes or changes the expired check.
+
+**Escalate when** it recurs on consecutive days for one company, or for several companies at once.
+
+<a id="automation-continuation"></a>
+### 18.7 A continuing check has stalled, or is taking very long
+
+**Symptoms.** `AutomationContinuationStalled` (no continuing check of the template has moved for an hour) and `AutomationContinuationLong` (one has been continuing for over six hours). **Healthy continuation fires nothing:** a large check that carries forward every tick has an idle time under about 15-25 minutes.
+
+**How it is measured.** Each time a run ends with a check still continuing, the engine refreshes a small marker in the application Redis; `job_health` reads them. `hrms_automation_continuing_idle_seconds` is the longest since any check of the template last moved; `hrms_automation_continuing_oldest_seconds` is how long the oldest has been continuing; `hrms_automation_continuing_sweeps` counts them. If Redis is lost the markers are lost and this signal is blind until the next continuing run (fail-open); the database remains the record.
+
+**Inspect first.**
+
+```promql
+hrms_automation_continuing_idle_seconds
+hrms_automation_continuing_oldest_seconds
+hrms_automation_completion_age_seconds   # are workers finishing company runs at all?
+hrms_automation_tick_age_seconds         # is the scheduler ticking?
+```
+
+`docker compose -f docker-compose.prod.yml exec -T worker python -m hrms.ops.job_health` shows the check `automation_continuing_idle` and the per-template numbers under `continuing`. If the tick is stale, `AutomationTickStale` is the cause and this alert is inhibited (see 18.1).
+
+**Likely causes.** Stalled: workers stopped or saturated, the queue backed up behind other work (check `hrms_celery_queue_depth`), every run raising (see 18.5), or a worker killed repeatedly. Long: a very large company, slow queries, or the run budget being shared with other rules.
+
+**Safe recovery.** Restart `worker` and, if the tick is stale, `beat` (run exactly one beat). The next tick claims the continuing check again and carries on from where it was: nothing finished is repeated. A check that genuinely cannot finish before midnight expires visibly (18.6).
+
+**Manual retry.** Not applicable: a continuing check is not failed. It carries itself forward.
+
+**Escalate when** the idle time keeps growing after workers and beat are restarted, or when the queue stays backed up.
+
+<a id="automation-run-duration"></a>
+### 18.8 Per-company automation runs take too long
+
+**Symptoms.** `AutomationRunTooLong`: the 95th percentile of `automation.run_company` is over 15 minutes.
+
+**Meaning.** A run's delivery budget is 10 minutes (shared by the company's rules) and the hard task limit is 30 minutes; a run should stop on its own. Over 15 minutes means budget enforcement is not working (a slow page query, a stuck statement) or the database is slow.
+
+```promql
+histogram_quantile(0.95, sum by (le) (rate(hrms_celery_task_duration_seconds_bucket{task=~"automation\\.run_c.*"}[1h])))
+histogram_quantile(0.95, sum by (le, template) (rate(hrms_automation_sweep_duration_seconds_bucket[1h])))
+```
+
+**Safe recovery.** Look at database load and slow statements first. The task is bounded by its hard limit and idempotent: a killed run is claimed again by the next tick. **Escalate** if p95 stays over 25 minutes (close to the hard limit).
+
+<a id="automation-retries"></a>
+### 18.9 Automation work is being retried unusually often
+
+**Symptoms.** `AutomationExcessiveRetries`.
+
+**Meaning.** `sweep_reclaim`: a daily check claimed again after a failed, partial or abandoned run (6 or more in an hour for one template). `person_attempt`: one person's notification attempted again after a failure (30 or more in an hour). Carrying a large check forward is **not** a retry and is not counted; an administrator's manual retry is `kind="manual"` and is excluded from the alert.
+
+```promql
+sum by (template, kind) (increase(hrms_automation_retries_total[1h]))
+sum by (template, reason) (increase(hrms_automation_delivery_failures_total[1h]))
+sum by (template, outcome) (increase(hrms_automation_executions_total{outcome=~"failed|dead"}[1h]))
+```
+
+**Likely causes.** Notification creation failing for many people (`delivery_incomplete` or `delivery_error`: the notification service or database), or workers dying mid-run (reclaims). **Safe recovery.** Fix the cause; retries are bounded (three unproductive attempts per check, three per person, then DEAD) so they cannot run away.
+
+**When a manual retry is appropriate.** Only after the cause is fixed, for people shown as failed or gave up in History. A retry that cannot look the person up in time refuses and changes nothing (`NOT_RETRYABLE_LOOKUP_INCOMPLETE`); try again later.
+
+<a id="automation-run-events"></a>
+### 18.10 Leases lost, or rules deferred for lack of time
+
+**Symptoms.** `AutomationLeaseLost`, `AutomationRunsDeferred`.
+
+**`lease_lost`.** A worker stalled past the 20-minute check lease and another took the check over; the first stopped at once. Nothing is sent twice (each person is claimed individually), but repeated loss means workers are stalling: a slow database, CPU starvation, or two runs overlapping. `sum by (template) (increase(hrms_automation_run_events_total{event="lease_lost"}[1h]))`.
+
+**`deferred_no_budget`.** A company's rules share the run's 10-minute budget; one was left for the next tick because another used the time. Sustained deferral means one rule starves the others: `sum by (template) (increase(hrms_automation_run_events_total{event="deferred_no_budget"}[1h]))`.
+
+**Safe recovery.** Investigate worker and database load; no data repair is needed. **Escalate** if either persists for several hours.
+
+<a id="alert-delivery"></a>
+## 19. Alert delivery
+
+Alerts are evaluated by Prometheus and routed by Alertmanager (`infra/monitoring/alertmanager/alertmanager.yml`). Its only receiver is a **local test stub**, so until an operator sets a real destination nobody is notified; see [ALERT_DELIVERY.md](ALERT_DELIVERY.md).
+
+**Symptoms.** `AlertDeliveryFailing` (the receiver refused requests for 15 minutes) or `AlertmanagerDown` (Prometheus cannot scrape it).
+
+**Inspect first.**
+
+```promql
+sum by (integration) (increase(alertmanager_notification_requests_failed_total[1h]))
+sum by (integration, reason) (increase(alertmanager_notifications_failed_total[1h]))
+up{job="alertmanager"}
+```
+
+`docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml logs alertmanager` names the failing integration. **Likely causes:** the receiver URL or credentials are wrong or unset (always the case with the local stub), the receiver is down, or the network path is blocked. **Safe recovery:** correct the receiver in `alertmanager.yml` (secrets only through the `*_file` options), then `docker compose ... restart alertmanager`. **While delivery is down** the alerts are still visible in the Prometheus UI Alerts page and `hrms_monitor.sh` (cron) remains an independent signal. **Escalate** if no receiver can be reached for an hour.
+

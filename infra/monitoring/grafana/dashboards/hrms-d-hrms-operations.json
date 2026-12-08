@@ -339,6 +339,647 @@
         "w": 12,
         "h": 8
       }
+    },
+    {
+      "title": "Automation sweeps by status",
+      "type": "timeseries",
+      "description": "One per rule per day: SUCCEEDED is healthy, PARTIAL is retried, FAILED is retried up to three times, DEAD is final for the day.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, status) (increase(hrms_automation_sweeps_total[24h]))",
+          "legendFormat": "{{template}} {{status}}",
+          "refId": "A"
+        }
+      ],
+      "id": 12,
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Automation people outcomes",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, outcome) (increase(hrms_automation_executions_total[24h]))",
+          "legendFormat": "{{template}} {{outcome}}",
+          "refId": "A"
+        }
+      ],
+      "id": 13,
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Rules that could not run",
+      "type": "timeseries",
+      "description": "Once per rule, reason and day. See the Needs attention list in the Automation Centre.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (reason) (increase(hrms_automation_rule_skips_total[24h]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A"
+        }
+      ],
+      "id": 14,
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Automation sweep duration p95",
+      "type": "timeseries",
+      "description": "The sweep lease is 1200 s.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, template) (rate(hrms_automation_sweep_duration_seconds_bucket[1h])))",
+          "legendFormat": "{{template}}",
+          "refId": "A"
+        }
+      ],
+      "id": 15,
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Automation heartbeat ages",
+      "type": "timeseries",
+      "description": "A tick is due every 15 minutes; over 1800 s is an alert. Absent means the stage has never run.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "hrms_automation_tick_age_seconds",
+          "legendFormat": "last tick",
+          "refId": "A"
+        },
+        {
+          "expr": "hrms_automation_completion_age_seconds",
+          "legendFormat": "last company run finished",
+          "refId": "B"
+        }
+      ],
+      "id": 16,
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Companies queued by the last tick",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "hrms_automation_last_tick_companies_queued",
+          "legendFormat": "companies",
+          "refId": "A"
+        }
+      ],
+      "id": 17,
+      "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Automation task failures",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (task) (increase(hrms_celery_task_failures_total{task=~\"automation\\\\..*\"}[24h]))",
+          "legendFormat": "{{task}}",
+          "refId": "A"
+        }
+      ],
+      "id": 18,
+      "gridPos": {
+        "x": 12,
+        "y": 64,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Automation alerts firing",
+      "type": "stat",
+      "description": "Alerts in the hrms-automation group that are firing now. See docs/operations/OBSERVABILITY_RUNBOOK.md section 18.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "count(ALERTS{alertstate=\"firing\",alertname=~\"Automation.*\"}) or vector(0)",
+          "legendFormat": "firing",
+          "refId": "A"
+        }
+      ],
+      "id": 19,
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "title": "Alert delivery failures (1h)",
+      "type": "stat",
+      "description": "Requests the alert receiver refused. With the local test stub as the only receiver nobody is notified: see docs/operations/ALERT_DELIVERY.md.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(alertmanager_notification_requests_failed_total[1h])) or vector(0)",
+          "legendFormat": "refused",
+          "refId": "A"
+        }
+      ],
+      "id": 20,
+      "gridPos": {
+        "x": 18,
+        "y": 16,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "title": "Automation alerts by name",
+      "type": "timeseries",
+      "description": "Which automation alerts are firing. Healthy continuation never appears here.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (alertname, severity) (ALERTS{alertstate=\"firing\",alertname=~\"Automation.*\"})",
+          "legendFormat": "{{alertname}} ({{severity}})",
+          "refId": "A"
+        }
+      ],
+      "id": 21,
+      "gridPos": {
+        "x": 0,
+        "y": 80,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Daily checks finished well, by rule",
+      "type": "timeseries",
+      "description": "Healthy rules. A rule is a template; one per company.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template) (increase(hrms_automation_sweeps_total{status=\"SUCCEEDED\"}[24h]))",
+          "legendFormat": "{{template}}",
+          "refId": "A"
+        }
+      ],
+      "id": 22,
+      "gridPos": {
+        "x": 12,
+        "y": 80,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Rules failing (24h)",
+      "type": "timeseries",
+      "description": "FAILED and DEAD checks, PARTIAL ones that are retried, and rule-level exceptions. A green scheduler heartbeat does not hide these.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, status) (increase(hrms_automation_sweeps_total{status=~\"FAILED|DEAD|PARTIAL\"}[24h]))",
+          "legendFormat": "{{template}} {{status}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (template) (increase(hrms_automation_rule_errors_total[24h]))",
+          "legendFormat": "{{template}} rule error",
+          "refId": "B"
+        }
+      ],
+      "id": 23,
+      "gridPos": {
+        "x": 0,
+        "y": 88,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Rule errors and sweep errors by category",
+      "type": "timeseries",
+      "description": "rule: an exception escaped a rule's run. sweep: reading who to tell or the sweep loop failed; category discovery_limit means a template returned more than its single-pass limit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, category) (increase(hrms_automation_rule_errors_total[24h]))",
+          "legendFormat": "rule {{template}} {{category}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (template, category) (increase(hrms_automation_sweep_errors_total[24h]))",
+          "legendFormat": "sweep {{template}} {{category}}",
+          "refId": "B"
+        }
+      ],
+      "id": 24,
+      "gridPos": {
+        "x": 12,
+        "y": 88,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Notification creation failures",
+      "type": "timeseries",
+      "description": "delivery_incomplete: the notification was not stored. delivery_error: an exception preparing it. Each is retried.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, reason) (increase(hrms_automation_delivery_failures_total[24h]))",
+          "legendFormat": "{{template}} {{reason}}",
+          "refId": "A"
+        }
+      ],
+      "id": 25,
+      "gridPos": {
+        "x": 0,
+        "y": 96,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Retries by kind",
+      "type": "timeseries",
+      "description": "sweep_reclaim: a check claimed again after a failure. person_attempt: one person tried again. manual: an administrator's retry. Continuing a large check is not a retry.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, kind) (increase(hrms_automation_retries_total[24h]))",
+          "legendFormat": "{{template}} {{kind}}",
+          "refId": "A"
+        }
+      ],
+      "id": 26,
+      "gridPos": {
+        "x": 12,
+        "y": 96,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Checks closed before everyone was told",
+      "type": "timeseries",
+      "description": "expired_unfinished: the business day ended first (listed under Needs attention for a day). rule_disabled: the rule was switched off part-way.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, reason) (increase(hrms_automation_sweeps_unfinished_total[24h]))",
+          "legendFormat": "{{template}} {{reason}}",
+          "refId": "A"
+        }
+      ],
+      "id": 27,
+      "gridPos": {
+        "x": 0,
+        "y": 104,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Continuing checks",
+      "type": "timeseries",
+      "description": "Large companies' checks worked through over several ticks. Absent when none is continuing. Healthy; see the idle time below.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "hrms_automation_continuing_sweeps",
+          "legendFormat": "{{template}}",
+          "refId": "A"
+        }
+      ],
+      "id": 28,
+      "gridPos": {
+        "x": 12,
+        "y": 104,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Continuing checks: oldest and idle",
+      "type": "timeseries",
+      "description": "Idle is the longest since any check last moved: a healthy one moves every 15 minutes, over 3600 s alerts (stalled). Oldest over 21600 s warns (slow).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "hrms_automation_continuing_oldest_seconds",
+          "legendFormat": "oldest {{template}}",
+          "refId": "A"
+        },
+        {
+          "expr": "hrms_automation_continuing_idle_seconds",
+          "legendFormat": "idle {{template}}",
+          "refId": "B"
+        }
+      ],
+      "id": 29,
+      "gridPos": {
+        "x": 0,
+        "y": 112,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Automation run events",
+      "type": "timeseries",
+      "description": "lease_lost: another worker took a check over. deferred_no_budget: a rule waited for the next tick because another used the run's time.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (template, event) (increase(hrms_automation_run_events_total[24h]))",
+          "legendFormat": "{{template}} {{event}}",
+          "refId": "A"
+        }
+      ],
+      "id": 30,
+      "gridPos": {
+        "x": 12,
+        "y": 112,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Per-company run duration p95",
+      "type": "timeseries",
+      "description": "The delivery budget of a run is 600 s; the hard task limit 1800 s. Over 900 s warns.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(hrms_celery_task_duration_seconds_bucket{task=\"automation.run_company\"}[1h])))",
+          "legendFormat": "p95",
+          "refId": "A"
+        }
+      ],
+      "id": 31,
+      "gridPos": {
+        "x": 0,
+        "y": 120,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "title": "Last per-company run finished",
+      "type": "timeseries",
+      "description": "Worker liveness for automation: with a fresh tick above, a growing age means workers are not completing runs.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "time() - hrms_celery_task_last_success_timestamp_seconds{task=\"automation.run_company\"}",
+          "legendFormat": "age",
+          "refId": "A"
+        }
+      ],
+      "id": 32,
+      "gridPos": {
+        "x": 12,
+        "y": 120,
+        "w": 12,
+        "h": 8
+      }
     }
   ],
   "tags": [

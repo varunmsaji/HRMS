@@ -247,6 +247,11 @@ export function ShiftVersionForm({
             Overtime eligible
           </label>
         </div>
+        <p className="mt-2 text-xs text-foreground-muted">
+          Night shift only marks overtime worked on this shift as night overtime, where the overtime
+          policy uses the shift flag. It does not change when the shift runs: a shift that crosses
+          midnight is detected from its start and end times.
+        </p>
       </section>
 
       <section>
