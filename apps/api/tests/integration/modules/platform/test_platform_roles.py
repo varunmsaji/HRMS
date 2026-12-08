@@ -1,12 +1,14 @@
 """Two platform tiers: ADMIN runs the platform and never sees logs/errors/emails or admin
 management; SUPER_ADMIN sees everything. The role is read from the database on every request."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 
+from hrms.core.config.settings import get_settings
 from hrms.core.db.session import get_session_factory
 
 from .conftest import PLATFORM_PASSWORD, PlatformAdminCtx, login_platform
@@ -27,8 +29,15 @@ async def test_admin_cannot_read_super_admin_areas(
 
 @pytest.mark.parametrize("path", SUPER_ONLY_GETS)
 async def test_super_admin_can_read_super_admin_areas(
-    client: AsyncClient, platform_admin: PlatformAdminCtx, path: str
+    client: AsyncClient,
+    platform_admin: PlatformAdminCtx,
+    path: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # A real, empty log directory: CI has no `apps/api/logs`, and this test is about access.
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    get_settings.cache_clear()
     response = await client.get(path, headers=platform_admin.headers)
     assert response.status_code == 200, response.text
 
