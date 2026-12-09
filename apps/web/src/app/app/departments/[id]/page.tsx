@@ -3,12 +3,12 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { DepartmentDetailView } from "@/components/department/department-detail-view";
 import { DepartmentForm } from "@/components/department/department-form";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -33,18 +33,6 @@ import {
   type DepartmentFormValues,
 } from "@/lib/department/validate-department";
 import type { Employee } from "@/lib/employee/types";
-
-function DetailField({ label, value }: { label: string; value: string | null | undefined }) {
-  const display = value && value.trim() ? value : "Not configured";
-  return (
-    <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">{label}</dt>
-      <dd className={`mt-0.5 text-sm ${value && value.trim() ? "text-foreground" : "text-foreground-muted"}`}>
-        {display}
-      </dd>
-    </div>
-  );
-}
 
 export default function DepartmentDetailPage() {
   const params = useParams<{ id: string }>();
@@ -100,16 +88,6 @@ export default function DepartmentDetailPage() {
   useEffect(() => {
     void loadDepartment();
   }, [loadDepartment]);
-
-  function branchName(branchId: string | null): string | null {
-    if (!branchId) return null;
-    return branches.find((branch) => branch.id === branchId)?.name ?? "Unknown branch";
-  }
-
-  function parentName(parentId: string | null): string | null {
-    if (!parentId) return null;
-    return departments.find((d) => d.id === parentId)?.name ?? "Unknown department";
-  }
 
   function headEmployeeName(employeeId: string | null): string | null {
     if (!employeeId) return null;
@@ -315,36 +293,12 @@ export default function DepartmentDetailPage() {
           ) : null}
 
           {!loading && !error && department && !editing ? (
-            <div className="space-y-8">
-              <div>
-                <Badge variant={department.is_active ? "secondary" : "outline"}>
-                  {department.is_active ? "Active" : "Inactive"}
-                </Badge>
-              </div>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Identity</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Department name" value={department.name} />
-                  <DetailField label="Department code" value={department.code} />
-                </dl>
-              </section>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Hierarchy</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Branch" value={branchName(department.branch_id)} />
-                  <DetailField label="Parent department" value={parentName(department.parent_id)} />
-                </dl>
-              </section>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Leadership</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField
-                    label="Department head"
-                    value={headEmployeeName(department.head_employee_id)}
-                  />
-                </dl>
-              </section>
-            </div>
+            <DepartmentDetailView
+              department={department}
+              departments={departments}
+              branches={branches}
+              headName={headEmployeeName(department.head_employee_id)}
+            />
           ) : null}
         </CardContent>
       </Card>

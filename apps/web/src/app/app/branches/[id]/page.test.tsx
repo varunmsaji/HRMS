@@ -95,6 +95,32 @@ describe("BranchDetailPage", () => {
     expect(await screen.findByRole("heading", { name: "HQ Branch" })).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.getByText("Acme Technologies Pvt Ltd")).toBeInTheDocument();
+    expect(screen.getByText("Uses the company timezone")).toBeInTheDocument();
+    expect(screen.getByText(/No location pin set/)).toBeInTheDocument();
+    expect(screen.getAllByText("01/08/2026").length).toBe(2);
+  });
+
+  it("composes the address and links the geofence pin to a map", async () => {
+    mockLoad({
+      ...sampleBranch,
+      code: "BLR-01",
+      address_line1: "12 MG Road",
+      city: "Bengaluru",
+      state_code: "KA",
+      pincode: "560001",
+      latitude: "12.9716",
+      longitude: "77.5946",
+      geofence_radius_m: 200,
+    });
+    render(<BranchDetailPage />);
+
+    expect(await screen.findByText("12 MG Road")).toBeInTheDocument();
+    expect(screen.getByText("Bengaluru, Karnataka 560001")).toBeInTheDocument();
+    expect(screen.getByText("Within 200 m of the branch")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /view on map/i })).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps?q=12.9716,77.5946",
+    );
   });
 
   it("shows an error state when not found", async () => {

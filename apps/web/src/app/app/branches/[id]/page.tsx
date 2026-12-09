@@ -3,12 +3,12 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { BranchDetailView } from "@/components/branch/branch-detail-view";
 import { BranchForm } from "@/components/branch/branch-form";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -23,7 +23,6 @@ import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError, describeLifecycleError, getFieldError } from "@/lib/api/errors";
 import type { Branch } from "@/lib/branch/types";
 import {
-  INDIA_STATE_CODES,
   branchToFormValues,
   buildUpdatePatch,
   validateBranchForm,
@@ -31,18 +30,6 @@ import {
   type BranchFormValues,
 } from "@/lib/branch/validate-branch";
 import type { LegalEntity } from "@/lib/legal-entity/types";
-
-function DetailField({ label, value }: { label: string; value: string | null | undefined }) {
-  const display = value && value.trim() ? value : "Not configured";
-  return (
-    <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">{label}</dt>
-      <dd className={`mt-0.5 text-sm ${value && value.trim() ? "text-foreground" : "text-foreground-muted"}`}>
-        {display}
-      </dd>
-    </div>
-  );
-}
 
 export default function BranchDetailPage() {
   const params = useParams<{ id: string }>();
@@ -291,46 +278,7 @@ export default function BranchDetailPage() {
           ) : null}
 
           {!loading && !error && branch && !editing ? (
-            <div className="space-y-8">
-              <div>
-                <Badge variant={branch.is_active ? "secondary" : "outline"}>
-                  {branch.is_active ? "Active" : "Inactive"}
-                </Badge>
-              </div>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Identity</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Company" value={legalEntityName(branch.legal_entity_id)} />
-                  <DetailField label="Branch name" value={branch.name} />
-                  <DetailField label="Branch code" value={branch.code} />
-                </dl>
-              </section>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Address</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Address line 1" value={branch.address_line1} />
-                  <DetailField label="Address line 2" value={branch.address_line2} />
-                  <DetailField label="City" value={branch.city} />
-                  <DetailField
-                    label="State / union territory"
-                    value={branch.state_code ? INDIA_STATE_CODES[branch.state_code] : null}
-                  />
-                  <DetailField label="PIN code" value={branch.pincode} />
-                  <DetailField label="Timezone" value={branch.timezone} />
-                </dl>
-              </section>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Geofence</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <DetailField label="Latitude" value={branch.latitude} />
-                  <DetailField label="Longitude" value={branch.longitude} />
-                  <DetailField
-                    label="Geofence radius (m)"
-                    value={branch.geofence_radius_m != null ? String(branch.geofence_radius_m) : null}
-                  />
-                </dl>
-              </section>
-            </div>
+            <BranchDetailView branch={branch} legalEntityName={legalEntityName(branch.legal_entity_id)} />
           ) : null}
         </CardContent>
       </Card>
