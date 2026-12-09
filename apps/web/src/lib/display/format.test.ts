@@ -49,7 +49,7 @@ describe("display formatters", () => {
 
   it("shows a timezone with its UTC offset", () => {
     expect(timezoneLabel("Asia/Kolkata")).toBe("Kolkata (UTC+05:30)");
-    expect(timezoneLabel("UTC")).toBe("UTC (UTC)");
+    expect(timezoneLabel("UTC")).toBe("UTC (UTC+00:00)");
   });
 
   it("formats clock times and ranges", () => {

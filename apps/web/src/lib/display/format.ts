@@ -89,7 +89,8 @@ export function timezoneLabel(tz: string | null | undefined): string | null {
       .find((part) => part.type === "timeZoneName")?.value;
     const city = tz.split("/").pop()?.replace(/_/g, " ");
     if (!offset) return tz;
-    const utc = offset === "GMT" ? "UTC" : offset.replace("GMT", "UTC");
+    // Node/ICU versions differ: UTC itself is "GMT" in some and "GMT+00:00" in others.
+    const utc = offset === "GMT" ? "UTC+00:00" : offset.replace("GMT", "UTC");
     return `${city} (${utc})`;
   } catch {
     return tz;
