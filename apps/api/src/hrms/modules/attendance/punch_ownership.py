@@ -276,3 +276,31 @@ def assign_owners(
         for punch_id in session.punch_ids:
             owners[punch_id] = owner
     return owners
+
+
+def dates_affected_by_punch(
+    punches: list[PunchData],
+    claims: list[DayClaim],
+    punch_id: UUID,
+    *,
+    duplicate_window_seconds: int,
+) -> set[date]:
+    """Every date whose owned punches change because `punch_id` (one of `punches`) was added.
+    A new punch can re-pair its neighbours: an IN at 06:03 before a night shift's 07:53 OUT takes
+    that OUT from the night's date to the morning shift's date. Both dates are stale until
+    recalculated, not only the new punch's owner.
+
+    Returns the new punch's owner plus the old and new owner of every other punch whose owner
+    differs with and without it. Orphans (None) are left out."""
+    others = [x for x in punches if x.id != punch_id]
+    before = assign_owners(others, claims, duplicate_window_seconds=duplicate_window_seconds)
+    after = assign_owners(punches, claims, duplicate_window_seconds=duplicate_window_seconds)
+    affected: set[date] = set()
+    new_punch_owner = after.get(punch_id)
+    if new_punch_owner is not None:
+        affected.add(new_punch_owner)
+    for other_id, owner in before.items():
+        new_owner = after.get(other_id)
+        if new_owner != owner:
+            affected.update(d for d in (owner, new_owner) if d is not None)
+    return affected

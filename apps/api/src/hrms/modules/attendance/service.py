@@ -3539,8 +3539,11 @@ class PunchService:
         SH-05 — recalculates the day that **owns** the punch (`ownership_service.py`) as well as
         the punch's company-local date. An overnight checkout at 06:00 belongs to the shift that
         started the evening before; before this it only recalculated the checkout's own date, so
-        the shift's day showed a missing checkout until the next sweep. Dates are calculated
-        oldest first, in one SAVEPOINT, so a failure rolls back only this attempt."""
+        the shift's day showed a missing checkout until the next sweep. A new punch can also
+        re-pair a neighbour (an IN at 06:03 takes a night shift's 07:53 OUT for the morning
+        shift), so every date whose owned punches changed is recalculated too; before, the day
+        that lost the punch kept counting it until period close, past the trailing sweep. Dates
+        are calculated oldest first, in one SAVEPOINT, so a failure rolls back only this attempt."""
         from hrms.modules.organisation.service import OrganisationService
 
         targets: set[date] = set()
@@ -3550,12 +3553,9 @@ class PunchService:
                 local_date = punch_time.astimezone(resolve_zoneinfo(company.timezone)).date()
                 targets = {local_date}
                 if punch_id is not None:
-                    owners = await PunchOwnershipService(self._session).owners_near(
-                        company_id, employee_id, local_date
+                    targets |= await PunchOwnershipService(self._session).dates_affected_by(
+                        company_id, employee_id, local_date, punch_id
                     )
-                    owner = owners.get(punch_id)
-                    if owner is not None:
-                        targets.add(owner)
                 day_service = AttendanceDayService(self._session)
                 for target in sorted(targets):
                     if target != local_date and await _is_date_closed(

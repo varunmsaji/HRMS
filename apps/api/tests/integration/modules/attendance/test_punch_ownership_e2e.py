@@ -123,6 +123,43 @@ async def test_overnight_checkout_recalculates_shift_start_date_immediately(
         await _cleanup(company_id=company_id, user_id=user_id)
 
 
+async def test_punch_that_re_pairs_a_neighbour_recalculates_the_day_that_lost_it(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """Regression: night 22:00-06:00 overran to 08:30; a later-recorded 07:00 IN for the 09:00
+    day shift re-pairs that 08:30 OUT onto the next day. Only the new punch's own day was
+    recalculated, so the night kept a PRESENT result built on a checkout it no longer owns
+    until period close. No explicit calculate call here."""
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        eid = (await _build_wired_employee(client, headers))["employee"]["id"]
+        night = await _create_night_shift(client, headers)
+        await _roster(client, headers, eid, "2026-08-10", night["id"])
+        await _punch(client, headers, employee_id=eid, hour=22, minute=0, direction="IN")
+        await _punch(
+            client, headers, employee_id=eid, hour=8, minute=30, direction="OUT", day="2026-08-11"
+        )
+        before = await _stored(client, headers, eid, "2026-08-10")
+        assert before["attendance_status"] == "PRESENT"
+        assert before["missing_punch"] is False
+
+        await _punch(
+            client, headers, employee_id=eid, hour=7, minute=0, direction="IN", day="2026-08-11"
+        )
+
+        night_day = await _stored(client, headers, eid, "2026-08-10")
+        day_day = await _stored(client, headers, eid, "2026-08-11")
+        assert night_day["missing_punch"] is True
+        assert night_day["worked_minutes"] == 0
+        night_ids = set(night_day["computation_snapshot"]["inputs"]["punch_ids"])
+        day_ids = set(day_day["computation_snapshot"]["inputs"]["punch_ids"])
+        assert len(night_ids) == 1 and len(day_ids) == 2
+        assert not night_ids & day_ids
+    finally:
+        await _cleanup_attendance_day(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
 async def test_last_working_day_night_shift_checkout_is_allowed(
     client: AsyncClient, seeded_plan_catalogue: None
 ) -> None:

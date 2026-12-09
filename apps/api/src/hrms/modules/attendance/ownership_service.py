@@ -19,6 +19,7 @@ from hrms.modules.attendance.punch_ownership import (
     DayClaim,
     assign_owners,
     calendar_day_claim,
+    dates_affected_by_punch,
     ownership_span,
     shift_claim,
 )
@@ -175,6 +176,20 @@ class PunchOwnershipService:
         punches = await self._load(company_id, employee_id, claims)
         return assign_owners(
             punches, claims, duplicate_window_seconds=OWNERSHIP_DUPLICATE_WINDOW_SECONDS
+        )
+
+    async def dates_affected_by(
+        self, company_id: UUID, employee_id: UUID, local_date: date, punch_id: UUID
+    ) -> set[date]:
+        """Dates near `local_date` whose owned punches changed when `punch_id` was recorded: its
+        owner, and any day a neighbouring punch moved from or to (`dates_affected_by_punch`)."""
+        claims = await self.claims_around(company_id, employee_id, local_date)
+        punches = await self._load(company_id, employee_id, claims)
+        return dates_affected_by_punch(
+            punches,
+            claims,
+            punch_id,
+            duplicate_window_seconds=OWNERSHIP_DUPLICATE_WINDOW_SECONDS,
         )
 
     async def claimed_by(
