@@ -54,6 +54,7 @@ import {
   type PayRun,
   type PayRunEmployee,
 } from "@/lib/payroll/types";
+import { DateInput } from "@/components/ui/date-input";
 
 type Action = "lock-inputs" | "compute" | "approve" | "finalise" | "mark-paid";
 
@@ -885,8 +886,7 @@ export default function PayRunDetailPage() {
             <DialogDescription>When salaries for this month are paid.</DialogDescription>
           </DialogHeader>
           <FormField id="pay-date" label="Pay date" required error={dialogError ?? undefined}>
-            <Input
-              type="date"
+            <DateInput
               value={payDate}
               onChange={(e) => setPayDate(e.target.value)}
             />

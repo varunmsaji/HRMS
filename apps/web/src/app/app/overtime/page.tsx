@@ -13,7 +13,6 @@ import { PaginationControls } from "@/components/common/pagination-controls";
 import { PageHeader } from "@/components/common/page-header";
 import { ScopeTabs } from "@/components/common/scope-tabs";
 import { OvertimeStatusBadge } from "@/components/overtime/overtime-status-badge";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -46,6 +45,7 @@ import {
   type OvertimeStatus,
 } from "@/lib/overtime/types";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -147,10 +147,10 @@ export default function OvertimePage() {
       <TableContainer>
         <TableToolbar className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <FormField id="overtime-date-from" label="From">
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <DateInput value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
           </FormField>
           <FormField id="overtime-date-to" label="To">
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            <DateInput value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </FormField>
           <FormField id="overtime-status" label="Status">
             <NativeSelect

@@ -8,6 +8,7 @@ import {
   type OnboardingCaseFormErrors,
   type OnboardingCaseFormValues,
 } from "@/lib/onboarding/validate-onboarding";
+import { DateInput } from "@/components/ui/date-input";
 
 interface OnboardingCaseFormProps {
   values: OnboardingCaseFormValues;
@@ -93,8 +94,7 @@ export function OnboardingCaseForm({
             required
             error={errors.proposedJoiningDate}
           >
-            <Input
-              type="date"
+            <DateInput
               value={values.proposedJoiningDate}
               onChange={(e) => update("proposedJoiningDate", e.target.value)}
             />

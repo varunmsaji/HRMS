@@ -27,6 +27,7 @@ import {
   type StatutoryScheme,
   type TdsSlab,
 } from "@/lib/payroll/types";
+import { DateInput } from "@/components/ui/date-input";
 
 const PF_FIELDS: [string, string, "percent" | "money" | "number"][] = [
   ["employee_percent", "Employee contribution (%)", "percent"],
@@ -299,7 +300,7 @@ export function StatutoryRateDialog({
                 </FormField>
               ) : null}
               <FormField id="rate-from" label="Effective from" required>
-                <Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+                <DateInput value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
               </FormField>
             </div>
           ) : null}

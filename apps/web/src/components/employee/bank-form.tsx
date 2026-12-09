@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { PAYMENT_MODE_VALUES, type PaymentMode } from "@/lib/employee/types";
 import { PAYMENT_MODE_LABELS, type BankFormErrors, type BankFormValues } from "@/lib/employee/validate-bank";
+import { DateInput } from "@/components/ui/date-input";
 
 interface BankFormProps {
   values: BankFormValues;
@@ -22,7 +23,7 @@ export function BankForm({ values, errors, onChange, idPrefix = "" }: BankFormPr
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FormField id={id("effectiveFrom")} label="Effective from" required error={errors.effectiveFrom}>
-          <Input type="date" value={values.effectiveFrom} onChange={(e) => update("effectiveFrom", e.target.value)} />
+          <DateInput value={values.effectiveFrom} onChange={(e) => update("effectiveFrom", e.target.value)} />
         </FormField>
         <FormField id={id("paymentMode")} label="Payment mode" required error={errors.paymentMode}>
           <NativeSelect

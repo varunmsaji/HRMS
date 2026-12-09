@@ -47,6 +47,7 @@ import {
   type HolidayFormErrors,
   type HolidayFormValues,
 } from "@/lib/holiday-calendar/validate-holiday";
+import { DateInput } from "@/components/ui/date-input";
 
 export default function HolidayCalendarDetailPage() {
   const params = useParams<{ id: string }>();
@@ -591,8 +592,7 @@ export default function HolidayCalendarDetailPage() {
           <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <FormField id="holiday-date" label="Date" required error={holidayErrors.date}>
-                <Input
-                  type="date"
+                <DateInput
                   value={holidayValues.date}
                   onChange={(e) => setHolidayValues({ ...holidayValues, date: e.target.value })}
                 />
@@ -680,7 +680,7 @@ export default function HolidayCalendarDetailPage() {
           <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <FormField id="edit-holiday-date" label="Date">
-                <Input type="date" value={editHolidayValues.date} disabled />
+                <DateInput value={editHolidayValues.date} disabled />
               </FormField>
               <FormField id="edit-holiday-name" label="Name" required error={editHolidayErrors.name}>
                 <Input

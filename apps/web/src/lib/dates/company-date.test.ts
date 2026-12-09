@@ -4,6 +4,7 @@ import {
   DEFAULT_COMPANY_DATE_FORMAT,
   formatCompanyDate,
   formatCompanyDateInZone,
+  parseCompanyDateInput,
 } from "@/lib/dates/company-date";
 
 describe("formatCompanyDate", () => {
@@ -70,5 +71,31 @@ describe("formatCompanyDateInZone", () => {
   it("returns an em dash for a missing or unparseable instant", () => {
     expect(formatCompanyDateInZone(null, "Asia/Kolkata")).toBe("—");
     expect(formatCompanyDateInZone("yesterday", "Asia/Kolkata")).toBe("—");
+  });
+});
+
+describe("parseCompanyDateInput", () => {
+  it("reads the company pattern with any common separator", () => {
+    expect(parseCompanyDateInput("01/02/2027", "DD/MM/YYYY")).toBe("2027-02-01");
+    expect(parseCompanyDateInput("1-2-2027", "DD/MM/YYYY")).toBe("2027-02-01");
+    expect(parseCompanyDateInput("01.02.2027", "DD/MM/YYYY")).toBe("2027-02-01");
+    expect(parseCompanyDateInput("02/01/2027", "MM/DD/YYYY")).toBe("2027-02-01");
+    expect(parseCompanyDateInput("2027/02/01", "YYYY/MM/DD")).toBe("2027-02-01");
+  });
+
+  it("always accepts ISO", () => {
+    expect(parseCompanyDateInput("2027-02-01", "DD/MM/YYYY")).toBe("2027-02-01");
+  });
+
+  it("rejects partial, impossible and blank input", () => {
+    expect(parseCompanyDateInput("01/02/202", "DD/MM/YYYY")).toBeNull();
+    expect(parseCompanyDateInput("31/02/2027", "DD/MM/YYYY")).toBeNull();
+    expect(parseCompanyDateInput("2027-02-30", "DD/MM/YYYY")).toBeNull();
+    expect(parseCompanyDateInput("", "DD/MM/YYYY")).toBeNull();
+    expect(parseCompanyDateInput("tomorrow", "DD/MM/YYYY")).toBeNull();
+  });
+
+  it("falls back to DD/MM/YYYY for an unsupported pattern", () => {
+    expect(parseCompanyDateInput("01/02/2027", "nonsense")).toBe("2027-02-01");
   });
 });

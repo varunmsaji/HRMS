@@ -5,7 +5,6 @@ import { EmployeeSelect } from "@/components/employee/employee-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -25,6 +24,7 @@ import {
   coverageRowLabel,
   type PolicyCoverage,
 } from "@/lib/policy-assignment/types";
+import { DateInput } from "@/components/ui/date-input";
 
 /** For one employee on one date: which policy applies for each type, and why. */
 export function CheckEmployeePanel({
@@ -66,7 +66,7 @@ export function CheckEmployeePanel({
               <EmployeeSelect directory={directory} value={employeeId} onChange={setEmployeeId} />
             </FormField>
             <FormField id="check-date" label="Date" required>
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <DateInput value={date} onChange={(e) => setDate(e.target.value)} />
             </FormField>
           </div>
           <Button type="button" onClick={() => void handleCheck()} disabled={loading}>

@@ -55,6 +55,7 @@ import {
   type SalaryStructureLine,
   type SalaryStructureVersion,
 } from "@/lib/payroll/types";
+import { DateInput } from "@/components/ui/date-input";
 
 function describeLine(line: SalaryStructureLine, components: SalaryComponent[]): string {
   const base = components.find((c) => c.id === line.base_salary_component_id);
@@ -400,8 +401,7 @@ export default function SalaryStructureDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <FormField id="publish-date" label="Effective from" required>
-            <Input
-              type="date"
+            <DateInput
               value={publishDate}
               onChange={(e) => setPublishDate(e.target.value)}
             />

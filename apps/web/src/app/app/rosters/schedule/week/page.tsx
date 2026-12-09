@@ -39,6 +39,7 @@ import {
   shiftTone,
   useShiftSchedules,
 } from "@/components/shift-roster/shift-style";
+import { DateInput } from "@/components/ui/date-input";
 
 interface ShiftOption {
   id: string;
@@ -339,8 +340,7 @@ export default function RosterGridPage() {
       <div className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-elevation-1">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <FormField id="grid-start" label="Go to date">
-          <Input
-            type="date"
+          <DateInput
             value={start}
             onChange={(e) => e.target.value && setStart(e.target.value)}
           />

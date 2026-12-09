@@ -55,6 +55,7 @@ import {
   type ScopeType,
 } from "@/lib/policy-assignment/types";
 import type { ProposedChange } from "@/lib/work-calendar/change-impact";
+import { DateInput } from "@/components/ui/date-input";
 
 interface NamedOption {
   id: string;
@@ -493,8 +494,7 @@ export function SetPoliciesPanel({
         <Card>
           <CardContent className="grid grid-cols-1 items-end gap-4 pt-6 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
             <FormField id="set-effective-from" label="Effective from" required>
-              <Input
-                type="date"
+              <DateInput
                 value={effectiveFrom}
                 onChange={(e) => setEffectiveFrom(e.target.value)}
               />

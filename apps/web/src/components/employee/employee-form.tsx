@@ -8,6 +8,7 @@ import {
   type EmployeeFormErrors,
   type EmployeeFormValues,
 } from "@/lib/employee/validate-employee";
+import { DateInput } from "@/components/ui/date-input";
 
 interface EmployeeFormProps {
   values: EmployeeFormValues;
@@ -44,8 +45,7 @@ export function EmployeeForm({ values, errors, onChange, idPrefix = "" }: Employ
         <h3 className="text-sm font-medium text-foreground">Personal details</h3>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField id={id("dateOfBirth")} label="Date of birth" error={errors.dateOfBirth}>
-            <Input
-              type="date"
+            <DateInput
               value={values.dateOfBirth}
               onChange={(e) => update("dateOfBirth", e.target.value)}
             />

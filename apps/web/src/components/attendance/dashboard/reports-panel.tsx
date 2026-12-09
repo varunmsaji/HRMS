@@ -38,6 +38,7 @@ import type { AttendanceDay } from "@/lib/attendance/types";
 import { overtimePending, overtimeTotals, REPORT_BASIS, tallyByEmployee } from "@/lib/attendance/report-basis";
 import { OVERTIME_DAY_CLASS_LABELS, OVERTIME_STATUS_LABELS, type OvertimeDayClass, type OvertimeRecord } from "@/lib/overtime/types";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 const PAGE_SIZE = 15;
 
@@ -251,11 +252,11 @@ function PeriodExport({
     <div role="group" aria-label={`Export ${label} for a period`} className="flex flex-wrap items-end gap-2 rounded-md border border-border bg-surface-secondary/40 p-3">
       <div className="space-y-1">
         <label htmlFor="att-export-from" className="text-xs text-foreground-muted">From</label>
-        <Input id="att-export-from" type="date" max={today} value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
+        <DateInput id="att-export-from" max={today} value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
       </div>
       <div className="space-y-1">
         <label htmlFor="att-export-to" className="text-xs text-foreground-muted">To</label>
-        <Input id="att-export-to" type="date" max={today} value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
+        <DateInput id="att-export-to" max={today} value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
       </div>
       <div className="space-y-1">
         <label htmlFor="att-export-format" className="text-xs text-foreground-muted">Format</label>

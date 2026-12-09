@@ -18,6 +18,7 @@ import {
 import type { Grade } from "@/lib/grade/types";
 import { shiftOptionLabel } from "@/lib/shift/label";
 import type { Shift } from "@/lib/shift/types";
+import { DateInput } from "@/components/ui/date-input";
 
 interface AssignmentFormProps {
   values: AssignmentFormValues;
@@ -74,8 +75,7 @@ export function AssignmentForm({
             </NativeSelect>
           </FormField>
           <FormField id={id("effectiveFrom")} label="Effective from" required error={errors.effectiveFrom}>
-            <Input
-              type="date"
+            <DateInput
               value={values.effectiveFrom}
               onChange={(e) => update("effectiveFrom", e.target.value)}
             />

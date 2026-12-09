@@ -44,6 +44,7 @@ import {
   type SalaryComponent,
   type SalaryStructure,
 } from "@/lib/payroll/types";
+import { DateInput } from "@/components/ui/date-input";
 
 const PREVIEW_DELAY_MS = 400;
 /** A company template applies to every date, like the ones every company starts with. */
@@ -476,9 +477,8 @@ export function SalarySetupEditor({
             <label htmlFor="setup-effective-from" className={label}>
               Effective from
             </label>
-            <Input
+            <DateInput
               id="setup-effective-from"
-              type="date"
               className="h-9"
               aria-invalid={flag(missing.effectiveFrom)}
               value={effectiveFrom}

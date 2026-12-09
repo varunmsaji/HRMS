@@ -174,7 +174,7 @@ describe("attendance policy detail", () => {
     render(<AttendancePolicyDetailPage />);
     await user.click(await screen.findByRole("button", { name: "Publish…" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByLabelText(/Rules start on/)).toHaveValue("2027-06-01");
+    expect(within(dialog).getByLabelText(/Rules start on/)).toHaveValue("01/06/2027");
     await user.click(within(dialog).getByRole("button", { name: "Publish" }));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith(

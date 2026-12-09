@@ -25,6 +25,7 @@ import {
   type ScopeType,
 } from "@/lib/policy-assignment/types";
 import { usePolicyFollowers } from "@/lib/policy-assignment/use-policy-followers";
+import { DateInput } from "@/components/ui/date-input";
 
 export interface PublishAssignment {
   scopeType: ScopeType;
@@ -150,8 +151,7 @@ export function PublishAssignDialog({
           </DialogDescription>
         </DialogHeader>
         <FormField id="publish-effective-from" label="Rules start on" required>
-          <Input
-            type="date"
+          <DateInput
             value={effectiveFrom}
             onChange={(e) => setEffectiveFrom(e.target.value)}
           />

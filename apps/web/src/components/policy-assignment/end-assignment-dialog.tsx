@@ -11,9 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api/client";
 import { describeApiError } from "@/lib/api/errors";
+import { DateInput } from "@/components/ui/date-input";
 
 export interface EndTarget {
   assignmentId: string;
@@ -72,8 +72,7 @@ export function EndAssignmentDialog({
           </DialogDescription>
         </DialogHeader>
         <FormField id="end-assignment-date" label="Last day" required>
-          <Input
-            type="date"
+          <DateInput
             min={target.effectiveFrom}
             value={lastDay}
             onChange={(e) => setLastDay(e.target.value)}

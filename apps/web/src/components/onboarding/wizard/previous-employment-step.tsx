@@ -6,6 +6,7 @@ import {
   type PreviousEmploymentFormValues,
   type PreviousEmploymentRowValues,
 } from "@/lib/onboarding/public-wizard";
+import { DateInput } from "@/components/ui/date-input";
 
 interface PreviousEmploymentStepProps {
   values: PreviousEmploymentFormValues;
@@ -65,15 +66,13 @@ export function PreviousEmploymentStep({ values, errors, onChange }: PreviousEmp
               />
             </FormField>
             <FormField id={`prev-emp-${index}-from`} label="From date" required>
-              <Input
-                type="date"
+              <DateInput
                 value={row.fromDate}
                 onChange={(e) => updateRow(index, { fromDate: e.target.value })}
               />
             </FormField>
             <FormField id={`prev-emp-${index}-to`} label="To date">
-              <Input
-                type="date"
+              <DateInput
                 value={row.toDate}
                 onChange={(e) => updateRow(index, { toDate: e.target.value })}
               />

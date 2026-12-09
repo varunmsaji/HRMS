@@ -12,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -36,6 +35,7 @@ import {
   type ImpactPreview,
   type ProposedChange,
 } from "@/lib/work-calendar/change-impact";
+import { DateInput } from "@/components/ui/date-input";
 
 const MAX_ROWS_SHOWN = 100;
 const MAX_LEAVE_SHOWN = 10;
@@ -149,8 +149,7 @@ export function ChangeImpactDialog({ change, title, onApplied, onClose }: Props)
           <div>
             <label className="text-xs font-medium text-foreground-secondary">
               Preview from
-              <Input
-                type="date"
+              <DateInput
                 value={windowFrom}
                 onChange={(e) => setWindowFrom(e.target.value)}
                 className="mt-1"
@@ -163,8 +162,7 @@ export function ChangeImpactDialog({ change, title, onApplied, onClose }: Props)
           <div>
             <label className="text-xs font-medium text-foreground-secondary">
               Preview to
-              <Input
-                type="date"
+              <DateInput
                 value={windowTo}
                 onChange={(e) => setWindowTo(e.target.value)}
                 className="mt-1"

@@ -12,7 +12,6 @@ import { ProportionBar } from "@/components/attendance/dashboard/charts";
 import { SectionCard } from "@/components/attendance/dashboard/section-card";
 import { useWorkforceOverview } from "@/components/dashboard/use-workforce-overview";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { formatClockTime } from "@/lib/attendance/format";
 import {
@@ -23,6 +22,7 @@ import {
   type AttendanceBuckets,
 } from "@/lib/dashboard/overview";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 interface Option {
   id: string;
@@ -102,8 +102,7 @@ export function WorkforceOverview({ today, timezone, departments, branches }: Pr
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-xs text-foreground-secondary">
           Date
-          <Input
-            type="date"
+          <DateInput
             value={date || today}
             max={today}
             onChange={(e) => setDate(e.target.value)}

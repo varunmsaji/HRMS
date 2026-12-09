@@ -27,6 +27,7 @@ import {
   type LeaveApplicationFormValues,
 } from "@/lib/leave-application/validate-leave-application";
 import type { LeaveType } from "@/lib/leave-type/types";
+import { DateInput } from "@/components/ui/date-input";
 
 const HALF_DAY_LABELS: Record<string, string> = {
   FIRST_HALF: "First half",
@@ -183,8 +184,7 @@ export function LeaveApplicationDialog({
 
           <div className="grid grid-cols-2 gap-4">
             <FormField id="leave-application-start" label="Start date" required error={errors.startDate}>
-              <Input
-                type="date"
+              <DateInput
                 value={values.startDate}
                 onChange={(e) =>
                   setValues((c) => ({
@@ -196,8 +196,7 @@ export function LeaveApplicationDialog({
               />
             </FormField>
             <FormField id="leave-application-end" label="End date" required error={errors.endDate}>
-              <Input
-                type="date"
+              <DateInput
                 value={values.endDate}
                 onChange={(e) => setValues((c) => ({ ...c, endDate: e.target.value }))}
               />
@@ -256,8 +255,7 @@ export function LeaveApplicationDialog({
             label="Expected delivery date"
             description="Optional — for maternity leave, informational only."
           >
-            <Input
-              type="date"
+            <DateInput
               value={values.expectedDeliveryDate}
               onChange={(e) => setValues((c) => ({ ...c, expectedDeliveryDate: e.target.value }))}
             />

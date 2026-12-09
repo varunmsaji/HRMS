@@ -17,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -39,6 +38,7 @@ import {
   type AutomationTemplate,
   type RunStatus,
 } from "@/lib/automation/types";
+import { DateInput } from "@/components/ui/date-input";
 
 const PAGE_SIZE = 20;
 type Kind = "subject" | "sweep" | "all";
@@ -173,8 +173,7 @@ export function HistoryPanel({
       <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filter by date">
         <label className="space-y-1 text-xs font-medium text-foreground-secondary">
           From
-          <Input
-            type="date"
+          <DateInput
             value={dateFrom}
             max={dateTo || undefined}
             onChange={(e) => filter<string>(setDateFrom)(e.target.value)}
@@ -182,8 +181,7 @@ export function HistoryPanel({
         </label>
         <label className="space-y-1 text-xs font-medium text-foreground-secondary">
           To
-          <Input
-            type="date"
+          <DateInput
             value={dateTo}
             min={dateFrom || undefined}
             onChange={(e) => filter<string>(setDateTo)(e.target.value)}

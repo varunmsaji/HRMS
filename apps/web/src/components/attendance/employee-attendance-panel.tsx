@@ -17,7 +17,6 @@ import { LoadingState } from "@/components/common/loading-state";
 import { useToast } from "@/components/common/toast";
 import { Button } from "@/components/ui/button";
 import { HorizontalScroll } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError } from "@/lib/api/errors";
 import { summarizeMonth } from "@/lib/attendance/dashboard";
@@ -26,6 +25,7 @@ import type { AttendanceDay, Punch } from "@/lib/attendance/types";
 import { businessToday, formatClockTime, formatMinutes } from "@/lib/attendance/format";
 import { useAuth } from "@/lib/auth/auth-context";
 import { usePermissions } from "@/lib/auth/use-permissions";
+import { DateInput } from "@/components/ui/date-input";
 
 interface EmployeeAttendancePanelProps {
   employeeId: string;
@@ -154,10 +154,10 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
             ))}
           </div>
           <FormField id="att-panel-from" label="From" className="w-40">
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <DateInput value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
           </FormField>
           <FormField id="att-panel-to" label="To" className="w-40">
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            <DateInput value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </FormField>
         </div>
         <div className="flex items-center gap-2">

@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { TAX_REGIME_VALUES, type TaxRegime } from "@/lib/employee/types";
 import type { StatutoryFormErrors, StatutoryFormValues } from "@/lib/employee/validate-statutory";
+import { DateInput } from "@/components/ui/date-input";
 
 interface StatutoryFormProps {
   values: StatutoryFormValues;
@@ -52,7 +53,7 @@ export function StatutoryForm({ values, errors, onChange, idPrefix = "" }: Statu
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FormField id={id("effectiveFrom")} label="Effective from" required error={errors.effectiveFrom}>
-          <Input type="date" value={values.effectiveFrom} onChange={(e) => update("effectiveFrom", e.target.value)} />
+          <DateInput value={values.effectiveFrom} onChange={(e) => update("effectiveFrom", e.target.value)} />
         </FormField>
         <FormField id={id("taxRegime")} label="Tax regime" required error={errors.taxRegime}>
           <NativeSelect

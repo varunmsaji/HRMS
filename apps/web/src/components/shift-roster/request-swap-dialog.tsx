@@ -6,12 +6,12 @@ import { FormField } from "@/components/common/form-field";
 import { useToast } from "@/components/common/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api/client";
 import { describeApiError } from "@/lib/api/errors";
 import type { SwapCandidate } from "@/lib/shift-roster/schedule";
+import { DateInput } from "@/components/ui/date-input";
 
 /** An employee asks a colleague to swap shifts on one day (`POST /v1/rosters/swap-requests/mine`).
  * The colleague then agrees and a manager approves. Only colleagues on a different published shift
@@ -99,7 +99,7 @@ function SwapForm({ today, onClose, onRequested }: { today: string; onClose: () 
     <>
       <div className="space-y-4">
         <FormField id="swap-date" label="Day" description="You must both have a different published shift on this day.">
-          <Input type="date" min={today} value={date} onChange={(e) => e.target.value && changeDate(e.target.value)} />
+          <DateInput min={today} value={date} onChange={(e) => e.target.value && changeDate(e.target.value)} />
         </FormField>
         <FormField id="swap-with" label="Swap with">
           <NativeSelect value={counterpartId} onChange={(e) => setCounterpartId(e.target.value)} disabled={candidates === null}>

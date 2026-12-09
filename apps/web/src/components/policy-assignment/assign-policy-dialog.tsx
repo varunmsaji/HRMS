@@ -30,6 +30,7 @@ import {
   type ScopeType,
 } from "@/lib/policy-assignment/types";
 import type { ProposedChange } from "@/lib/work-calendar/change-impact";
+import { DateInput } from "@/components/ui/date-input";
 
 /** Make one more group follow a policy, from the policy's own screen. Work calendars and
  * weekly-off patterns change day types, so for them this hands over to the impact preview.
@@ -195,8 +196,7 @@ export function AssignPolicyDialog({
           </p>
         ) : null}
         <FormField id="assign-effective-from" label="Starts on" required>
-          <Input
-            type="date"
+          <DateInput
             value={effectiveFrom}
             onChange={(e) => setEffectiveFrom(e.target.value)}
           />
