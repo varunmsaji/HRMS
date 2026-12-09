@@ -291,16 +291,22 @@ def dates_affected_by_punch(
     recalculated, not only the new punch's owner.
 
     Returns the new punch's owner plus the old and new owner of every other punch whose owner
-    differs with and without it. Orphans (None) are left out."""
+    differs with and without it (`dates_with_changed_owners`). Orphans (None) are left out."""
     others = [x for x in punches if x.id != punch_id]
     before = assign_owners(others, claims, duplicate_window_seconds=duplicate_window_seconds)
     after = assign_owners(punches, claims, duplicate_window_seconds=duplicate_window_seconds)
-    affected: set[date] = set()
-    new_punch_owner = after.get(punch_id)
-    if new_punch_owner is not None:
-        affected.add(new_punch_owner)
-    for other_id, owner in before.items():
-        new_owner = after.get(other_id)
-        if new_owner != owner:
-            affected.update(d for d in (owner, new_owner) if d is not None)
-    return affected
+    return dates_with_changed_owners(before, after)
+
+
+def dates_with_changed_owners(
+    before: dict[UUID, date | None], after: dict[UUID, date | None]
+) -> set[date]:
+    """The old and the new owner of every punch whose owner differs between two `assign_owners`
+    results. A punch present in only one of them (added, superseded) counts as moving from or
+    to no owner. Orphans (None) are left out."""
+    changed: set[date] = set()
+    for punch_id in before.keys() | after.keys():
+        old, new = before.get(punch_id), after.get(punch_id)
+        if old != new:
+            changed.update(d for d in (old, new) if d is not None)
+    return changed

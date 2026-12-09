@@ -12,6 +12,7 @@ from hrms.modules.attendance.punch_ownership import (
     build_sessions,
     calendar_day_claim,
     dates_affected_by_punch,
+    dates_with_changed_owners,
     shift_claim,
 )
 
@@ -382,3 +383,12 @@ def test_overnight_checkout_affects_the_shift_start_date() -> None:
 def test_orphan_punch_that_moves_nothing_affects_no_day() -> None:
     claims = [fixed(0, 9, 18)]
     assert affected([p(0, 9, 0, "IN"), p(0, 18, 0, "OUT")], claims, p(3, 3, 0, "IN")) == set()
+
+
+def test_changed_owners_reports_both_dates_of_a_moved_punch_and_skips_orphans() -> None:
+    a, b, c, gone, new = (uuid4() for _ in range(5))
+    nxt = D + timedelta(days=1)
+    before = {a: D, b: D, c: None, gone: nxt}
+    after = {a: D, b: nxt, c: None, new: None}
+    assert dates_with_changed_owners(before, after) == {D, nxt}
+    assert dates_with_changed_owners(before, before) == set()
