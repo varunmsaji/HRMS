@@ -44,6 +44,8 @@ logs/
 
 # Test / coverage
 coverage/
+# ...but not the Shift Rosters "Coverage" route, which is app source
+!apps/web/src/app/app/rosters/coverage/
 .nyc_output/
 test-results/
 apps/web/e2e/.artifacts/
