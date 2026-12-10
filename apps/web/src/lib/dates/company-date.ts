@@ -85,3 +85,40 @@ export function formatCompanyDateInZone(
   if (!isValidYmd(year, month, day)) return "—";
   return applyPattern(year, month, day, pattern);
 }
+
+/**
+ * Reads a date a person typed, in the company pattern (any of `/ - . space` as separators,
+ * one- or two-digit day/month) or ISO `YYYY-MM-DD`. Returns ISO `YYYY-MM-DD`, or `null` unless
+ * the text is a complete, real calendar date with a four-digit year — so a half-typed
+ * "01/02/202" never becomes year 202.
+ */
+export function parseCompanyDateInput(
+  text: string | null | undefined,
+  pattern: string | null | undefined = DEFAULT_COMPANY_DATE_FORMAT,
+): string | null {
+  const value = (text ?? "").trim();
+  if (!value) return null;
+  const toIso = (year: number, month: number, day: number) =>
+    isValidYmd(year, month, day)
+      ? `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+      : null;
+
+  const iso = DATE_ONLY.exec(value);
+  if (iso) return toIso(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  const order: Array<"Y" | "M" | "D"> = [];
+  const source = resolvePattern(pattern)
+    .replace(/YYYY|DD|MM/gi, (token) => {
+      const upper = token.toUpperCase();
+      order.push(upper === "YYYY" ? "Y" : upper === "DD" ? "D" : "M");
+      return upper === "YYYY" ? "(\\d{4})" : "(\\d{1,2})";
+    })
+    .replace(/[^()\\d{},1-4]+/g, "[\\/\\-. ]+");
+  const match = new RegExp(`^${source}$`).exec(value);
+  if (!match || order.length !== 3) return null;
+  const parts: Record<string, number> = {};
+  order.forEach((key, index) => {
+    parts[key] = Number(match[index + 1]);
+  });
+  return toIso(parts.Y, parts.M, parts.D);
+}

@@ -11,6 +11,8 @@ from hrms.modules.attendance.punch_ownership import (
     assign_owners,
     build_sessions,
     calendar_day_claim,
+    dates_affected_by_punch,
+    dates_with_changed_owners,
     shift_claim,
 )
 
@@ -350,3 +352,43 @@ def test_no_owned_pair_outlasts_its_days_window() -> None:
             )
             for _in, out in pair_punches(kept).pairs:
                 assert out.punch_time < claim.window_end
+
+
+def affected(punches: list[PunchData], claims: list[DayClaim], new: PunchData) -> set[date]:
+    return dates_affected_by_punch([*punches, new], claims, new.id, duplicate_window_seconds=60)
+
+
+def test_new_punch_that_re_pairs_a_neighbour_affects_the_day_that_lost_it() -> None:
+    """Night 21:00-06:00 overran to 07:53; an IN at 06:03 for the 06:00-15:00 morning shift
+    takes the 07:53 OUT. The night's date loses it, so it must be recalculated too."""
+    claims = [fixed(0, 21, 6), fixed(1, 6, 15), fixed(2, 9, 18)]
+    nxt = D + timedelta(days=1)
+    night_in, late_out = p(0, 21, 55, "IN"), p(1, 7, 53, "OUT")
+    assert owners([night_in, late_out], claims) == [D, D]
+    morning_in = p(1, 6, 3, "IN")
+    assert affected([night_in, late_out], claims, morning_in) == {D, nxt}
+
+
+def test_new_punch_that_moves_nothing_affects_only_its_own_day() -> None:
+    claims = [fixed(d, 9, 18) for d in range(-1, 3)]
+    earlier = [p(-1, 9, 0, "IN"), p(-1, 18, 0, "OUT"), p(0, 9, 0, "IN")]
+    assert affected(earlier, claims, p(0, 18, 5, "OUT")) == {D}
+
+
+def test_overnight_checkout_affects_the_shift_start_date() -> None:
+    claims = [fixed(0, 22, 6), fixed(1, 22, 6)]
+    assert affected([p(0, 22, 0, "IN")], claims, p(1, 6, 0, "OUT")) == {D}
+
+
+def test_orphan_punch_that_moves_nothing_affects_no_day() -> None:
+    claims = [fixed(0, 9, 18)]
+    assert affected([p(0, 9, 0, "IN"), p(0, 18, 0, "OUT")], claims, p(3, 3, 0, "IN")) == set()
+
+
+def test_changed_owners_reports_both_dates_of_a_moved_punch_and_skips_orphans() -> None:
+    a, b, c, gone, new = (uuid4() for _ in range(5))
+    nxt = D + timedelta(days=1)
+    before = {a: D, b: D, c: None, gone: nxt}
+    after = {a: D, b: nxt, c: None, new: None}
+    assert dates_with_changed_owners(before, after) == {D, nxt}
+    assert dates_with_changed_owners(before, before) == set()

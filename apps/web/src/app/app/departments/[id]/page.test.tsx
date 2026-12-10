@@ -213,4 +213,35 @@ describe("DepartmentDetailPage", () => {
     );
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ variant: "success" }));
   });
+
+  it("shows the branch, the parent path and sub-departments as links", async () => {
+    const parent: Department = { ...sampleDepartment, id: "dept-0", name: "Technology" };
+    const child: Department = { ...sampleDepartment, id: "dept-2", name: "Platform Team", parent_id: "dept-1" };
+    const department: Department = { ...sampleDepartment, branch_id: sampleBranch.id, parent_id: "dept-0" };
+    mockLoad(department, [sampleBranch], [parent, department, child]);
+    render(<DepartmentDetailPage />);
+
+    await screen.findByRole("heading", { name: "Engineering" });
+    expect(screen.getByRole("link", { name: sampleBranch.name })).toHaveAttribute(
+      "href",
+      `/app/branches/${sampleBranch.id}`,
+    );
+    const parentLinks = screen.getAllByRole("link", { name: "Technology" });
+    expect(parentLinks.length).toBe(2);
+    parentLinks.forEach((link) => expect(link).toHaveAttribute("href", "/app/departments/dept-0"));
+    expect(screen.getByRole("link", { name: "Platform Team" })).toHaveAttribute(
+      "href",
+      "/app/departments/dept-2",
+    );
+  });
+
+  it("explains a top-level department with no head or sub-departments", async () => {
+    mockLoad(sampleDepartment);
+    render(<DepartmentDetailPage />);
+
+    await screen.findByRole("heading", { name: "Engineering" });
+    expect(screen.getByText("Top-level department")).toBeInTheDocument();
+    expect(screen.getByText("No head assigned")).toBeInTheDocument();
+    expect(screen.getByText("No sub-departments")).toBeInTheDocument();
+  });
 });

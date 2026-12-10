@@ -6,7 +6,6 @@ import { useState } from "react";
 import { EmployeePicker } from "@/components/attendance/dashboard/employee-picker";
 import { Collapse } from "@/components/common/collapse";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -28,6 +27,7 @@ import {
 } from "@/lib/attendance/dashboard";
 import type { GroupOption } from "@/lib/attendance/insights";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 export interface FilterLookups {
   employees: EmployeeLite[];
@@ -276,18 +276,16 @@ export function AttendanceToolbar({ filters, range, today, lookups, onChange, on
         {filters.preset === "custom" ? (
           <div className="flex items-end gap-2">
             <Field id="att-filter-from" label="From">
-              <Input
+              <DateInput
                 id="att-filter-from"
-                type="date"
                 max={today}
                 value={range.from}
                 onChange={(e) => onChange({ from: e.target.value, to: range.to })}
               />
             </Field>
             <Field id="att-filter-to" label="To">
-              <Input
+              <DateInput
                 id="att-filter-to"
-                type="date"
                 max={today}
                 value={range.to}
                 onChange={(e) => onChange({ from: range.from, to: e.target.value })}

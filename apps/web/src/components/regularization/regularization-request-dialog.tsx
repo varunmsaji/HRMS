@@ -31,6 +31,7 @@ import {
   type RegularizationFormErrors,
   type RegularizationFormValues,
 } from "@/lib/regularization/validate-regularization";
+import { DateInput } from "@/components/ui/date-input";
 
 interface ShiftOption {
   id: string;
@@ -177,8 +178,7 @@ export function RegularizationRequestDialog({
             required
             error={errors.attendanceDate}
           >
-            <Input
-              type="date"
+            <DateInput
               value={values.attendanceDate}
               disabled={Boolean(attendanceDate)}
               onChange={(e) => setValues((c) => ({ ...c, attendanceDate: e.target.value }))}

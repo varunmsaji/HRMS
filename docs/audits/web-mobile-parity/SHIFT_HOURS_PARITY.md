@@ -4,6 +4,8 @@ Audit date: 29 Nov 2026. No code was changed. The working tree was not staged, c
 
 ## Status
 
+> **Updated 7 Dec 2026.** The work below is now committed: API fields in `074cf1f`, web label and pick-list changes in `620d1e6`, mobile contract fixtures in `1e26ec7`. It is on `origin/test`, not on `main`. Mobile has the fixtures but no label code. Whether the running API the phone uses returns the fields is unverified. The text that follows is the 29 Nov description.
+
 **Not released.** Branch `test` at `2cc4790` does not contain this behaviour. It is uncommitted local work.
 
 Tracked modifications (not committed):

@@ -18,7 +18,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
@@ -44,6 +43,7 @@ import {
 } from "@/lib/employee/validate-employment";
 import type { LegalEntity } from "@/lib/legal-entity/types";
 import { reportedFallback } from "@/lib/observability/report-client-error";
+import { DateInput } from "@/components/ui/date-input";
 
 interface EmploymentPanelProps {
   employeeId: string;
@@ -439,8 +439,7 @@ export function EmploymentPanel({ employeeId }: EmploymentPanelProps) {
               </NativeSelect>
             </FormField>
             <FormField id="hire-joining-date" label="Joining date" required error={hireErrors.joiningDate}>
-              <Input
-                type="date"
+              <DateInput
                 value={hireValues.joiningDate}
                 onChange={(e) => setHireValues({ ...hireValues, joiningDate: e.target.value })}
               />
@@ -468,8 +467,7 @@ export function EmploymentPanel({ employeeId }: EmploymentPanelProps) {
               description="Optional. The last day of probation. Leave policies that don't accrue during probation earn nothing up to this date. Filled in automatically when the employee is confirmed."
               error={hireErrors.probationEndDate}
             >
-              <Input
-                type="date"
+              <DateInput
                 value={hireValues.probationEndDate}
                 onChange={(e) => setHireValues({ ...hireValues, probationEndDate: e.target.value })}
               />
@@ -532,8 +530,7 @@ export function EmploymentPanel({ employeeId }: EmploymentPanelProps) {
               description="Optional. The last day of probation. Leave policies that don't accrue during probation earn nothing up to this date. Filled in automatically when the employee is confirmed."
               error={editErrors.probationEndDate}
             >
-              <Input
-                type="date"
+              <DateInput
                 value={editValues.probationEndDate}
                 onChange={(e) => setEditValues({ ...editValues, probationEndDate: e.target.value })}
               />
@@ -560,8 +557,7 @@ export function EmploymentPanel({ employeeId }: EmploymentPanelProps) {
             employment episode (rehire) can be created later if they return.
           </p>
           <FormField id="terminate-lwd" label="Last working day" required error={terminateErrors.lastWorkingDay}>
-            <Input
-              type="date"
+            <DateInput
               value={terminateValues.lastWorkingDay}
               onChange={(e) => setTerminateValues({ lastWorkingDay: e.target.value })}
             />

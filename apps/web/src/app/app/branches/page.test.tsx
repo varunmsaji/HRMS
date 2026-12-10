@@ -111,7 +111,8 @@ describe("BranchesPage", () => {
 
     expect(await screen.findByText("HQ Branch")).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
-    expect(screen.getByText(/Acme Technologies Pvt Ltd · Bengaluru/)).toBeInTheDocument();
+    expect(screen.getByText("Acme Technologies Pvt Ltd")).toBeInTheDocument();
+    expect(screen.getByText(/Bengaluru/)).toBeInTheDocument();
   });
 
   it("shows an error state when loading fails with forbidden", async () => {

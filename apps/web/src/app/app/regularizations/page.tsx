@@ -16,7 +16,6 @@ import { RegularizationDecisionCenter } from "@/components/regularization/decisi
 import { RegularizationRequestDialog } from "@/components/regularization/regularization-request-dialog";
 import { RegularizationStatusBadge } from "@/components/regularization/regularization-status-badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -50,6 +49,7 @@ import {
   type RegularizationType,
 } from "@/lib/regularization/types";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -176,10 +176,10 @@ export default function RegularizationsPage() {
       <TableContainer>
         <TableToolbar className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <FormField id="regularizations-date-from" label="From">
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <DateInput value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
           </FormField>
           <FormField id="regularizations-date-to" label="To">
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            <DateInput value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </FormField>
           <FormField id="regularizations-status" label="Status">
             <NativeSelect

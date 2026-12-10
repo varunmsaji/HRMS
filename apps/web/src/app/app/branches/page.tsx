@@ -1,17 +1,17 @@
 "use client";
 
-import { Building, Plus } from "lucide-react";
-import Link from "next/link";
+import { Building, MapPin, Navigation, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { BranchForm } from "@/components/branch/branch-form";
+import { StatusBadge } from "@/components/common/detail-view";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { FormField } from "@/components/common/form-field";
+import { EmptyCell, EntityCell, ListSummary } from "@/components/common/list-view";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,12 +36,14 @@ import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
 import type { Branch } from "@/lib/branch/types";
 import {
   EMPTY_BRANCH_FORM_VALUES,
+  INDIA_STATE_CODES,
   buildCreatePayload,
   validateBranchForm,
   type BranchFormErrors,
   type BranchFormValues,
 } from "@/lib/branch/validate-branch";
 import type { CompanyProfile } from "@/lib/company/types";
+import { distanceLabel } from "@/lib/display/format";
 import type { LegalEntity } from "@/lib/legal-entity/types";
 import { reportedFallback } from "@/lib/observability/report-client-error";
 
@@ -207,6 +209,22 @@ export default function BranchesPage() {
         }
       />
 
+      {!loading && !error && branches && branches.length > 0 ? (
+        <ListSummary
+          items={[
+            { label: branches.length === 1 ? "branch" : "branches", value: branches.length },
+            { label: "active", value: branches.filter((b) => b.is_active).length, tone: "success" },
+            ...(branches.some((b) => !b.is_active)
+              ? [{ label: "inactive", value: branches.filter((b) => !b.is_active).length, tone: "muted" as const }]
+              : []),
+            {
+              label: "with geofence",
+              value: branches.filter((b) => b.latitude && b.longitude).length,
+            },
+          ]}
+        />
+      ) : null}
+
       <TableContainer>
         {loading ? <LoadingState label="Loading branches…" /> : null}
 
@@ -258,36 +276,66 @@ export default function BranchesPage() {
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Branch</TableHead>
-                <TableHead>Company / City</TableHead>
+                <TableHead>Company</TableHead>
+                <TableHead>Location</TableHead>
+                <TableHead>Geofence</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead align="right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {branches.map((branch) => (
-                <TableRow key={branch.id}>
-                  <TableCell>
-                    <Link
-                      href={`/app/branches/${branch.id}`}
-                      className="font-medium text-foreground hover:text-primary hover:underline"
-                    >
-                      {branch.name}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-xs text-foreground-secondary">
-                    {legalEntityName(branch.legal_entity_id)}
-                    {branch.city ? ` · ${branch.city}` : ""}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={branch.is_active ? "secondary" : "outline"}>
-                      {branch.is_active ? "Active" : "Inactive"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell align="right">
-                    <TableRowAction href={`/app/branches/${branch.id}`}>View</TableRowAction>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {branches.map((branch) => {
+                const state = branch.state_code
+                  ? (INDIA_STATE_CODES[branch.state_code] ?? branch.state_code)
+                  : null;
+                const location = [branch.city, state].filter(Boolean).join(", ");
+                const radius = distanceLabel(branch.geofence_radius_m);
+                const hasPin = Boolean(branch.latitude && branch.longitude);
+                return (
+                  <TableRow key={branch.id}>
+                    <TableCell>
+                      <EntityCell
+                        icon={Building}
+                        href={`/app/branches/${branch.id}`}
+                        name={branch.name}
+                        inactive={!branch.is_active}
+                        secondary={
+                          branch.code ? <span className="font-mono">{branch.code}</span> : null
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground-secondary">
+                      {legalEntityName(branch.legal_entity_id)}
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground-secondary">
+                      {location ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="size-3.5 text-foreground-muted" aria-hidden="true" />
+                          {location}
+                        </span>
+                      ) : (
+                        <EmptyCell label="No location" />
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground-secondary">
+                      {hasPin ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Navigation className="size-3.5 text-success" aria-hidden="true" />
+                          {radius ? `${radius} radius` : "Pin set"}
+                        </span>
+                      ) : (
+                        <EmptyCell label="No geofence" />
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge active={branch.is_active} />
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableRowAction href={`/app/branches/${branch.id}`}>View</TableRowAction>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         ) : null}

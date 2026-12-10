@@ -6,6 +6,7 @@ import type {
   HolidayCalendarFormErrors,
   HolidayCalendarFormValues,
 } from "@/lib/holiday-calendar/validate-holiday-calendar";
+import { DateInput } from "@/components/ui/date-input";
 
 interface HolidayCalendarFormProps {
   values: HolidayCalendarFormValues;
@@ -64,8 +65,7 @@ export function HolidayCalendarForm({
           error={errors.validFrom}
           description="Inclusive. Holidays dated before this day do not apply. Leave empty for no start."
         >
-          <Input
-            type="date"
+          <DateInput
             value={values.validFrom}
             onChange={(e) => update("validFrom", e.target.value)}
           />
@@ -76,8 +76,7 @@ export function HolidayCalendarForm({
           error={errors.validTo}
           description="Inclusive. Holidays dated after this day do not apply. Leave empty for no end."
         >
-          <Input
-            type="date"
+          <DateInput
             value={values.validTo}
             onChange={(e) => update("validTo", e.target.value)}
           />

@@ -148,7 +148,12 @@ class PlatformService:
         )
         await self._audit(admin.id, admin.username, "PLATFORM_LOGIN", info=info)
         security_event("platform.login.succeeded", admin_id=str(admin.id), client_ip=info.ip)
-        return PlatformTokenData(access_token=token, expires_at=expires_at, username=admin.username)
+        return PlatformTokenData(
+            access_token=token,
+            expires_at=expires_at,
+            username=admin.username,
+            role=admin.role,  # type: ignore[arg-type]
+        )
 
     @staticmethod
     def _login_failed(reason: str, info: RequestInfo, admin_id: UUID | None = None) -> None:
@@ -448,6 +453,7 @@ class PlatformService:
             PlatformAdminItem(
                 id=a.id,
                 username=a.username,
+                role=a.role,  # type: ignore[arg-type]
                 status=a.status,  # type: ignore[arg-type]
                 locked=bool(a.locked_until and a.locked_until > now),
                 last_login_at=a.last_login_at,
@@ -458,21 +464,26 @@ class PlatformService:
         ]
 
     async def create_admin(
-        self, username: str, password: str, principal: PlatformPrincipal, info: RequestInfo
+        self,
+        username: str,
+        password: str,
+        role: str,
+        principal: PlatformPrincipal,
+        info: RequestInfo,
     ) -> PlatformAdminItem:
         if not is_password_strong_enough(password):
             raise WeakPlatformPasswordError()
         if await self._repo.get_admin_by_username(self._session, username) is not None:
             raise PlatformUsernameTakenError()
         admin = await self._repo.create_admin(
-            self._session, username=username, password_hash=hash_password(password)
+            self._session, username=username, password_hash=hash_password(password), role=role
         )
         await self._audit(
             principal.admin_id,
             principal.username,
             "PLATFORM_ADMIN_CREATED",
             info=info,
-            details={"username": username},
+            details={"username": username, "role": role},
         )
         return await self._admin_item(admin.id, principal)
 
@@ -487,6 +498,11 @@ class PlatformService:
                 raise CannotRemoveLastAdminError("You cannot disable your own account")
             if await self._repo.count_active_admins(self._session) <= 1:
                 raise CannotRemoveLastAdminError("At least one platform admin must stay active")
+            if (
+                admin.role == "SUPER_ADMIN"
+                and await self._repo.count_active_super_admins(self._session) <= 1
+            ):
+                raise CannotRemoveLastAdminError("At least one super admin must stay active")
         if admin.status != status:
             admin.status = status
             admin.updated_at = datetime.now(UTC)

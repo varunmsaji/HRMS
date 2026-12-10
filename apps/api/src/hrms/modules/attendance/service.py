@@ -124,6 +124,7 @@ from hrms.modules.attendance.models import (
     RegularizationPolicy,
 )
 from hrms.modules.attendance.ownership_service import PunchOwnershipService
+from hrms.modules.attendance.punch_ownership import dates_with_changed_owners
 from hrms.modules.attendance.recalc import request_policy_version_recalc
 from hrms.modules.attendance.repository import (
     AttendanceBreakRepository,
@@ -3539,8 +3540,11 @@ class PunchService:
         SH-05 — recalculates the day that **owns** the punch (`ownership_service.py`) as well as
         the punch's company-local date. An overnight checkout at 06:00 belongs to the shift that
         started the evening before; before this it only recalculated the checkout's own date, so
-        the shift's day showed a missing checkout until the next sweep. Dates are calculated
-        oldest first, in one SAVEPOINT, so a failure rolls back only this attempt."""
+        the shift's day showed a missing checkout until the next sweep. A new punch can also
+        re-pair a neighbour (an IN at 06:03 takes a night shift's 07:53 OUT for the morning
+        shift), so every date whose owned punches changed is recalculated too; before, the day
+        that lost the punch kept counting it until period close, past the trailing sweep. Dates
+        are calculated oldest first, in one SAVEPOINT, so a failure rolls back only this attempt."""
         from hrms.modules.organisation.service import OrganisationService
 
         targets: set[date] = set()
@@ -3550,12 +3554,9 @@ class PunchService:
                 local_date = punch_time.astimezone(resolve_zoneinfo(company.timezone)).date()
                 targets = {local_date}
                 if punch_id is not None:
-                    owners = await PunchOwnershipService(self._session).owners_near(
-                        company_id, employee_id, local_date
+                    targets |= await PunchOwnershipService(self._session).dates_affected_by(
+                        company_id, employee_id, local_date, punch_id
                     )
-                    owner = owners.get(punch_id)
-                    if owner is not None:
-                        targets.add(owner)
                 day_service = AttendanceDayService(self._session)
                 for target in sorted(targets):
                     if target != local_date and await _is_date_closed(
@@ -6705,6 +6706,12 @@ class RegularizationRequestService:
                 now=now,
             )
 
+        # Ownership before the correction: a corrected punch (or shift) can move a neighbouring
+        # punch to or from another date, which then needs recalculating too.
+        owners_before = await PunchOwnershipService(self._session).owners_near(
+            company_id, row.employee_id, row.attendance_date
+        )
+
         if row.requested_shift_id is not None:
             existing_roster = await self._roster_repo.get_for_date(
                 self._session,
@@ -6837,6 +6844,17 @@ class RegularizationRequestService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
+        owners_after = await PunchOwnershipService(self._session).owners_near(
+            company_id, row.employee_id, row.attendance_date
+        )
+        await self._recalculate_neighbours(
+            company_id,
+            row,
+            dates_with_changed_owners(owners_before, owners_after) - {row.attendance_date},
+            actor_user_id=actor_user_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
         await self._day_repo.mark_regularized(
             self._session, company_id=company_id, attendance_day_id=day_read.id, now=now
         )
@@ -6872,6 +6890,60 @@ class RegularizationRequestService:
             user_agent=user_agent,
         )
         return final_read
+
+    async def _recalculate_neighbours(
+        self,
+        company_id: UUID,
+        row: AttendanceRegularizationRequest,
+        dates: set[date],
+        *,
+        actor_user_id: UUID | None,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> None:
+        """Recalculates the other dates whose owned punches the correction changed (an
+        approved 06:00 OUT can take a punch from, or give one to, the neighbouring shift day).
+        Unlike the request's own date, a neighbour never blocks the approval: a closed or locked
+        day is left as it is, and any other failure is queued as a durable recalculation
+        request instead, each in its own savepoint."""
+        from hrms.modules.attendance.recalc import request_recalc
+
+        for target in sorted(dates):
+            if await _is_date_closed(
+                self._session, company_id, target, employee_id=row.employee_id
+            ):
+                continue
+            try:
+                async with self._session.begin_nested():
+                    await self._day_service.calculate(
+                        company_id,
+                        row.employee_id,
+                        target,
+                        actor_user_id=actor_user_id,
+                        ip_address=ip_address,
+                        user_agent=user_agent,
+                    )
+            except AttendanceDayLockedError:
+                continue
+            except Exception:  # noqa: BLE001 - the approval stands; the queue retries the day
+                _logger.warning(
+                    "regularization_neighbour_recalculation_failed",
+                    company_id=str(company_id),
+                    employee_id=str(row.employee_id),
+                    attendance_date=target.isoformat(),
+                )
+                async with self._session.begin_nested():
+                    await request_recalc(
+                        self._session,
+                        company_id=company_id,
+                        employee_id=row.employee_id,
+                        date_from=target,
+                        date_to=target,
+                        reason="REGULARIZATION_APPLIED",
+                        source_entity_type="attendance_regularization_request",
+                        source_entity_id=row.id,
+                        requested_by=actor_user_id,
+                    )
 
     async def _apply_break_correction(
         self,

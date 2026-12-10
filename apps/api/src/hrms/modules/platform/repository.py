@@ -347,10 +347,18 @@ class PlatformRepository:
         )
         return int((await session.execute(stmt)).scalar_one())
 
+    async def count_active_super_admins(self, session: AsyncSession) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(PlatformAdmin)
+            .where(PlatformAdmin.status == "ACTIVE", PlatformAdmin.role == "SUPER_ADMIN")
+        )
+        return int((await session.execute(stmt)).scalar_one())
+
     async def create_admin(
-        self, session: AsyncSession, *, username: str, password_hash: str
+        self, session: AsyncSession, *, username: str, password_hash: str, role: str = "ADMIN"
     ) -> PlatformAdmin:
-        row = PlatformAdmin(id=uuid4(), username=username, password_hash=password_hash)
+        row = PlatformAdmin(id=uuid4(), username=username, password_hash=password_hash, role=role)
         session.add(row)
         await session.flush()
         return row

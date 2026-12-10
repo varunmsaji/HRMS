@@ -9,6 +9,7 @@ import type {
   ShiftVersionFormValues,
 } from "@/lib/shift/validate-shift-version";
 import { DEFAULT_TIMEZONE, useAllowedTimezones } from "@/lib/timezones";
+import { DateInput } from "@/components/ui/date-input";
 
 interface ShiftVersionFormProps {
   values: ShiftVersionFormValues;
@@ -97,8 +98,7 @@ export function ShiftVersionForm({
             required
             error={errors.effectiveFrom}
           >
-            <Input
-              type="date"
+            <DateInput
               value={values.effectiveFrom}
               onChange={(e) => update("effectiveFrom", e.target.value)}
             />

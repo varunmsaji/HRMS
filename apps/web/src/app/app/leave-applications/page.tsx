@@ -16,7 +16,6 @@ import { LeaveApplicationDialog } from "@/components/leave-application/leave-app
 import { LeaveDecisionCenter } from "@/components/leave-application/decision-center";
 import { LeaveApplicationStatusBadge } from "@/components/leave-application/leave-application-status-badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -48,6 +47,7 @@ import {
 } from "@/lib/leave-application/types";
 import type { LeaveType } from "@/lib/leave-type/types";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -199,10 +199,10 @@ export default function LeaveApplicationsPage() {
       <TableContainer>
         <TableToolbar className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <FormField id="leave-applications-date-from" label="From">
-            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <DateInput value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
           </FormField>
           <FormField id="leave-applications-date-to" label="To">
-            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            <DateInput value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </FormField>
           <FormField id="leave-applications-status" label="Status">
             <NativeSelect

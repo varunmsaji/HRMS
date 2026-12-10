@@ -1,16 +1,16 @@
 "use client";
 
 import { Briefcase, Plus } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { DesignationForm } from "@/components/designation/designation-form";
+import { StatusBadge } from "@/components/common/detail-view";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
+import { EmptyCell, EntityCell, ListSummary } from "@/components/common/list-view";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -166,6 +166,19 @@ export default function DesignationsPage() {
         }
       />
 
+      {!loading && !error && designations && designations.length > 0 ? (
+        <ListSummary
+          items={[
+            { label: designations.length === 1 ? "designation" : "designations", value: designations.length },
+            { label: "active", value: designations.filter((d) => d.is_active).length, tone: "success" },
+            ...(designations.some((d) => !d.is_active)
+              ? [{ label: "inactive", value: designations.filter((d) => !d.is_active).length, tone: "muted" as const }]
+              : []),
+            { label: "without a grade", value: designations.filter((d) => !d.grade_id).length },
+          ]}
+        />
+      ) : null}
+
       <TableContainer>
         {loading ? <LoadingState label="Loading designations…" /> : null}
 
@@ -202,37 +215,58 @@ export default function DesignationsPage() {
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Designation</TableHead>
-                <TableHead>Department / Grade</TableHead>
+                <TableHead>Department</TableHead>
+                <TableHead>Grade</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead align="right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {designations.map((designation) => (
-                <TableRow key={designation.id}>
-                  <TableCell>
-                    <Link
-                      href={`/app/designations/${designation.id}`}
-                      className="font-medium text-foreground hover:text-primary hover:underline"
-                    >
-                      {designation.title}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-xs text-foreground-secondary">
-                    {[departmentName(designation.department_id), gradeName(designation.grade_id)]
-                      .filter(Boolean)
-                      .join(" · ") || "No department · No grade"}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={designation.is_active ? "secondary" : "outline"}>
-                      {designation.is_active ? "Active" : "Inactive"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell align="right">
-                    <TableRowAction href={`/app/designations/${designation.id}`}>View</TableRowAction>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {designations.map((designation) => {
+                const grade = designation.grade_id
+                  ? grades.find((g) => g.id === designation.grade_id)
+                  : null;
+                return (
+                  <TableRow key={designation.id}>
+                    <TableCell>
+                      <EntityCell
+                        icon={Briefcase}
+                        href={`/app/designations/${designation.id}`}
+                        name={designation.title}
+                        inactive={!designation.is_active}
+                        secondary={
+                          designation.code ? <span className="font-mono">{designation.code}</span> : null
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground-secondary">
+                      {departmentName(designation.department_id) ?? (
+                        <span className="text-foreground-muted">Any department</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground-secondary">
+                      {designation.grade_id ? (
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          {gradeName(designation.grade_id)}
+                          {grade?.level != null ? (
+                            <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs tabular-nums text-foreground-muted">
+                              L{grade.level}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <EmptyCell label="No grade" />
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge active={designation.is_active} />
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableRowAction href={`/app/designations/${designation.id}`}>View</TableRowAction>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         ) : null}

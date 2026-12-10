@@ -162,4 +162,16 @@ describe("GradeDetailPage", () => {
     expect(mockedPatch).toHaveBeenCalledWith("/grades/grade-1", { is_active: true }, { ifMatch: "2" });
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ variant: "success" }));
   });
+
+  it("describes employment terms and the approval limit", async () => {
+    mockLoad({ ...sampleGrade, notice_period_days: 30, probation_days: 180, approval_limit: 5_000_000 });
+    render(<GradeDetailPage />);
+
+    await screen.findByRole("heading", { name: "Senior Engineer" });
+    expect(screen.getByText("30 days")).toBeInTheDocument();
+    expect(screen.getByText("about 1 month")).toBeInTheDocument();
+    expect(screen.getByText("180 days")).toBeInTheDocument();
+    expect(screen.getByText("₹50,000")).toBeInTheDocument();
+    expect(screen.getByText("Seniority level 5")).toBeInTheDocument();
+  });
 });

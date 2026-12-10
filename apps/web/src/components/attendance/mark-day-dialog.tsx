@@ -34,6 +34,7 @@ import {
   useEmployeeDirectory,
   type EmployeeDirectory,
 } from "@/lib/employee/use-employee-directory";
+import { DateInput } from "@/components/ui/date-input";
 
 export interface MarkDayEmployee {
   id: string;
@@ -270,8 +271,7 @@ function MarkDayForm({
 
             <div className="grid gap-3 sm:grid-cols-3">
               <FormField id="mark-day-date" label="Date" required>
-                <Input
-                  type="date"
+                <DateInput
                   value={date}
                   max={today}
                   onChange={(e) => edited(setDate)(e.target.value)}

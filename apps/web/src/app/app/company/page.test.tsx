@@ -77,15 +77,18 @@ describe("CompanyProfilePage", () => {
 
     render(<CompanyProfilePage />);
 
-    expect(await screen.findByText("Acme Manufacturing")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Acme Manufacturing" })).toBeInTheDocument();
     expect(screen.getAllByText("Not configured").length).toBeGreaterThan(0);
-    expect(screen.getByText("TRIAL")).toBeInTheDocument();
+    expect(screen.getAllByText("Trial").length).toBeGreaterThan(0);
+    expect(screen.getByText("India (IN)")).toBeInTheDocument();
+    expect(screen.getByText("April – March")).toBeInTheDocument();
+    expect(screen.getByText("Manufacturing", { selector: "dd" })).toBeInTheDocument();
   });
 
   it("shows empty-state labels for null profile fields", async () => {
     mockedGet.mockResolvedValueOnce(sampleProfile);
     render(<CompanyProfilePage />);
-    await screen.findByText("Acme Manufacturing");
+    await screen.findByRole("heading", { name: "Acme Manufacturing" });
     expect(screen.getAllByText("Not configured").length).toBeGreaterThan(0);
   });
 
@@ -101,7 +104,7 @@ describe("CompanyProfilePage", () => {
     await user.click(screen.getByRole("button", { name: /cancel/i }));
 
     expect(screen.queryByLabelText(/legal name/i)).not.toBeInTheDocument();
-    expect(screen.getByText("Acme Manufacturing")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Acme Manufacturing" })).toBeInTheDocument();
   });
 
   it("saves changes with the current If-Match version", async () => {

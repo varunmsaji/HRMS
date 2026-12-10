@@ -24,11 +24,11 @@ from hrms.core.observability.logging import resolve_log_dir
 from hrms.core.observability.security_events import security_event
 from hrms.core.tenancy.context import current_request_id
 from hrms.modules.identity.schemas import build_meta
-from hrms.modules.platform.security import PlatformPrincipal, get_current_platform_admin
+from hrms.modules.platform.security import PlatformPrincipal, require_super_admin
 from hrms.shared.pagination import DataEnvelope
 
 router = APIRouter(prefix="/platform/logs", tags=["platform"])
-Principal = Annotated[PlatformPrincipal, Depends(get_current_platform_admin)]
+Principal = Annotated[PlatformPrincipal, Depends(require_super_admin)]
 
 
 class LogFileOut(BaseModel):

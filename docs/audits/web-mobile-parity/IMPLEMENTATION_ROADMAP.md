@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+> **Updated 7 Dec 2026.** Phase 1 is committed (`968ba58`). Phase 3 is no longer blocked by uncommitted code, because the API fields are committed (`074cf1f`). It still needs confirmation that they are deployed. Automation Centre is a new item. See `CURRENT_STATUS_2026-12-07.md`.
+
 Audit date: 29 Nov 2026. No implementation in this change. Estimates assume one engineer who already works in this repository, and they exclude device QA, review, and release. They are ranges from the size of the screens that were read, not a measured velocity.
 
 ## Priority check

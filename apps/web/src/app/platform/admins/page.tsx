@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
   TableBody,
@@ -18,7 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
-import { platformApi, type PlatformAdminItem } from "@/lib/platform/api";
+import { platformApi, type PlatformAdminItem, type PlatformRole } from "@/lib/platform/api";
 
 export default function PlatformAdminsPage() {
   const [admins, setAdmins] = useState<PlatformAdminItem[]>([]);
@@ -27,6 +28,7 @@ export default function PlatformAdminsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<PlatformRole>("ADMIN");
   const [createError, setCreateError] = useState<string | null>(null);
   const [resetFor, setResetFor] = useState<string | null>(null);
   const [resetPassword, setResetPassword] = useState("");
@@ -56,7 +58,7 @@ export default function PlatformAdminsPage() {
     setCreateError(null);
     setNotice(null);
     try {
-      await platformApi.createAdmin(username.trim(), password);
+      await platformApi.createAdmin(username.trim(), password, role);
       setUsername("");
       setPassword("");
       setNotice("Platform admin created.");
@@ -104,6 +106,7 @@ export default function PlatformAdminsPage() {
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Username</TableHead>
+              <TableHead>Role</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Last sign-in</TableHead>
               <TableHead align="right">Actions</TableHead>
@@ -118,6 +121,7 @@ export default function PlatformAdminsPage() {
                     <span className="ml-2 text-xs text-foreground-muted">(you)</span>
                   ) : null}
                 </TableCell>
+                <TableCell>{a.role === "SUPER_ADMIN" ? "Super admin" : "Admin"}</TableCell>
                 <TableCell>
                   <Badge variant={a.status === "ACTIVE" ? "success" : "secondary"} dot>
                     {a.status}
@@ -232,6 +236,17 @@ export default function PlatformAdminsPage() {
               <p className="text-xs text-foreground-muted">
                 At least 8 characters with a letter and a digit; common passwords are rejected.
               </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-role">Role</Label>
+              <NativeSelect
+                id="new-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value as PlatformRole)}
+              >
+                <option value="ADMIN">Admin: runs the platform, sees no logs or errors</option>
+                <option value="SUPER_ADMIN">Super admin: also sees logs, errors and admin accounts</option>
+              </NativeSelect>
             </div>
             {createError ? (
               <p role="alert" className="text-sm text-danger">

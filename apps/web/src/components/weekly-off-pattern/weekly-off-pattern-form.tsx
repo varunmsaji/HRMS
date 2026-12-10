@@ -11,6 +11,7 @@ import {
   type WeeklyOffPatternFormValues,
   type WeeklyOffRuleFormValues,
 } from "@/lib/weekly-off-pattern/validate-weekly-off-pattern";
+import { DateInput } from "@/components/ui/date-input";
 
 interface WeeklyOffPatternFormProps {
   values: WeeklyOffPatternFormValues;
@@ -125,8 +126,7 @@ export function WeeklyOffPatternForm({
 
               {showCycle ? (
                 <FormField id={id(`rule-${index}-cycle`)} label="Starting from">
-                  <Input
-                    type="date"
+                  <DateInput
                     value={rule.cycleStartDate}
                     onChange={(e) => updateRule(index, { cycleStartDate: e.target.value })}
                   />

@@ -9,6 +9,7 @@ import {
   MARITAL_STATUS_VALUES,
   type PersonalInfoFormValues,
 } from "@/lib/onboarding/public-wizard";
+import { DateInput } from "@/components/ui/date-input";
 
 interface PersonalInfoStepProps {
   values: PersonalInfoFormValues;
@@ -33,7 +34,7 @@ export function PersonalInfoStep({ values, errors, onChange }: PersonalInfoStepP
         <Input value={values.lastName} onChange={(e) => update("lastName", e.target.value)} />
       </FormField>
       <FormField id="dateOfBirth" label="Date of birth" error={errors.dateOfBirth}>
-        <Input type="date" value={values.dateOfBirth} onChange={(e) => update("dateOfBirth", e.target.value)} />
+        <DateInput value={values.dateOfBirth} onChange={(e) => update("dateOfBirth", e.target.value)} />
       </FormField>
       <FormField id="gender" label="Gender" error={errors.gender}>
         <NativeSelect value={values.gender} onChange={(e) => update("gender", e.target.value)}>

@@ -33,6 +33,7 @@ import {
   type EmployeeSalaryBreakup,
   type SalaryStructure,
 } from "@/lib/payroll/types";
+import { DateInput } from "@/components/ui/date-input";
 
 /** Payroll Phase 5.1 — the employee's salary: the breakup of their CTC under their assigned
  * structure as of a date, the assignment history, and (with `PAYROLL.SETUP_MANAGE`) assigning a
@@ -165,8 +166,7 @@ export function SalaryPanel({ employeeId }: { employeeId: string }) {
       <CardContent className="space-y-4 pt-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <FormField id="salary-as-of" label="Salary as of" className="w-48">
-            <Input
-              type="date"
+            <DateInput
               value={asOf}
               onChange={(e) => setAsOf(e.target.value)}
             />
@@ -339,8 +339,7 @@ export function SalaryPanel({ employeeId }: { employeeId: string }) {
               required
               error={flag(missing.effectiveFrom)}
             >
-              <Input
-                type="date"
+              <DateInput
                 value={effectiveFrom}
                 onChange={(e) => setEffectiveFrom(e.target.value)}
               />

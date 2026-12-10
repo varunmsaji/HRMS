@@ -13,13 +13,13 @@ function subscribeNever(): () => void {
   return () => {};
 }
 
-const PLATFORM_NAV = [
+const PLATFORM_NAV: { href: string; label: string; exact?: boolean; superOnly?: boolean }[] = [
   { href: "/platform", label: "Dashboard", exact: true },
   { href: "/platform/companies", label: "Companies" },
-  { href: "/platform/admins", label: "Platform admins" },
+  { href: "/platform/admins", label: "Platform admins", superOnly: true },
   { href: "/platform/audit", label: "Audit log" },
-  { href: "/platform/emails", label: "Emails" },
-  { href: "/platform/logs", label: "System logs" },
+  { href: "/platform/emails", label: "Emails", superOnly: true },
+  { href: "/platform/logs", label: "System logs", superOnly: true },
 ];
 
 /** Platform console shell. Deliberately independent of the tenant `AppShell` / `AuthProvider`:
@@ -32,6 +32,12 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
     subscribeNever,
     () => loadPlatformSession()?.username ?? null,
     () => null,
+  );
+
+  const isSuperAdmin = useSyncExternalStore(
+    subscribeNever,
+    () => loadPlatformSession()?.role === "SUPER_ADMIN",
+    () => false,
   );
 
   useEffect(() => {
@@ -63,7 +69,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
             </span>
           </Link>
           <nav className="flex items-center gap-1 overflow-x-auto text-sm" aria-label="Platform">
-            {PLATFORM_NAV.map((item) => {
+            {PLATFORM_NAV.filter((item) => isSuperAdmin || !item.superOnly).map((item) => {
               const active = item.exact
                 ? pathname === item.href
                 : pathname === item.href || pathname?.startsWith(`${item.href}/`);
@@ -87,6 +93,11 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
         </div>
         <div className="flex shrink-0 items-center gap-3 text-xs">
           <span className="font-mono text-foreground-secondary">{username}</span>
+          {isSuperAdmin ? (
+            <span className="rounded border border-border bg-surface-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground-muted">
+              Super admin
+            </span>
+          ) : null}
           <Button variant="outline" size="xs" onClick={() => void signOut()}>
             Sign out
           </Button>

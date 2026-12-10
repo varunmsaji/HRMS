@@ -45,6 +45,7 @@ import {
   type EmployeeSalaryBulkResult,
   type SalaryStructure,
 } from "@/lib/payroll/types";
+import { DateInput } from "@/components/ui/date-input";
 
 /** Payroll Phase 5.1 — salary structures (`/v1/payroll/salary-structures`). `Standard` and
  * `Standard (metro)` are seeded automatically (D1: Basic 50 % of gross, HRA 40 %/50 % of Basic,
@@ -340,8 +341,7 @@ export default function SalaryStructuresPage() {
                 </NativeSelect>
               </FormField>
               <FormField id="bulk-date" label="Effective from">
-                <Input
-                  type="date"
+                <DateInput
                   value={bulkDate}
                   onChange={(e) => setBulkDate(e.target.value)}
                 />

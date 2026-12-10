@@ -7,6 +7,7 @@ import {
   type CompensationFormErrors,
   type CompensationFormValues,
 } from "@/lib/employee/validate-compensation";
+import { DateInput } from "@/components/ui/date-input";
 
 interface CompensationFormProps {
   values: CompensationFormValues;
@@ -30,7 +31,7 @@ export function CompensationForm({ values, errors, onChange, idPrefix = "" }: Co
       </p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FormField id={id("effectiveFrom")} label="Effective from" required error={errors.effectiveFrom}>
-          <Input type="date" value={values.effectiveFrom} onChange={(e) => update("effectiveFrom", e.target.value)} />
+          <DateInput value={values.effectiveFrom} onChange={(e) => update("effectiveFrom", e.target.value)} />
         </FormField>
         <FormField id={id("revisionType")} label="Revision type" required error={errors.revisionType}>
           <NativeSelect

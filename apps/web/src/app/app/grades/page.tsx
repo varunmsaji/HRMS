@@ -1,16 +1,16 @@
 "use client";
 
 import { Layers, Plus } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { GradeForm } from "@/components/grade/grade-form";
+import { StatusBadge } from "@/components/common/detail-view";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
+import { EmptyCell, EntityCell, ListSummary } from "@/components/common/list-view";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/table";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
+import { compactRupees } from "@/lib/display/format";
 import type { Grade } from "@/lib/grade/types";
 import {
   EMPTY_GRADE_FORM_VALUES,
@@ -133,6 +134,19 @@ export default function GradesPage() {
         }
       />
 
+      {!loading && !error && grades && grades.length > 0 ? (
+        <ListSummary
+          items={[
+            { label: grades.length === 1 ? "grade" : "grades", value: grades.length },
+            { label: "active", value: grades.filter((g) => g.is_active).length, tone: "success" },
+            ...(grades.some((g) => !g.is_active)
+              ? [{ label: "inactive", value: grades.filter((g) => !g.is_active).length, tone: "muted" as const }]
+              : []),
+            { label: "with a CTC band", value: grades.filter((g) => g.min_ctc != null || g.max_ctc != null).length },
+          ]}
+        />
+      ) : null}
+
       <TableContainer>
         {loading ? <LoadingState label="Loading grades…" /> : null}
 
@@ -170,37 +184,61 @@ export default function GradesPage() {
               <TableRow className="hover:bg-transparent">
                 <TableHead>Grade</TableHead>
                 <TableHead>Level</TableHead>
+                <TableHead>CTC band</TableHead>
+                <TableHead>Notice / probation</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead align="right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {grades.map((grade) => (
-                <TableRow key={grade.id}>
-                  <TableCell>
-                    <Link
-                      href={`/app/grades/${grade.id}`}
-                      className="font-medium text-foreground hover:text-primary hover:underline"
-                    >
-                      {grade.name}{" "}
-                      <span className="font-mono text-xs text-foreground-muted">
-                        ({grade.code})
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-xs tabular-nums text-foreground-secondary">
-                    {grade.level !== null ? `Level ${grade.level}` : "No level set"}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={grade.is_active ? "secondary" : "outline"}>
-                      {grade.is_active ? "Active" : "Inactive"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell align="right">
-                    <TableRowAction href={`/app/grades/${grade.id}`}>View</TableRowAction>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {[...grades]
+                .sort(
+                  (a, b) =>
+                    (a.level ?? Number.MAX_SAFE_INTEGER) - (b.level ?? Number.MAX_SAFE_INTEGER) ||
+                    a.name.localeCompare(b.name),
+                )
+                .map((grade) => {
+                  const band =
+                    grade.min_ctc != null || grade.max_ctc != null
+                      ? `${compactRupees(grade.min_ctc) ?? "—"} – ${compactRupees(grade.max_ctc) ?? "—"}`
+                      : null;
+                  const terms = [
+                    grade.notice_period_days != null ? `${grade.notice_period_days}d notice` : null,
+                    grade.probation_days != null ? `${grade.probation_days}d probation` : null,
+                  ].filter(Boolean);
+                  return (
+                    <TableRow key={grade.id}>
+                      <TableCell>
+                        <EntityCell
+                          icon={Layers}
+                          href={`/app/grades/${grade.id}`}
+                          name={grade.name}
+                          inactive={!grade.is_active}
+                          secondary={<span className="font-mono">{grade.code}</span>}
+                        />
+                      </TableCell>
+                      <TableCell className="text-sm tabular-nums text-foreground-secondary">
+                        {grade.level !== null ? (
+                          `Level ${grade.level}`
+                        ) : (
+                          <span className="text-foreground-muted">No level set</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-sm tabular-nums text-foreground-secondary">
+                        {band ?? <EmptyCell label="No band" />}
+                      </TableCell>
+                      <TableCell className="text-sm text-foreground-secondary">
+                        {terms.length > 0 ? terms.join(" · ") : <EmptyCell label="No terms" />}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge active={grade.is_active} />
+                      </TableCell>
+                      <TableCell align="right">
+                        <TableRowAction href={`/app/grades/${grade.id}`}>View</TableRowAction>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
             </TableBody>
           </Table>
         ) : null}

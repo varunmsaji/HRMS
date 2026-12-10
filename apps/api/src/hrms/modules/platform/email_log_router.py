@@ -18,7 +18,7 @@ from hrms.core.observability.security_events import security_event
 from hrms.core.tenancy.context import current_request_id
 from hrms.modules.identity.schemas import build_meta
 from hrms.modules.platform.models import EmailLog
-from hrms.modules.platform.security import PlatformPrincipal, get_current_platform_admin
+from hrms.modules.platform.security import PlatformPrincipal, require_super_admin
 from hrms.shared.pagination import (
     DataEnvelope,
     ListEnvelope,
@@ -28,7 +28,7 @@ from hrms.shared.pagination import (
 )
 
 router = APIRouter(prefix="/platform/emails", tags=["platform"])
-Principal = Annotated[PlatformPrincipal, Depends(get_current_platform_admin)]
+Principal = Annotated[PlatformPrincipal, Depends(require_super_admin)]
 Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 

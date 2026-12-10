@@ -21,7 +21,7 @@ describe("platform api client", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
-        jsonResponse(200, { data: { access_token: "tok", expires_at: expiresAt, username: "admin" }, meta: {} }),
+        jsonResponse(200, { data: { access_token: "tok", expires_at: expiresAt, username: "admin", role: "SUPER_ADMIN" }, meta: {} }),
       )
       .mockResolvedValueOnce(
         jsonResponse(200, { data: { counts_by_status: {}, pending_count: 2, oldest_pending_since: null, trials_expiring_within_7_days: 0 }, meta: {} }),
@@ -29,6 +29,7 @@ describe("platform api client", () => {
 
     await platformApi.login("admin", "pw");
     expect(loadPlatformSession()?.username).toBe("admin");
+    expect(loadPlatformSession()?.role).toBe("SUPER_ADMIN");
 
     const dash = await platformApi.dashboard();
     expect(dash.pending_count).toBe(2);

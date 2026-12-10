@@ -21,6 +21,7 @@ import { businessToday } from "@/lib/attendance/format";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { AttendancePeriod, AttendancePeriodCreatePayload } from "@/lib/attendance-period/types";
 import type { LegalEntity } from "@/lib/legal-entity/types";
+import { DateInput } from "@/components/ui/date-input";
 
 interface CreatePeriodDialogProps {
   open: boolean;
@@ -152,14 +153,13 @@ export function CreatePeriodDialog({
           ) : (
             <>
               <FormField id="period-start" label="Period start">
-                <Input
-                  type="date"
+                <DateInput
                   value={periodStart}
                   onChange={(e) => setPeriodStart(e.target.value)}
                 />
               </FormField>
               <FormField id="period-end" label="Period end">
-                <Input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
+                <DateInput value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
               </FormField>
             </>
           )}

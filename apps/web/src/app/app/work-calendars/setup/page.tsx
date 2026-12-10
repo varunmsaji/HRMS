@@ -32,6 +32,7 @@ import type {
   WorkCalendarSetupPreview,
   WorkCalendarSetupStatus,
 } from "@/lib/work-calendar/types";
+import { DateInput } from "@/components/ui/date-input";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -318,8 +319,7 @@ export default function WorkCalendarSetupPage() {
                   />
                 </FormField>
                 <FormField id="setup-effective-from" label="Effective from">
-                  <Input
-                    type="date"
+                  <DateInput
                     value={effectiveFrom}
                     onChange={(e) => {
                       setEffectiveFrom(e.target.value);

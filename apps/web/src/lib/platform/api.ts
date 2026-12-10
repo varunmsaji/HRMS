@@ -105,9 +105,12 @@ export interface PlanItem {
   description: string | null;
 }
 
+export type PlatformRole = "ADMIN" | "SUPER_ADMIN";
+
 export interface PlatformAdminItem {
   id: string;
   username: string;
+  role: PlatformRole;
   status: "ACTIVE" | "DISABLED";
   locked: boolean;
   last_login_at: string | null;
@@ -118,6 +121,8 @@ export interface PlatformAdminItem {
 interface StoredSession {
   accessToken: string;
   username: string;
+  /** Absent in sessions stored before roles existed; treated as ADMIN. The API enforces it. */
+  role?: PlatformRole;
   expiresAt: string;
 }
 
@@ -201,14 +206,24 @@ async function call<T>(
 
 export const platformApi = {
   async login(username: string, password: string): Promise<void> {
-    const { data } = await call<{ access_token: string; expires_at: string; username: string }>(
+    const { data } = await call<{
+      access_token: string;
+      expires_at: string;
+      username: string;
+      role: PlatformRole;
+    }>(
       "POST",
       "/auth/login",
       { body: { username, password }, auth: false },
     );
     sessionStorage.setItem(
       TOKEN_KEY,
-      JSON.stringify({ accessToken: data.access_token, username: data.username, expiresAt: data.expires_at }),
+      JSON.stringify({
+        accessToken: data.access_token,
+        username: data.username,
+        role: data.role,
+        expiresAt: data.expires_at,
+      }),
     );
   },
   async logout(): Promise<void> {
@@ -237,8 +252,8 @@ export const platformApi = {
   resendVerification: async (id: string) =>
     (await call<CompanyDetail>("POST", `/companies/${id}/admin/resend-verification`)).data,
   listAdmins: async () => (await call<PlatformAdminItem[]>("GET", "/admins")).data,
-  createAdmin: async (username: string, password: string) =>
-    (await call<PlatformAdminItem>("POST", "/admins", { body: { username, password } })).data,
+  createAdmin: async (username: string, password: string, role: PlatformRole) =>
+    (await call<PlatformAdminItem>("POST", "/admins", { body: { username, password, role } })).data,
   setAdminStatus: async (id: string, enabled: boolean) =>
     (await call<PlatformAdminItem>("POST", `/admins/${id}/${enabled ? "enable" : "disable"}`)).data,
   resetAdminPassword: async (id: string, password: string) =>

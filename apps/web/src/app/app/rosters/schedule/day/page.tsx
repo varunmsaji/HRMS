@@ -21,6 +21,7 @@ import { employeeFullName, employeeNameSearchText } from "@/lib/employee/names";
 import type { EmployeeOption } from "@/lib/employee/use-employee-directory";
 import type { ShiftRoster } from "@/lib/shift-roster/types";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 interface ShiftOption {
   id: string;
@@ -284,7 +285,7 @@ export default function RosterBoardPage() {
       </RosterHeader>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <FormField id="board-date" label="Date">
-          <Input type="date" value={date} onChange={(e) => e.target.value && changeDate(e.target.value)} />
+          <DateInput value={date} onChange={(e) => e.target.value && changeDate(e.target.value)} />
         </FormField>
         <FormField id="board-search" label="Find employee">
           <Input placeholder="Search name or code" value={search} onChange={(e) => setSearch(e.target.value)} />

@@ -30,6 +30,7 @@ import {
   type RosterFormErrors,
   type RosterFormValues,
 } from "@/lib/shift-roster/validate-shift-roster";
+import { DateInput } from "@/components/ui/date-input";
 
 interface ShiftOption extends ShiftLabelFields {
   id: string;
@@ -176,8 +177,7 @@ export function RosterEntryDialog({
           )}
 
           <FormField id="roster-date" label="Date" required error={errors.rosterDate}>
-            <Input
-              type="date"
+            <DateInput
               value={values.rosterDate}
               disabled={Boolean(rosterDate) || isEdit}
               onChange={(e) => setValues((c) => ({ ...c, rosterDate: e.target.value }))}

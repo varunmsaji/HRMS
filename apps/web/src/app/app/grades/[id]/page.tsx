@@ -3,12 +3,12 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { GradeDetailView } from "@/components/grade/grade-detail-view";
 import { GradeForm } from "@/components/grade/grade-form";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -29,23 +29,6 @@ import {
   type GradeFormErrors,
   type GradeFormValues,
 } from "@/lib/grade/validate-grade";
-
-function DetailField({ label, value }: { label: string; value: string | null | undefined }) {
-  const display = value && value.trim() ? value : "Not configured";
-  return (
-    <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">{label}</dt>
-      <dd className={`mt-0.5 text-sm ${value && value.trim() ? "text-foreground" : "text-foreground-muted"}`}>
-        {display}
-      </dd>
-    </div>
-  );
-}
-
-function formatRupees(value: number | null): string | null {
-  if (value === null) return null;
-  return `₹${(value / 100).toLocaleString("en-IN")}`;
-}
 
 export default function GradeDetailPage() {
   const params = useParams<{ id: string }>();
@@ -268,42 +251,7 @@ export default function GradeDetailPage() {
           ) : null}
 
           {!loading && !error && grade && !editing ? (
-            <div className="space-y-8">
-              <div>
-                <Badge variant={grade.is_active ? "secondary" : "outline"}>
-                  {grade.is_active ? "Active" : "Inactive"}
-                </Badge>
-              </div>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Identity</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Grade code" value={grade.code} />
-                  <DetailField label="Grade name" value={grade.name} />
-                  <DetailField label="Level" value={grade.level === null ? null : String(grade.level)} />
-                </dl>
-              </section>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Compensation band</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Min CTC" value={formatRupees(grade.min_ctc)} />
-                  <DetailField label="Max CTC" value={formatRupees(grade.max_ctc)} />
-                  <DetailField label="Approval limit" value={formatRupees(grade.approval_limit)} />
-                </dl>
-              </section>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Overrides</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField
-                    label="Notice period"
-                    value={grade.notice_period_days === null ? null : `${grade.notice_period_days} days`}
-                  />
-                  <DetailField
-                    label="Probation"
-                    value={grade.probation_days === null ? null : `${grade.probation_days} days`}
-                  />
-                </dl>
-              </section>
-            </div>
+            <GradeDetailView grade={grade} />
           ) : null}
         </CardContent>
       </Card>

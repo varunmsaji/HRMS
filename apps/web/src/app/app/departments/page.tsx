@@ -1,16 +1,16 @@
 "use client";
 
 import { Network, Plus } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { StatusBadge } from "@/components/common/detail-view";
 import { DepartmentForm } from "@/components/department/department-form";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
+import { EmptyCell, EntityCell, ListSummary } from "@/components/common/list-view";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -166,6 +166,19 @@ export default function DepartmentsPage() {
         }
       />
 
+      {!loading && !error && departments && departments.length > 0 ? (
+        <ListSummary
+          items={[
+            { label: departments.length === 1 ? "department" : "departments", value: departments.length },
+            { label: "active", value: departments.filter((d) => d.is_active).length, tone: "success" },
+            ...(departments.some((d) => !d.is_active)
+              ? [{ label: "inactive", value: departments.filter((d) => !d.is_active).length, tone: "muted" as const }]
+              : []),
+            { label: "top-level", value: departments.filter((d) => !d.parent_id).length },
+          ]}
+        />
+      ) : null}
+
       <TableContainer>
         {loading ? <LoadingState label="Loading departments…" /> : null}
 
@@ -202,37 +215,50 @@ export default function DepartmentsPage() {
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Department</TableHead>
-                <TableHead>Branch / Parent</TableHead>
+                <TableHead>Branch</TableHead>
+                <TableHead>Reports into</TableHead>
+                <TableHead>Sub-departments</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead align="right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {departments.map((department) => (
-                <TableRow key={department.id}>
-                  <TableCell>
-                    <Link
-                      href={`/app/departments/${department.id}`}
-                      className="font-medium text-foreground hover:text-primary hover:underline"
-                    >
-                      {department.name}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-xs text-foreground-secondary">
-                    {[branchName(department.branch_id), parentName(department.parent_id)]
-                      .filter(Boolean)
-                      .join(" · ") || "No branch · Top-level"}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={department.is_active ? "secondary" : "outline"}>
-                      {department.is_active ? "Active" : "Inactive"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell align="right">
-                    <TableRowAction href={`/app/departments/${department.id}`}>View</TableRowAction>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {departments.map((department) => {
+                const childCount = departments.filter((d) => d.parent_id === department.id).length;
+                const parent = parentName(department.parent_id);
+                return (
+                  <TableRow key={department.id}>
+                    <TableCell>
+                      <EntityCell
+                        icon={Network}
+                        href={`/app/departments/${department.id}`}
+                        name={department.name}
+                        inactive={!department.is_active}
+                        secondary={
+                          department.code ? <span className="font-mono">{department.code}</span> : null
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground-secondary">
+                      {branchName(department.branch_id) ?? (
+                        <span className="text-foreground-muted">All branches</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm text-foreground-secondary">
+                      {parent ?? <span className="text-foreground-muted">Top-level</span>}
+                    </TableCell>
+                    <TableCell className="text-sm tabular-nums text-foreground-secondary">
+                      {childCount > 0 ? childCount : <EmptyCell label="None" />}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge active={department.is_active} />
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableRowAction href={`/app/departments/${department.id}`}>View</TableRowAction>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         ) : null}

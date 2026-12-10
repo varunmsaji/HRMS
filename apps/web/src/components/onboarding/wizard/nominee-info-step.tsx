@@ -13,6 +13,7 @@ import {
   type NomineeFormValues,
   type NomineeRowValues,
 } from "@/lib/onboarding/public-wizard";
+import { DateInput } from "@/components/ui/date-input";
 
 interface NomineeInfoStepProps {
   values: NomineeFormValues;
@@ -124,8 +125,7 @@ export function NomineeInfoStep({ values, errors, onChange }: NomineeInfoStepPro
               </NativeSelect>
             </FormField>
             <FormField id={`nominee-${index}-dob`} label="Date of birth">
-              <Input
-                type="date"
+              <DateInput
                 value={row.dateOfBirth}
                 onChange={(e) => updateRow(index, { dateOfBirth: e.target.value })}
               />

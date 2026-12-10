@@ -46,6 +46,7 @@ import { usePermissions } from "@/lib/auth/use-permissions";
 import { useEmployeeDirectory } from "@/lib/employee/use-employee-directory";
 import type { LeaveBalance, LeaveLedgerEntry } from "@/lib/leave-ledger/types";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/date-input";
 
 interface EncashmentFormValues {
   days: string;
@@ -405,8 +406,7 @@ export default function LeaveBalancesPage() {
               />
             </FormField>
             <FormField id="encashment-effective-date" label="Effective date" required>
-              <Input
-                type="date"
+              <DateInput
                 value={encashmentValues.effectiveDate}
                 onChange={(e) =>
                   setEncashmentValues((c) => ({ ...c, effectiveDate: e.target.value }))

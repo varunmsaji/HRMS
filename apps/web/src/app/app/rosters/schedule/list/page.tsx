@@ -17,7 +17,6 @@ import { PaginationControls } from "@/components/common/pagination-controls";
 import { useToast } from "@/components/common/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -40,6 +39,7 @@ import { usePermissions } from "@/lib/auth/use-permissions";
 import { useEmployeeDirectory } from "@/lib/employee/use-employee-directory";
 import { useEmployeeNames } from "@/lib/employee/use-employee-names";
 import { ROSTER_STATUSES, type RosterStatus, type ShiftRoster } from "@/lib/shift-roster/types";
+import { DateInput } from "@/components/ui/date-input";
 
 interface ShiftOption {
   id: string;
@@ -205,8 +205,7 @@ export default function RostersPage() {
       <TableContainer>
         <TableToolbar className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <FormField id="rosters-date-from" label="From">
-            <Input
-              type="date"
+            <DateInput
               value={dateFrom}
               onChange={(e) => {
                 setDateFrom(e.target.value);
@@ -216,8 +215,7 @@ export default function RostersPage() {
             />
           </FormField>
           <FormField id="rosters-date-to" label="To">
-            <Input
-              type="date"
+            <DateInput
               value={dateTo}
               onChange={(e) => {
                 setDateTo(e.target.value);

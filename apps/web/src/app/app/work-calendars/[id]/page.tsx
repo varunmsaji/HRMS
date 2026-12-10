@@ -61,6 +61,7 @@ import {
   type WorkCalendarFormErrors,
   type WorkCalendarFormValues,
 } from "@/lib/work-calendar/validate-work-calendar";
+import { DateInput } from "@/components/ui/date-input";
 
 type TabKey = "overview" | "calendar" | "exceptions" | "followers" | "day-type";
 const TABS: Array<{ key: TabKey; label: string }> = [
@@ -738,8 +739,7 @@ export default function WorkCalendarDetailPage() {
                 <h3 className="text-sm font-medium text-foreground">Check a date</h3>
                 <div className="flex flex-wrap items-end gap-3">
                   <FormField id="lookup-date" label="Date">
-                    <Input
-                      type="date"
+                    <DateInput
                       value={lookupDate}
                       onChange={(e) => setLookupDate(e.target.value)}
                     />
@@ -838,8 +838,7 @@ export default function WorkCalendarDetailPage() {
                 required
                 error={exceptionErrors.exceptionDate}
               >
-                <Input
-                  type="date"
+                <DateInput
                   value={exceptionValues.exceptionDate}
                   onChange={(e) =>
                     setExceptionValues({ ...exceptionValues, exceptionDate: e.target.value })

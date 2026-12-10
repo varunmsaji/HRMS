@@ -43,5 +43,5 @@ Population filters for attendance are optional query parameters, one value each,
 
 - A phone export that forgets `department_id` will look like a security bug to HR even though the scope is still enforced. It is a correctness bug. Tests must compare the query string.
 - Truncation: a filtered chart from SQL can show 40 late days while the drill list, built from 10,000 loaded rows, shows fewer. Both apps must say so. Hiding the note on the phone would be a regression.
-- Uncommitted shift schema: a mobile model that requires the new fields will break against the released API. Keep the fields optional.
+- Shift schema (committed 7 Dec, not on `main`): a mobile model that requires the new fields will break against the released API. Keep the fields optional.
 - Employee import partial commit: documented in `EMPLOYEE_BULK_IMPORT_AUDIT.md`. Not a client-contract issue until a UI exists.

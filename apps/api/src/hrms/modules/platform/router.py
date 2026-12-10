@@ -28,7 +28,11 @@ from hrms.modules.platform.schemas import (
     SubscriptionPatch,
     TerminateRequest,
 )
-from hrms.modules.platform.security import PlatformPrincipal, get_current_platform_admin
+from hrms.modules.platform.security import (
+    PlatformPrincipal,
+    get_current_platform_admin,
+    require_super_admin,
+)
 from hrms.modules.platform.service import PlatformService, RequestInfo
 from hrms.shared.pagination import (
     DataEnvelope,
@@ -44,6 +48,8 @@ router = APIRouter(prefix="/platform", tags=["platform"])
 _login_rate_limit = rate_limit("platform_login", limit=10, window_seconds=60)
 
 Principal = Annotated[PlatformPrincipal, Depends(get_current_platform_admin)]
+# Admin-account management is super-admin only: otherwise a plain admin could mint one.
+SuperPrincipal = Annotated[PlatformPrincipal, Depends(require_super_admin)]
 
 
 def get_platform_service(
@@ -84,7 +90,8 @@ async def logout(request: Request, principal: Principal, service: Service) -> No
 
 @router.get("/auth/me")
 async def me(principal: Principal) -> DataEnvelope[PlatformMe]:
-    return DataEnvelope(data=PlatformMe(username=principal.username), meta=_meta())  # type: ignore[arg-type]
+    me_data = PlatformMe(username=principal.username, role=principal.role)  # type: ignore[arg-type]
+    return DataEnvelope(data=me_data, meta=_meta())  # type: ignore[arg-type]
 
 
 @router.get("/dashboard")
@@ -237,22 +244,24 @@ async def resend_admin_verification(
 
 @router.get("/admins")
 async def list_admins(
-    principal: Principal, service: Service
+    principal: SuperPrincipal, service: Service
 ) -> DataEnvelope[list[PlatformAdminItem]]:
     return DataEnvelope(data=await service.list_admins(principal), meta=_meta())  # type: ignore[arg-type]
 
 
 @router.post("/admins", status_code=status.HTTP_201_CREATED)
 async def create_admin(
-    body: PlatformAdminCreate, request: Request, principal: Principal, service: Service
+    body: PlatformAdminCreate, request: Request, principal: SuperPrincipal, service: Service
 ) -> DataEnvelope[PlatformAdminItem]:
-    data = await service.create_admin(body.username, body.password, principal, _info(request))
+    data = await service.create_admin(
+        body.username, body.password, body.role, principal, _info(request)
+    )
     return DataEnvelope(data=data, meta=_meta())  # type: ignore[arg-type]
 
 
 @router.post("/admins/{admin_id}/disable")
 async def disable_admin(
-    admin_id: UUID, request: Request, principal: Principal, service: Service
+    admin_id: UUID, request: Request, principal: SuperPrincipal, service: Service
 ) -> DataEnvelope[PlatformAdminItem]:
     data = await service.set_admin_status(admin_id, "DISABLED", principal, _info(request))
     return DataEnvelope(data=data, meta=_meta())  # type: ignore[arg-type]
@@ -260,7 +269,7 @@ async def disable_admin(
 
 @router.post("/admins/{admin_id}/enable")
 async def enable_admin(
-    admin_id: UUID, request: Request, principal: Principal, service: Service
+    admin_id: UUID, request: Request, principal: SuperPrincipal, service: Service
 ) -> DataEnvelope[PlatformAdminItem]:
     data = await service.set_admin_status(admin_id, "ACTIVE", principal, _info(request))
     return DataEnvelope(data=data, meta=_meta())  # type: ignore[arg-type]
@@ -271,7 +280,7 @@ async def reset_admin_password(
     admin_id: UUID,
     body: PlatformAdminPasswordReset,
     request: Request,
-    principal: Principal,
+    principal: SuperPrincipal,
     service: Service,
 ) -> DataEnvelope[PlatformAdminItem]:
     data = await service.reset_admin_password(admin_id, body.password, principal, _info(request))

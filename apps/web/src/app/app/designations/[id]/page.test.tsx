@@ -202,4 +202,27 @@ describe("DesignationDetailPage", () => {
     await screen.findByRole("heading", { name: "Software Engineer" });
     expect(screen.getByText("Senior Engineer Grade")).toBeInTheDocument();
   });
+
+  it("shows the pay band and terms inherited from the grade", async () => {
+    mockLoad({ ...sampleDesignation, grade_id: "grade-1" }, undefined, [
+      {
+        ...sampleGrade,
+        level: 4,
+        min_ctc: 100_000_000,
+        max_ctc: 200_000_000,
+        notice_period_days: 60,
+        probation_days: 90,
+      },
+    ]);
+    render(<DesignationDetailPage />);
+
+    await screen.findByRole("heading", { name: "Software Engineer" });
+    expect(screen.getByText("₹10,00,000 – ₹20,00,000")).toBeInTheDocument();
+    expect(screen.getByText("60 days")).toBeInTheDocument();
+    expect(screen.getByText("about 3 months")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Senior Engineer Grade" })).toHaveAttribute(
+      "href",
+      "/app/grades/grade-1",
+    );
+  });
 });

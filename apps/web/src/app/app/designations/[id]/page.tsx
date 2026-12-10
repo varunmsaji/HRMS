@@ -3,12 +3,12 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { DesignationDetailView } from "@/components/designation/designation-detail-view";
 import { DesignationForm } from "@/components/designation/designation-form";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -31,18 +31,6 @@ import {
   type DesignationFormValues,
 } from "@/lib/designation/validate-designation";
 import type { Grade } from "@/lib/grade/types";
-
-function DetailField({ label, value }: { label: string; value: string | null | undefined }) {
-  const display = value && value.trim() ? value : "Not configured";
-  return (
-    <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">{label}</dt>
-      <dd className={`mt-0.5 text-sm ${value && value.trim() ? "text-foreground" : "text-foreground-muted"}`}>
-        {display}
-      </dd>
-    </div>
-  );
-}
 
 export default function DesignationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -92,16 +80,6 @@ export default function DesignationDetailPage() {
   useEffect(() => {
     void loadDesignation();
   }, [loadDesignation]);
-
-  function departmentName(departmentId: string | null): string | null {
-    if (!departmentId) return null;
-    return departments.find((d) => d.id === departmentId)?.name ?? "Unknown department";
-  }
-
-  function gradeName(gradeId: string | null): string | null {
-    if (!gradeId) return null;
-    return grades.find((g) => g.id === gradeId)?.name ?? "Unknown grade";
-  }
 
   function startEditing() {
     if (!designation) return;
@@ -290,27 +268,7 @@ export default function DesignationDetailPage() {
           ) : null}
 
           {!loading && !error && designation && !editing ? (
-            <div className="space-y-8">
-              <div>
-                <Badge variant={designation.is_active ? "secondary" : "outline"}>
-                  {designation.is_active ? "Active" : "Inactive"}
-                </Badge>
-              </div>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Identity</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Designation title" value={designation.title} />
-                  <DetailField label="Designation code" value={designation.code} />
-                </dl>
-              </section>
-              <section>
-                <h3 className="text-sm font-medium text-foreground">Department &amp; grade</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DetailField label="Department" value={departmentName(designation.department_id)} />
-                  <DetailField label="Grade" value={gradeName(designation.grade_id)} />
-                </dl>
-              </section>
-            </div>
+            <DesignationDetailView designation={designation} departments={departments} grades={grades} />
           ) : null}
         </CardContent>
       </Card>
