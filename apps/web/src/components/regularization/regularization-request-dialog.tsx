@@ -32,16 +32,17 @@ import {
   type RegularizationFormValues,
 } from "@/lib/regularization/validate-regularization";
 import { DateInput } from "@/components/ui/date-input";
+import { shiftOptionLabel, type ShiftLabelFields } from "@/lib/shift/label";
+import { isShiftSchedulable, pickableShifts } from "@/lib/shift/options";
 
-interface ShiftOption {
+interface ShiftOption extends ShiftLabelFields {
   id: string;
   name: string;
   code: string | null;
+  is_active?: boolean;
 }
 
-function shiftLabel(shift: ShiftOption): string {
-  return shift.code ? `${shift.name} (${shift.code})` : shift.name;
-}
+const shiftLabel = shiftOptionLabel;
 
 interface RegularizationRequestDialogProps {
   open: boolean;
@@ -222,8 +223,8 @@ export function RegularizationRequestDialog({
                 onChange={(e) => setValues((c) => ({ ...c, shiftId: e.target.value }))}
               >
                 <option value="">Choose…</option>
-                {shifts.map((shift) => (
-                  <option key={shift.id} value={shift.id}>
+                {pickableShifts(shifts, values.shiftId).map((shift) => (
+                  <option key={shift.id} value={shift.id} disabled={!isShiftSchedulable(shift)}>
                     {shiftLabel(shift)}
                   </option>
                 ))}

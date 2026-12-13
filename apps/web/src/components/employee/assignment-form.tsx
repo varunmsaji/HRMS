@@ -17,6 +17,7 @@ import {
 } from "@/lib/employee/validate-assignment";
 import type { Grade } from "@/lib/grade/types";
 import { shiftOptionLabel } from "@/lib/shift/label";
+import { isShiftSchedulable, pickableShifts } from "@/lib/shift/options";
 import type { Shift } from "@/lib/shift/types";
 import { DateInput } from "@/components/ui/date-input";
 
@@ -200,8 +201,8 @@ export function AssignmentForm({
             <NativeSelect value={values.shiftId} onChange={(e) => update("shiftId", e.target.value)}>
               <option value="">No change</option>
               <option value={NO_SHIFT}>No shift</option>
-              {shifts.map((shift) => (
-                <option key={shift.id} value={shift.id}>
+              {pickableShifts(shifts, values.shiftId).map((shift) => (
+                <option key={shift.id} value={shift.id} disabled={!isShiftSchedulable(shift)}>
                   {shiftOptionLabel(shift)}
                 </option>
               ))}
