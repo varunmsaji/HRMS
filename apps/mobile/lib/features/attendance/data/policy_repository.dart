@@ -81,11 +81,14 @@ class PolicyRepository {
         parse: (data) => PolicyVersion.fromJson(data as Map<String, dynamic>),
       );
 
-  Future<PolicyVersion> publishVersion(String policyId, String versionId, {required String ifMatch, String? publishReason}) =>
+  Future<PolicyVersion> publishVersion(String policyId, String versionId, {required String ifMatch, String? publishReason, int? expectedPreviousVersion}) =>
       _client.post(
         '/$basePath/$policyId/versions/$versionId/publish',
         ifMatch: ifMatch,
-        body: {if (publishReason != null && publishReason.isNotEmpty) 'publish_reason': publishReason},
+        body: {
+          if (publishReason != null && publishReason.isNotEmpty) 'publish_reason': publishReason,
+          if (expectedPreviousVersion != null) 'expected_previous_version': expectedPreviousVersion,
+        },
         parse: (data) => PolicyVersion.fromJson(data as Map<String, dynamic>),
       );
 

@@ -46,6 +46,7 @@ def _row(
         "ot_minutes_approved": 0,
         "comp_off_minutes_earned": 0,
         "is_late": False,
+        "late_penalty_minor": 0,
         "worked_minutes": 0,
         "paid_break_minutes": 0,
         "unpaid_break_minutes": 0,
@@ -355,3 +356,15 @@ def test_ot_buckets_follow_day_class_not_rate_code() -> None:
     assert agg["ot_minutes_holiday"] == 120
     assert agg["ot_minutes_weekly_off"] == 30
     assert agg["ot_minutes_normal"] == 15
+
+
+def test_late_penalty_amounts_are_summed_for_payroll() -> None:
+    rows = [
+        _row("PRESENT", paid="1.00", lop="0.00", day=1, is_late=True),
+        _row("PRESENT", paid="1.00", lop="0.00", day=2, is_late=True, late_penalty_minor=20_000),
+        _row("PRESENT", paid="1.00", lop="0.00", day=3, is_late=True, late_penalty_minor=20_000),
+        _row("PRESENT", paid="1.00", lop="0.00", day=4),
+    ]
+    agg = _aggregate(rows)
+    assert agg["late_count"] == 3
+    assert agg["late_penalty_minor_total"] == 40_000

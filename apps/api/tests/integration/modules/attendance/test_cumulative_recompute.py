@@ -154,3 +154,59 @@ async def test_a_locked_later_day_is_not_recomputed(
     finally:
         await _cleanup_attendance_day(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)
+
+
+async def _set_after_n_fixed_amount(company_id: Any, count: int, amount_minor: int) -> None:
+    factory = get_session_factory()
+    async with factory() as session:
+        await set_rls_company_id(session, str(company_id))
+        await session.execute(
+            text(
+                "UPDATE attendance_policy_version SET lates_to_half_day_count = :n, "
+                "late_penalty_mode = 'AFTER_N', late_penalty_type = 'FIXED_AMOUNT', "
+                "late_penalty_amount_minor = :amount WHERE company_id = :cid"
+            ),
+            {"n": count, "amount": amount_minor, "cid": str(company_id)},
+        )
+        await session.commit()
+
+
+async def test_after_n_charges_every_late_day_past_the_allowance_and_follows_corrections(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """One free late day, then ₹150 for every late day after it, with no reset. Correcting the
+    first day to on time moves the allowance onto the second day."""
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        wired = await _build_wired_employee(client, headers)
+        employee_id = str(wired["employee"]["id"])
+        await _set_after_n_fixed_amount(company_id, 1, 15_000)
+        for day in _DAYS:
+            await _punch(
+                client, headers, employee_id=employee_id, hour=9, minute=30, direction="IN", day=day
+            )
+            await _punch(
+                client,
+                headers,
+                employee_id=employee_id,
+                hour=18,
+                minute=0,
+                direction="OUT",
+                day=day,
+            )
+
+        before = await _days(client, headers, employee_id)
+        assert [d["late_penalty_minor"] for d in before] == [0, 15_000, 15_000]
+        # A money penalty leaves the day's status alone.
+        assert [d["attendance_status"] for d in before] == ["PRESENT"] * 3
+
+        await _punch(
+            client, headers, employee_id=employee_id, hour=9, minute=0, direction="IN", day=_DAYS[0]
+        )
+
+        after = await _days(client, headers, employee_id)
+        assert [d["is_late"] for d in after] == [False, True, True]
+        assert [d["late_penalty_minor"] for d in after] == [0, 0, 15_000]
+    finally:
+        await _cleanup_attendance_day(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)

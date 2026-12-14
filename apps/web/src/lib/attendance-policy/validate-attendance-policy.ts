@@ -1,4 +1,5 @@
 import type { ErrorDetail } from "@/lib/api/types";
+import { rupeesToMinor } from "@/lib/payroll/types";
 import {
   GEOFENCE_ACCURACY_MAX_M,
   GEOFENCE_ACCURACY_MIN_M,
@@ -105,6 +106,10 @@ export interface AttendancePolicyVersionFormValues {
   workOnLeaveBehaviour: string;
   excessBreakBehaviour: string;
   latesToHalfDayCount: string;
+  latePenaltyMode: string;
+  latePenaltyType: string;
+  /** Rupees as typed, e.g. "200" or "150.50"; sent as paise. */
+  latePenaltyAmount: string;
   excessBreakDaysToHalfDayCount: string;
   earlyDepartureRequiresApproval: boolean;
   incompleteAtLockBehaviour: string;
@@ -145,6 +150,9 @@ export const EMPTY_ATTENDANCE_POLICY_VERSION_FORM_VALUES: AttendancePolicyVersio
   workOnLeaveBehaviour: "KEEP_LEAVE",
   excessBreakBehaviour: "FLAG",
   latesToHalfDayCount: "",
+  latePenaltyMode: "EVERY_NTH",
+  latePenaltyType: "HALF_DAY",
+  latePenaltyAmount: "",
   excessBreakDaysToHalfDayCount: "",
   earlyDepartureRequiresApproval: false,
   incompleteAtLockBehaviour: "TREAT_ABSENT",
@@ -162,6 +170,7 @@ export interface AttendancePolicyVersionFormErrors {
   markCreditCeilingMinutes?: string;
   maxEarlyPunchMinutes?: string;
   maxLatePunchMinutes?: string;
+  latePenaltyAmount?: string;
   geofenceMaxAccuracyM?: string;
   geofenceMaxAgeSeconds?: string;
   hourBands?: string;
@@ -225,6 +234,12 @@ export function attendancePolicyVersionToFormValues(
     excessBreakBehaviour: version.excess_break_behaviour,
     latesToHalfDayCount:
       version.lates_to_half_day_count === null ? "" : String(version.lates_to_half_day_count),
+    latePenaltyMode: version.late_penalty_mode ?? "EVERY_NTH",
+    latePenaltyType: version.late_penalty_type ?? "HALF_DAY",
+    latePenaltyAmount:
+      version.late_penalty_amount_minor == null
+        ? ""
+        : String(version.late_penalty_amount_minor / 100),
     excessBreakDaysToHalfDayCount:
       version.excess_break_days_to_half_day_count === null
         ? ""
@@ -301,6 +316,11 @@ export function buildAttendancePolicyVersionPayload(
     excess_break_behaviour: values.excessBreakBehaviour,
     late_count_window: "MONTH",
     lates_to_half_day_count: intOrNull(values.latesToHalfDayCount),
+    late_penalty_mode: values.latePenaltyMode,
+    late_penalty_type: values.latePenaltyType,
+    // Only a money penalty keeps an amount; switching to half-day or absent clears it.
+    late_penalty_amount_minor:
+      values.latePenaltyType === "FIXED_AMOUNT" ? rupeesToMinor(values.latePenaltyAmount) : null,
     excess_break_count_window: "MONTH",
     excess_break_days_to_half_day_count: intOrNull(values.excessBreakDaysToHalfDayCount),
     early_departure_requires_approval: values.earlyDepartureRequiresApproval,
@@ -345,6 +365,13 @@ export function validateAttendancePolicyVersionForm(
     }
   }
 
+  if (values.latePenaltyType === "FIXED_AMOUNT" && values.latesToHalfDayCount.trim()) {
+    const amount = rupeesToMinor(values.latePenaltyAmount);
+    if (amount === null || amount <= 0) {
+      errors.latePenaltyAmount = "Enter the amount to deduct for each penalised late day.";
+    }
+  }
+
   const accuracy = intOrNull(values.geofenceMaxAccuracyM);
   if (accuracy === null || accuracy < GEOFENCE_ACCURACY_MIN_M || accuracy > GEOFENCE_ACCURACY_MAX_M) {
     errors.geofenceMaxAccuracyM = `Enter ${GEOFENCE_ACCURACY_MIN_M}-${GEOFENCE_ACCURACY_MAX_M} metres.`;
@@ -382,6 +409,7 @@ export function mapAttendancePolicyVersionApiErrors(
     if (detail.field === "early_in_allowance_minutes") errors.earlyInAllowanceMinutes = detail.message;
     if (detail.field === "max_early_punch_minutes") errors.maxEarlyPunchMinutes = detail.message;
     if (detail.field === "max_late_punch_minutes") errors.maxLatePunchMinutes = detail.message;
+    if (detail.field === "late_penalty_amount_minor") errors.latePenaltyAmount = detail.message;
     if (detail.field === "geofence_max_accuracy_m") errors.geofenceMaxAccuracyM = detail.message;
     if (detail.field === "geofence_max_age_seconds") errors.geofenceMaxAgeSeconds = detail.message;
   }

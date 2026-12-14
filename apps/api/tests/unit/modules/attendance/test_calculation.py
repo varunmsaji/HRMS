@@ -14,6 +14,7 @@ from hrms.modules.attendance.calculation import (
     AttendanceCalculationInput,
     AttendanceCalculationResult,
     BandData,
+    LeaveOverlayEntry,
     OvertimePolicyInputs,
     PolicyInputs,
     PunchData,
@@ -25,6 +26,7 @@ from hrms.modules.attendance.calculation import (
     collapse_duplicate_punches,
     detect_overtime,
     evaluate_day,
+    late_day_penalised,
     lookup_band,
     match_breaks,
     pair_punches,
@@ -1168,6 +1170,186 @@ def test_cumulative_lateness_not_configured_is_a_no_op() -> None:
     punches = [_punch(4, 0, "IN", day=10), _punch(12, 30, "OUT", day=10)]
     result = evaluate_day(_base_input(policy=policy, punches=punches, prior_late_days_in_window=10))
     assert result.attendance_status == "PRESENT"
+
+
+@pytest.mark.parametrize(
+    ("mode", "ordinal", "expected"),
+    [
+        ("EVERY_NTH", 1, False),
+        ("EVERY_NTH", 3, True),
+        ("EVERY_NTH", 4, False),
+        ("EVERY_NTH", 6, True),
+        ("AFTER_N", 1, False),
+        ("AFTER_N", 3, False),
+        ("AFTER_N", 4, True),
+        ("AFTER_N", 5, True),
+        ("AFTER_N", 12, True),
+    ],
+)
+def test_late_day_penalised_by_mode(mode: str, ordinal: int, expected: bool) -> None:
+    """With a count of 3: EVERY_NTH penalises the 3rd, 6th, 9th late day; AFTER_N lets three
+    go and penalises the 4th and every late day after it, with no reset."""
+    assert late_day_penalised(3, mode, late_ordinal=ordinal) is expected
+
+
+def test_late_day_penalised_is_off_without_a_count() -> None:
+    assert late_day_penalised(None, "AFTER_N", late_ordinal=10) is False
+
+
+@pytest.mark.parametrize(
+    ("prior_late_days", "expected"),
+    [(0, "PRESENT"), (2, "PRESENT"), (3, "HALF_DAY"), (4, "HALF_DAY"), (9, "HALF_DAY")],
+)
+def test_after_n_penalises_every_late_day_past_the_allowance(
+    prior_late_days: int, expected: str
+) -> None:
+    policy = _policy(lates_to_half_day_count=3, late_penalty_mode="AFTER_N")
+    punches = [_punch(4, 0, "IN", day=10), _punch(12, 30, "OUT", day=10)]  # 20 min late
+    result = evaluate_day(
+        _base_input(policy=policy, punches=punches, prior_late_days_in_window=prior_late_days)
+    )
+    assert result.attendance_status == expected
+    assert result.late_penalty_minor == 0
+
+
+def test_late_penalty_absent_makes_the_day_absent() -> None:
+    policy = _policy(
+        lates_to_half_day_count=3, late_penalty_mode="AFTER_N", late_penalty_type="ABSENT"
+    )
+    punches = [_punch(4, 0, "IN", day=10), _punch(12, 30, "OUT", day=10)]
+    result = evaluate_day(_base_input(policy=policy, punches=punches, prior_late_days_in_window=3))
+    assert result.attendance_status == "ABSENT"
+    assert result.paid_day_fraction == "0.00"
+    assert result.snapshot["late_penalty"]["late_day_of_month"] == 4
+
+
+def test_late_penalty_fixed_amount_keeps_status_and_charges_the_amount() -> None:
+    policy = _policy(
+        lates_to_half_day_count=3,
+        late_penalty_mode="AFTER_N",
+        late_penalty_type="FIXED_AMOUNT",
+        late_penalty_amount_minor=20000,
+    )
+    punches = [_punch(4, 0, "IN", day=10), _punch(12, 30, "OUT", day=10)]
+    penalised = evaluate_day(
+        _base_input(policy=policy, punches=punches, prior_late_days_in_window=3)
+    )
+    assert penalised.attendance_status == "PRESENT"
+    assert penalised.is_late is True
+    assert penalised.late_penalty_minor == 20000
+    assert penalised.snapshot["late_penalty"]["amount_minor"] == 20000
+    allowed = evaluate_day(_base_input(policy=policy, punches=punches, prior_late_days_in_window=2))
+    assert allowed.late_penalty_minor == 0
+    assert "late_penalty" not in allowed.snapshot
+
+
+def test_late_penalty_amount_works_with_every_nth_too() -> None:
+    policy = _policy(
+        lates_to_half_day_count=3, late_penalty_type="FIXED_AMOUNT", late_penalty_amount_minor=5000
+    )
+    punches = [_punch(4, 0, "IN", day=10), _punch(12, 30, "OUT", day=10)]
+    charged = [
+        evaluate_day(
+            _base_input(policy=policy, punches=punches, prior_late_days_in_window=prior)
+        ).late_penalty_minor
+        for prior in range(6)
+    ]
+    assert charged == [0, 0, 5000, 0, 0, 5000]
+
+
+def test_on_time_day_is_never_charged() -> None:
+    policy = _policy(
+        lates_to_half_day_count=1,
+        late_penalty_mode="AFTER_N",
+        late_penalty_type="FIXED_AMOUNT",
+        late_penalty_amount_minor=5000,
+    )
+    punches = [_punch(3, 30, "IN", day=10), _punch(12, 30, "OUT", day=10)]
+    result = evaluate_day(_base_input(policy=policy, punches=punches, prior_late_days_in_window=9))
+    assert result.is_late is False
+    assert result.late_penalty_minor == 0
+
+
+def test_full_day_leave_clears_the_late_penalty() -> None:
+    policy = _policy(
+        lates_to_half_day_count=1,
+        late_penalty_mode="AFTER_N",
+        late_penalty_type="FIXED_AMOUNT",
+        late_penalty_amount_minor=5000,
+    )
+    punches = [_punch(4, 0, "IN", day=10), _punch(12, 30, "OUT", day=10)]
+    result = evaluate_day(
+        _base_input(
+            policy=policy,
+            punches=punches,
+            prior_late_days_in_window=5,
+            leave_entries=[LeaveOverlayEntry(fraction="1.00", is_paid=True)],
+        )
+    )
+    assert result.attendance_status == "LEAVE"
+    assert result.late_penalty_minor == 0
+
+
+def test_on_duty_clears_the_late_penalty() -> None:
+    policy = _policy(
+        lates_to_half_day_count=1,
+        late_penalty_mode="AFTER_N",
+        late_penalty_type="FIXED_AMOUNT",
+        late_penalty_amount_minor=5000,
+    )
+    punches = [_punch(4, 0, "IN", day=10), _punch(12, 30, "OUT", day=10)]
+    result = evaluate_day(
+        _base_input(
+            policy=policy, punches=punches, prior_late_days_in_window=5, on_duty_approved=True
+        )
+    )
+    assert result.attendance_status == "ON_DUTY"
+    assert result.late_penalty_minor == 0
+
+
+def test_excess_break_half_day_does_not_soften_a_late_absent() -> None:
+    shift = _shift(
+        breaks=[
+            ShiftBreakData(
+                id=uuid4(),
+                break_kind="FIXED_WINDOW",
+                start_time=time(8, 0),
+                end_time=time(9, 0),
+                window_start=None,
+                window_end=None,
+                min_minutes=None,
+                max_minutes=30,
+                is_paid=False,
+                is_mandatory=True,
+            )
+        ]
+    )
+    policy = _policy(
+        excess_break_days_to_half_day_count=1,
+        lates_to_half_day_count=1,
+        late_penalty_mode="AFTER_N",
+        late_penalty_type="ABSENT",
+    )
+    punches = [
+        _punch(3, 50, "IN", day=10),  # 20 min late
+        _punch(8, 0, "OUT", day=10),
+        _punch(9, 30, "IN", day=10),  # excess break
+        _punch(12, 30, "OUT", day=10),
+    ]
+    result = evaluate_day(
+        _base_input(
+            shift=shift,
+            policy=policy,
+            punches=punches,
+            timezone="UTC",
+            scheduled_start=datetime(2026, 8, 10, 3, 30, tzinfo=UTC),
+            scheduled_end=datetime(2026, 8, 10, 12, 30, tzinfo=UTC),
+            prior_late_days_in_window=1,
+        )
+    )
+    assert result.excess_break_minutes > 0
+    assert result.is_late is True
+    assert result.attendance_status == "ABSENT"
 
 
 def test_cumulative_excess_break_days_forces_half_day_once_threshold_crossed() -> None:

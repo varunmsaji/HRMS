@@ -357,3 +357,82 @@ async def test_policy_code_is_generated_and_not_accepted(
     finally:
         await _cleanup_attendance(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.asyncio
+async def test_late_penalty_settings_round_trip_and_amount_is_required(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        policy = await _create_policy(client, headers)
+        url = f"/v1/attendance-policies/{policy['id']}/versions"
+        bands = [{"min_minutes": 0, "max_minutes": None, "result_status": "PRESENT"}]
+
+        missing_amount = await client.post(
+            url,
+            headers=headers,
+            json={
+                "effective_from": "2026-01-01",
+                "lates_to_half_day_count": 3,
+                "late_penalty_type": "FIXED_AMOUNT",
+            },
+        )
+        assert missing_amount.status_code == 422, missing_amount.text
+
+        unknown_mode = await client.post(
+            url,
+            headers=headers,
+            json={"effective_from": "2026-01-01", "late_penalty_mode": "SOMETIMES"},
+        )
+        assert unknown_mode.status_code == 422, unknown_mode.text
+
+        draft = await client.post(
+            url,
+            headers=headers,
+            json={
+                "effective_from": "2026-01-01",
+                "hour_bands": bands,
+                "lates_to_half_day_count": 3,
+                "late_penalty_mode": "AFTER_N",
+                "late_penalty_type": "FIXED_AMOUNT",
+                "late_penalty_amount_minor": 25_000,
+            },
+        )
+        assert draft.status_code == 201, draft.text
+        data = draft.json()["data"]
+        assert data["late_penalty_mode"] == "AFTER_N"
+        assert data["late_penalty_type"] == "FIXED_AMOUNT"
+        assert data["late_penalty_amount_minor"] == 25_000
+
+        # Clearing the amount on the draft is allowed, but the draft cannot be published so.
+        cleared = await client.patch(
+            f"{url}/{data['id']}",
+            headers={**headers, "If-Match": "1"},
+            json={"late_penalty_amount_minor": None},
+        )
+        assert cleared.status_code == 200, cleared.text
+        refused = await client.post(
+            f"{url}/{data['id']}/publish",
+            headers={**headers, "If-Match": "2"},
+            json={},
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"]["code"] == "POLICY_PUBLISH_INCOMPLETE"
+
+        restored = await client.patch(
+            f"{url}/{data['id']}",
+            headers={**headers, "If-Match": "2"},
+            json={"late_penalty_amount_minor": 30_000, "late_penalty_type": "ABSENT"},
+        )
+        assert restored.status_code == 200, restored.text
+        published = await client.post(
+            f"{url}/{data['id']}/publish",
+            headers={**headers, "If-Match": "3"},
+            json={},
+        )
+        assert published.status_code == 200, published.text
+        assert published.json()["data"]["late_penalty_type"] == "ABSENT"
+    finally:
+        await _cleanup_attendance(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)

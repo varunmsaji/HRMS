@@ -1,5 +1,6 @@
 """Unit tests for the pure pay-run engine (payroll plan Phase 5.2, decisions 2/17, D3–D8)."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -337,6 +338,39 @@ def test_snapshot_round_trip() -> None:
     assert _codes(missing) == {"NOT_IN_ATTENDANCE"}
 
 
+def test_late_penalty_is_a_deduction_that_leaves_gross_alone() -> None:
+    result = compute_employee(
+        _input(
+            (_september(_lines(3_000_000, 1_200_000, 1_800_000)),), "30", late_penalty_minor=60_000
+        )
+    )
+    assert _amounts(result)["LATE_PENALTY"] == 60_000
+    line = next(line for line in result.lines if line.component_code == "LATE_PENALTY")
+    assert line.line_type == "DEDUCTION"
+    assert result.gross_minor == 6_000_000
+    assert result.deductions_minor == 60_000
+    assert result.net_minor == 5_940_000
+
+
+def test_no_late_penalty_line_when_nothing_was_charged() -> None:
+    result = compute_employee(_input((_september(_lines(3_000_000, 0, 0)),), "30"))
+    assert "LATE_PENALTY" not in _amounts(result)
+
+
+def test_late_penalty_read_from_the_snapshot_summary() -> None:
+    snapshot = {
+        "summary": {"paid_days": "30.00", "late_penalty_minor_total": 25_000},
+        "segments": [],
+        "statutory": None,
+    }
+    assert employee_input_from_snapshot(snapshot, 30).late_penalty_minor == 25_000
+    # A summary frozen before the column existed carries no penalty.
+    older = {**snapshot, "summary": {"paid_days": "30.00"}}
+    assert employee_input_from_snapshot(older, 30).late_penalty_minor == 0
+    legacy_null = {**snapshot, "summary": {"paid_days": "30.00", "late_penalty_minor_total": None}}
+    assert employee_input_from_snapshot(legacy_null, 30).late_penalty_minor == 0
+
+
 def _august(basic: int, paid: str = "31") -> EmployeeInput:
     segment = _segment(date(2026, 8, 1), date(2026, 8, 31), _lines(basic, 0, 0))
     return EmployeeInput(
@@ -361,6 +395,21 @@ def test_arrears_pay_the_difference_for_an_earlier_month() -> None:
     assert line.component_name == "Basic arrears"
     assert line.trace["parts"][0]["month"] == "2026-08"
     assert line.trace["parts"][0]["paid_minor"] == 3_000_000
+
+
+def test_arrears_keep_an_earlier_months_late_penalty() -> None:
+    """A raise paid back for August must not also refund August's late penalty: the recomputed
+    month carries the same frozen penalty, so only the Basic difference is paid."""
+    paid = {
+        "BASIC": PaidLine(3_000_000, "EARNING", "Basic", 10),
+        "LATE_PENALTY": PaidLine(40_000, "DEDUCTION", "Late arrival penalty", 150),
+    }
+    august = replace(_august(3_100_000), late_penalty_minor=40_000)
+    arrears = (ArrearsInput("2026-08", "run-aug", ("SALARY_REVISED",), august, paid),)
+    result = compute_employee(_input((_september(_lines(3_100_000, 0, 0)),), "30", arrears=arrears))
+    amounts = _amounts(result)
+    assert amounts["ARR_BASIC"] == 100_000
+    assert "ARR_LATE_PENALTY" not in amounts
 
 
 def test_arrears_for_a_day_correction_and_nothing_when_already_paid() -> None:

@@ -35,6 +35,17 @@ const incompleteAtLockLabels = {
   'KEEP_INCOMPLETE': 'Refuse to close until resolved',
 };
 
+const latePenaltyModeLabels = {
+  'EVERY_NTH': 'Every Nth late day (then the count starts again)',
+  'AFTER_N': 'Every late day after the first N',
+};
+
+const latePenaltyTypeLabels = {
+  'HALF_DAY': 'Half-day',
+  'ABSENT': 'Full day absent',
+  'FIXED_AMOUNT': 'Deduct a fixed amount from salary',
+};
+
 const geofenceModeLabels = {
   'DISABLED': 'Disabled: location is not checked',
   'OPTIONAL': 'Optional: record and flag location, never block a punch',
@@ -67,7 +78,10 @@ const attendancePolicyVersionSpec = FormSpec(name: 'attendance_policy_version', 
   FieldSpec('work_on_leave_behaviour', 'Work on a leave day', kind: FieldKind.select, options: ['KEEP_LEAVE', 'PRESENT_CANCEL_LEAVE_HINT']),
   FieldSpec('excess_break_behaviour', 'Excess break', kind: FieldKind.select, options: ['IGNORE', 'DEDUCT', 'FLAG', 'REQUIRE_APPROVAL']),
   FieldSpec('late_count_window', 'Late-count window', kind: FieldKind.select, options: ['MONTH']),
-  FieldSpec('lates_to_half_day_count', 'Late days before a half-day (per month)', kind: FieldKind.integer),
+  FieldSpec('lates_to_half_day_count', 'Late days allowed per month', kind: FieldKind.integer, hint: 'Blank: no late-day penalty'),
+  FieldSpec('late_penalty_mode', 'Which late days are penalised', kind: FieldKind.select, options: ['EVERY_NTH', 'AFTER_N'], optionLabels: latePenaltyModeLabels, hint: 'With 3: every Nth = 3rd, 6th, 9th; after N = 4th onwards'),
+  FieldSpec('late_penalty_type', 'Penalty for each penalised late day', kind: FieldKind.select, options: ['HALF_DAY', 'ABSENT', 'FIXED_AMOUNT'], optionLabels: latePenaltyTypeLabels),
+  FieldSpec('late_penalty_amount_minor', 'Amount deducted per penalised late day', kind: FieldKind.money, showWhen: 'late_penalty_type=FIXED_AMOUNT', hint: 'Deducted in that month\'s pay run'),
   FieldSpec('early_departure_requires_approval', 'Leaving early needs approval', kind: FieldKind.toggle),
   FieldSpec('excess_break_count_window', 'Excess-break count window', kind: FieldKind.select, options: ['MONTH']),
   FieldSpec('excess_break_days_to_half_day_count', 'Long-break days before a half-day (per month)', kind: FieldKind.integer),

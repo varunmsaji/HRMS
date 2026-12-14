@@ -6,6 +6,7 @@ import {
   MISSING_PUNCH_LABELS,
   MULTI_PUNCH_LABELS,
 } from "@/lib/attendance-policy/labels";
+import { describeLatePenalty } from "@/lib/attendance-policy/late-penalty";
 import {
   GEOFENCE_MODE_LABELS,
   type AttendancePolicyVersion,
@@ -52,9 +53,7 @@ export function AttendancePolicySummary({ version }: { version: AttendancePolicy
       <Fact label="Late / early mark credit">
         {version.mark_credit_ceiling_minutes ?? 59} minutes beyond the grace, both ends together
       </Fact>
-      <Fact label="Late days before a half-day">
-        {version.lates_to_half_day_count ?? "Off"}
-      </Fact>
+      <Fact label="Late-day penalty">{describeLatePenalty(version)}</Fact>
       <Fact label="Leaving early needs approval">
         {version.early_departure_requires_approval ? "Yes" : "No"}
       </Fact>

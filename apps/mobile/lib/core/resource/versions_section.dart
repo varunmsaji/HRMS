@@ -178,7 +178,12 @@ class _VersionsSectionState extends ConsumerState<VersionsSection> {
     if (yes != true) return;
     final text = reason.text.trim();
     await _guard(
-      () async => _client.post<Object?>('$_base/${draft['id']}/publish', body: {'publish_reason': text.isEmpty ? null : text}, ifMatch: draft['version'].toString(), parse: (_) => null),
+      () async => _client.post<Object?>('$_base/${draft['id']}/publish', body: {
+        'publish_reason': text.isEmpty ? null : text,
+        // The server closes the open published version as part of this publish and needs its row version
+        // (the second concurrency token), as web sends it. Without it every publish after the first is refused.
+        if (current != null) 'expected_previous_version': current['version'],
+      }, ifMatch: draft['version'].toString(), parse: (_) => null),
       'Published.',
     );
   }

@@ -76,6 +76,21 @@ export const INCOMPLETE_AT_LOCK_BEHAVIOURS = [
   "KEEP_INCOMPLETE",
 ] as const;
 
+/** Which late days the monthly late counter penalises, and how. */
+export const LATE_PENALTY_MODES = ["EVERY_NTH", "AFTER_N"] as const;
+export const LATE_PENALTY_TYPES = ["HALF_DAY", "ABSENT", "FIXED_AMOUNT"] as const;
+
+export const LATE_PENALTY_MODE_LABELS: Record<(typeof LATE_PENALTY_MODES)[number], string> = {
+  EVERY_NTH: "Every Nth late day (then the count starts again)",
+  AFTER_N: "Every late day after the first N",
+};
+
+export const LATE_PENALTY_TYPE_LABELS: Record<(typeof LATE_PENALTY_TYPES)[number], string> = {
+  HALF_DAY: "Half-day",
+  ABSENT: "Full day absent",
+  FIXED_AMOUNT: "Deduct a fixed amount from salary",
+};
+
 export const GEOFENCE_MODES = ["DISABLED", "OPTIONAL", "REQUIRED"] as const;
 
 export const GEOFENCE_MODE_LABELS: Record<(typeof GEOFENCE_MODES)[number], string> = {
@@ -133,6 +148,10 @@ export interface AttendancePolicyVersion {
   excess_break_behaviour: (typeof EXCESS_BREAK_BEHAVIOURS)[number];
   late_count_window: "MONTH";
   lates_to_half_day_count: number | null;
+  late_penalty_mode?: (typeof LATE_PENALTY_MODES)[number];
+  late_penalty_type?: (typeof LATE_PENALTY_TYPES)[number];
+  /** Paise; set only when `late_penalty_type` is FIXED_AMOUNT. */
+  late_penalty_amount_minor?: number | null;
   early_departure_requires_approval: boolean;
   excess_break_count_window: "MONTH";
   excess_break_days_to_half_day_count: number | null;

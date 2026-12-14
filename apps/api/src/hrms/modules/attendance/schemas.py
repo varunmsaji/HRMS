@@ -100,6 +100,8 @@ _SPLIT_SHIFT_MISSED_BLOCK_BEHAVIOURS = ("IGNORE", "HALF_DAY", "ABSENT", "REQUIRE
 _WORK_ON_LEAVE_BEHAVIOURS = ("KEEP_LEAVE", "PRESENT_CANCEL_LEAVE_HINT")
 _EXCESS_BREAK_BEHAVIOURS = ("IGNORE", "DEDUCT", "FLAG", "REQUIRE_APPROVAL")
 _LATE_COUNT_WINDOWS = ("MONTH",)
+LATE_PENALTY_MODES = ("EVERY_NTH", "AFTER_N")
+LATE_PENALTY_TYPES = ("HALF_DAY", "ABSENT", "FIXED_AMOUNT")
 _INCOMPLETE_AT_LOCK_BEHAVIOURS = ("TREAT_ABSENT", "TREAT_PRESENT", "KEEP_INCOMPLETE")
 _HOUR_BAND_STATUSES = ("PRESENT", "HALF_DAY", "ABSENT")
 _LATE_CLASSIFICATIONS = ("NONE", "LATE", "HALF_DAY", "ABSENT")
@@ -162,6 +164,16 @@ def _parse_time(value: str) -> time:
 def _check_choice(field: str, value: str | None, choices: tuple[str, ...]) -> None:
     if value is not None and value not in choices:
         raise ValueError(f"{field} must be one of {choices}")
+
+
+def late_penalty_problem(
+    late_count: int | None, penalty_type: str | None, amount_minor: int | None
+) -> str | None:
+    """Why a version's late-day counter settings cannot be used, or None. Checked on create (the
+    whole body) and again at publish (a draft is edited field by field)."""
+    if late_count is not None and penalty_type == "FIXED_AMOUNT" and amount_minor is None:
+        return "late_penalty_amount_minor is required when late_penalty_type is FIXED_AMOUNT"
+    return None
 
 
 def _reject_dormant_policy_settings(model: Any) -> None:
@@ -406,6 +418,9 @@ _ATTENDANCE_VERSION_FIELDS = (
     "excess_break_behaviour",
     "late_count_window",
     "lates_to_half_day_count",
+    "late_penalty_mode",
+    "late_penalty_type",
+    "late_penalty_amount_minor",
     "early_departure_requires_approval",
     "incomplete_at_lock_behaviour",
     "geofence_mode",
@@ -450,6 +465,9 @@ class AttendancePolicyVersionCreate(BaseModel):
     excess_break_behaviour: str = "FLAG"
     late_count_window: str = "MONTH"
     lates_to_half_day_count: int | None = Field(default=None, gt=0)
+    late_penalty_mode: str = "EVERY_NTH"
+    late_penalty_type: str = "HALF_DAY"
+    late_penalty_amount_minor: int | None = Field(default=None, gt=0)
     early_departure_requires_approval: bool = False
     excess_break_count_window: str = "MONTH"
     excess_break_days_to_half_day_count: int | None = Field(default=None, gt=0)
@@ -497,6 +515,8 @@ class AttendancePolicyVersionCreate(BaseModel):
             "excess_break_behaviour", self.excess_break_behaviour, _EXCESS_BREAK_BEHAVIOURS
         )
         _check_choice("late_count_window", self.late_count_window, _LATE_COUNT_WINDOWS)
+        _check_choice("late_penalty_mode", self.late_penalty_mode, LATE_PENALTY_MODES)
+        _check_choice("late_penalty_type", self.late_penalty_type, LATE_PENALTY_TYPES)
         _check_choice(
             "excess_break_count_window", self.excess_break_count_window, _LATE_COUNT_WINDOWS
         )
@@ -505,6 +525,11 @@ class AttendancePolicyVersionCreate(BaseModel):
             self.incomplete_at_lock_behaviour,
             _INCOMPLETE_AT_LOCK_BEHAVIOURS,
         )
+        message = late_penalty_problem(
+            self.lates_to_half_day_count, self.late_penalty_type, self.late_penalty_amount_minor
+        )
+        if message is not None:
+            raise ValueError(message)
         return self
 
 
@@ -542,6 +567,9 @@ class AttendancePolicyVersionUpdate(BaseModel):
     excess_break_behaviour: str | None = None
     late_count_window: str | None = None
     lates_to_half_day_count: int | None = Field(default=None, gt=0)
+    late_penalty_mode: str | None = None
+    late_penalty_type: str | None = None
+    late_penalty_amount_minor: int | None = Field(default=None, gt=0)
     early_departure_requires_approval: bool | None = None
     excess_break_count_window: str | None = None
     excess_break_days_to_half_day_count: int | None = Field(default=None, gt=0)
@@ -587,6 +615,8 @@ class AttendancePolicyVersionUpdate(BaseModel):
             "excess_break_behaviour", self.excess_break_behaviour, _EXCESS_BREAK_BEHAVIOURS
         )
         _check_choice("late_count_window", self.late_count_window, _LATE_COUNT_WINDOWS)
+        _check_choice("late_penalty_mode", self.late_penalty_mode, LATE_PENALTY_MODES)
+        _check_choice("late_penalty_type", self.late_penalty_type, LATE_PENALTY_TYPES)
         _check_choice(
             "excess_break_count_window", self.excess_break_count_window, _LATE_COUNT_WINDOWS
         )
@@ -595,7 +625,13 @@ class AttendancePolicyVersionUpdate(BaseModel):
             self.incomplete_at_lock_behaviour,
             _INCOMPLETE_AT_LOCK_BEHAVIOURS,
         )
-        for name in ("geofence_mode", "geofence_max_accuracy_m", "geofence_max_age_seconds"):
+        for name in (
+            "geofence_mode",
+            "geofence_max_accuracy_m",
+            "geofence_max_age_seconds",
+            "late_penalty_mode",
+            "late_penalty_type",
+        ):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -670,6 +706,9 @@ class AttendancePolicyVersionRead(BaseModel):
     excess_break_behaviour: str
     late_count_window: str
     lates_to_half_day_count: int | None
+    late_penalty_mode: str = "EVERY_NTH"
+    late_penalty_type: str = "HALF_DAY"
+    late_penalty_amount_minor: int | None = None
     early_departure_requires_approval: bool
     excess_break_count_window: str
     excess_break_days_to_half_day_count: int | None
@@ -736,6 +775,9 @@ def attendance_policy_version_to_read(
         excess_break_behaviour=row.excess_break_behaviour,
         late_count_window=row.late_count_window,
         lates_to_half_day_count=row.lates_to_half_day_count,
+        late_penalty_mode=row.late_penalty_mode,
+        late_penalty_type=row.late_penalty_type,
+        late_penalty_amount_minor=row.late_penalty_amount_minor,
         early_departure_requires_approval=row.early_departure_requires_approval,
         excess_break_count_window=row.excess_break_count_window,
         excess_break_days_to_half_day_count=row.excess_break_days_to_half_day_count,
@@ -1762,6 +1804,7 @@ class AttendanceDayRead(BaseModel):
     auto_closed: bool
 
     is_late: bool
+    late_penalty_minor: int = 0
     is_early_out: bool
     is_overtime: bool
     is_regularized: bool
@@ -1850,6 +1893,7 @@ def attendance_day_to_read(
         missing_punch=row.missing_punch,
         auto_closed=row.auto_closed,
         is_late=row.is_late,
+        late_penalty_minor=row.late_penalty_minor or 0,
         is_early_out=row.is_early_out,
         is_overtime=row.is_overtime,
         is_regularized=row.is_regularized,
@@ -2485,6 +2529,8 @@ class AttendancePeriodSummaryRead(BaseModel):
     ot_minutes_night: int
     comp_off_minutes_earned: int
     late_count: int
+    # Paise; NULL on summaries frozen before the late-penalty amount existed.
+    late_penalty_minor_total: int | None = None
     worked_minutes_total: int
     # Break management — None on a summary frozen before these figures existed.
     paid_break_minutes_total: int | None = None
@@ -2536,6 +2582,7 @@ def attendance_period_summary_to_read(
         ot_minutes_night=row.ot_minutes_night,
         comp_off_minutes_earned=row.comp_off_minutes_earned,
         late_count=row.late_count,
+        late_penalty_minor_total=row.late_penalty_minor_total,
         worked_minutes_total=row.worked_minutes_total,
         paid_break_minutes_total=row.paid_break_minutes_total,
         unpaid_break_minutes_total=row.unpaid_break_minutes_total,

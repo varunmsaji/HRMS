@@ -21,6 +21,9 @@ Rules applied here:
 - **Daily-wage** (D5): daily rate × paid days.
 - **No net rounding** (D8, decided 2026-09-24): net pay is paid to the paisa. Each line is
   rounded half-up to the paisa; nothing is rounded to the rupee.
+- **Late penalty**: the closed attendance period's `late_penalty_minor_total` (each penalised late
+  day's fixed amount, set on the attendance policy) is deducted as one `LATE_PENALTY` line. It
+  does not reduce statutory or taxable wages.
 - **Arrears** (Phase 5.5): each earlier finalised month in `arrears` is recomputed in full and
   the difference from what was paid for it becomes `ARR_<component>` lines. Statutory amounts on
   arrear wages come from that month's own recompute, not the current month's.
@@ -137,6 +140,8 @@ class EmployeeInput:
     income_tax: dict[str, Any] | None = None
     # Phase 5.5 — earlier finalised months to recompute and pay the difference for.
     arrears: tuple["ArrearsInput", ...] = ()
+    # The attendance summary's late-day penalty total (paise); 0 on summaries frozen before it.
+    late_penalty_minor: int = 0
 
 
 @dataclass(frozen=True)
@@ -457,6 +462,18 @@ def compute_employee(inputs: EmployeeInput) -> EmployeeResult:
             for line in result.lines
         )
 
+    if inputs.late_penalty_minor > 0:
+        lines.append(ComputedLine(
+            component_code="LATE_PENALTY",
+            component_name="Late arrival penalty",
+            line_type="DEDUCTION",
+            full_monthly_minor=None,
+            amount_minor=inputs.late_penalty_minor,
+            display_order=150,
+            trace={"formula": "sum of the penalised late days' fixed amounts (attendance policy)",
+                   "amount_minor": inputs.late_penalty_minor},
+        ))  # fmt: skip
+
     arrear_lines, arrear_issues = _arrears(inputs.arrears)
     lines.extend(arrear_lines)
     issues.extend(arrear_issues)
@@ -660,6 +677,7 @@ def employee_input_from_snapshot(snapshot: dict[str, Any], days_in_month: int) -
             for e in snapshot.get("encashments", [])
         ),
         bank=snapshot.get("bank"),
+        late_penalty_minor=int((summary or {}).get("late_penalty_minor_total") or 0),
         snapshot_issues=tuple(
             Issue(i["code"], i["severity"], i["message"]) for i in snapshot.get("issues", [])
         ),

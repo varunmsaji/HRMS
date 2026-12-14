@@ -60,6 +60,7 @@
  "is_regularized": true,
  "late_classification": null,
  "late_minutes": 1,
+ "late_penalty_minor": 1,
  "leave_fraction": "x",
  "locked_at": null,
  "locked_by": null,

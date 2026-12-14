@@ -124,7 +124,17 @@ void main() {
     final call = client.calls.single;
     expect(call.path, '/attendance-policies/p1/versions/v2/publish');
     expect(call.ifMatch, '3');
-    expect(call.body, {'publish_reason': 'Annual review'});
+    // _version(1) is the open published row (row version 2): the server needs it to close that version.
+    expect(call.body, {'publish_reason': 'Annual review', 'expected_previous_version': 2});
+  });
+
+  testWidgets('the first publish, with nothing published yet, sends no previous version', (tester) async {
+    final client = await _pump(tester, [_version(1, status: 'DRAFT', rowVersion: 3)], [attendancePolicyManage]);
+    await tester.tap(find.widgetWithText(FilledButton, 'Publish'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Publish').last);
+    await tester.pumpAndSettle();
+    expect(client.calls.single.body, {'publish_reason': null});
   });
 
   testWidgets('discarding a draft deletes it with its version after confirming', (tester) async {

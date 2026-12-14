@@ -26,6 +26,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -144,6 +145,13 @@ class AttendancePolicyVersion(Base, TimestampMixin):
     # Late / early counters (§11.2)
     late_count_window: Mapped[str] = mapped_column(String(10), default="MONTH")
     lates_to_half_day_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Which late days `lates_to_half_day_count` (N) penalises: EVERY_NTH = the Nth, 2Nth, 3Nth
+    # late day of the month; AFTER_N = the first N late days are free and every late day after
+    # them is penalised. The penalty itself: HALF_DAY / ABSENT change the day's status;
+    # FIXED_AMOUNT keeps the status and deducts `late_penalty_amount_minor` (paise) in payroll.
+    late_penalty_mode: Mapped[str] = mapped_column(String(20), default="EVERY_NTH")
+    late_penalty_type: Mapped[str] = mapped_column(String(20), default="HALF_DAY")
+    late_penalty_amount_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     early_departure_requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Cumulative excess-break-day counter (WD-32 decision 2) — same shape as the late counter
@@ -939,6 +947,9 @@ class AttendanceDay(Base, TimestampMixin):
     auto_closed: Mapped[bool] = mapped_column(Boolean, default=False)
 
     is_late: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Money the late-day counter charged this day (paise), frozen from the policy version used.
+    # 0 unless the version's `late_penalty_type` is FIXED_AMOUNT and this late day is penalised.
+    late_penalty_minor: Mapped[int] = mapped_column(BigInteger, default=0)
     is_early_out: Mapped[bool] = mapped_column(Boolean, default=False)
     is_overtime: Mapped[bool] = mapped_column(Boolean, default=False)
     is_regularized: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -1536,6 +1547,9 @@ class AttendancePeriodSummary(Base, TimestampMixin):
     comp_off_minutes_earned: Mapped[int] = mapped_column(Integer, default=0)
 
     late_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Sum of the month's `AttendanceDay.late_penalty_minor`; Payroll deducts it as LATE_PENALTY.
+    # NULL on summaries frozen before the column existed (read as no penalty).
+    late_penalty_minor_total: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     worked_minutes_total: Mapped[int] = mapped_column(Integer, default=0)
 
     # Break management V1 — NULL on summaries frozen before these columns existed.

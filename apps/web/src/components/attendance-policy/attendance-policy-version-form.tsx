@@ -13,6 +13,7 @@ import {
   MULTI_PUNCH_LABELS,
   SPLIT_MISSED_BLOCK_LABELS,
 } from "@/lib/attendance-policy/labels";
+import { latePenaltyModeExample } from "@/lib/attendance-policy/late-penalty";
 import {
   CORE_HOURS_BREACH_BEHAVIOURS,
   EARLY_CLASSIFICATIONS,
@@ -21,6 +22,10 @@ import {
   HOUR_BAND_STATUSES,
   INCOMPLETE_AT_LOCK_BEHAVIOURS,
   LATE_CLASSIFICATIONS,
+  LATE_PENALTY_MODES,
+  LATE_PENALTY_MODE_LABELS,
+  LATE_PENALTY_TYPES,
+  LATE_PENALTY_TYPE_LABELS,
   MISSING_PUNCH_BEHAVIOURS,
   MISSING_SHIFT_BEHAVIOURS,
   MULTI_PUNCH_MODES,
@@ -72,6 +77,10 @@ export function AttendancePolicyVersionForm({
     shiftTypesInUse.includes("SPLIT") ||
     values.splitShiftMissedBlockBehaviour !== DEFAULTS.splitShiftMissedBlockBehaviour;
   const advancedHasError = Boolean(errors.lateBandRows || errors.earlyDepartureBandRows);
+  const lateCount = Number.parseInt(values.latesToHalfDayCount, 10);
+  const lateCounterOn = Number.isFinite(lateCount) && lateCount > 0;
+  const n = lateCounterOn ? lateCount : 3;
+  const lateModeExample = latePenaltyModeExample(values.latePenaltyMode, n);
 
   return (
     <div className="space-y-6">
@@ -133,8 +142,8 @@ export function AttendancePolicyVersionForm({
           </FormField>
           <FormField
             id="lates-to-half-day"
-            label="Late days before a half-day (per month)"
-            description="With 3, every third late day (3rd, 6th, 9th) is a half-day. Leave blank to turn this off."
+            label="Late days allowed per month"
+            description="How many late days a month the late-day penalty counts towards. Leave blank to turn the penalty off."
           >
             <Input
               type="number"
@@ -143,6 +152,56 @@ export function AttendancePolicyVersionForm({
               onChange={(e) => update("latesToHalfDayCount", e.target.value)}
             />
           </FormField>
+          {lateCounterOn ? (
+            <>
+              <FormField
+                id="late-penalty-mode"
+                label="Which late days are penalised"
+                description={lateModeExample}
+              >
+                <NativeSelect
+                  value={values.latePenaltyMode}
+                  onChange={(e) => update("latePenaltyMode", e.target.value)}
+                >
+                  {LATE_PENALTY_MODES.map((o) => (
+                    <option key={o} value={o}>
+                      {LATE_PENALTY_MODE_LABELS[o]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+              <FormField
+                id="late-penalty-type"
+                label="Penalty for each penalised late day"
+                description="A half-day or absence changes the day itself. A fixed amount keeps the day as it is and is deducted in that month's pay run."
+              >
+                <NativeSelect
+                  value={values.latePenaltyType}
+                  onChange={(e) => update("latePenaltyType", e.target.value)}
+                >
+                  {LATE_PENALTY_TYPES.map((o) => (
+                    <option key={o} value={o}>
+                      {LATE_PENALTY_TYPE_LABELS[o]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+              {values.latePenaltyType === "FIXED_AMOUNT" ? (
+                <FormField
+                  id="late-penalty-amount"
+                  label="Amount deducted per penalised late day (₹)"
+                  error={errors.latePenaltyAmount}
+                >
+                  <Input
+                    inputMode="decimal"
+                    placeholder="e.g. 200"
+                    value={values.latePenaltyAmount}
+                    onChange={(e) => update("latePenaltyAmount", e.target.value)}
+                  />
+                </FormField>
+              ) : null}
+            </>
+          ) : null}
           <div className="flex items-end pb-2">
             <PolicyCheckbox
               label="Leaving early needs approval"
@@ -416,3 +475,4 @@ export function AttendancePolicyVersionForm({
     </div>
   );
 }
+

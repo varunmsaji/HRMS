@@ -11,6 +11,7 @@
  "holiday_days": "x",
  "incomplete_days": "x",
  "late_count": 1,
+ "late_penalty_minor_total": 1,
  "leave_days": "x",
  "lop_days": "x",
  "not_employed_days": "x",

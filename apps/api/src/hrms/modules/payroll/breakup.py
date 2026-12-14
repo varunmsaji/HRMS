@@ -42,6 +42,7 @@ RUN_LINE_CODES = frozenset({
     "OVERTIME", "LEAVE_ENCASHMENT", "DAILY_WAGES", "ROUNDING",
     "PF_EMPLOYEE", "VPF", "EPF_EMPLOYER", "EPS_EMPLOYER", "PF_EDLI", "PF_ADMIN",
     "ESI_EMPLOYEE", "ESI_EMPLOYER", "PT", "LWF_EMPLOYEE", "LWF_EMPLOYER", "TDS_EMPLOYEE",
+    "LATE_PENALTY",
 })  # fmt: skip
 #: Arrears lines are `ARR_<component code>`; a component starting with this would collide.
 ARREARS_PREFIX = "ARR_"
