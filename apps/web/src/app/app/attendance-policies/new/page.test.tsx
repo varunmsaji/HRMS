@@ -102,7 +102,7 @@ describe("new attendance policy", () => {
     await user.click(screen.getByRole("radio", { name: /Strict attendance/ }));
     expect(screen.getByLabelText(/Policy name/)).toHaveValue("Strict attendance");
     expect(screen.getByLabelText(/Late arrival grace/)).toHaveValue(0);
-    expect(screen.getByLabelText(/Late days before a half-day/)).toHaveValue(3);
+    expect(screen.getByLabelText(/Late days allowed per month/)).toHaveValue(3);
   });
 
   it("keeps a name the user typed when switching template", async () => {
