@@ -23,9 +23,14 @@ export interface Time12Parts {
 
 export function parseTime24(value: string): Time12Parts {
   const m = PATTERN.exec(value.trim());
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return { hour: "", minute: "", period: "AM" };
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59)
+    return { hour: "", minute: "", period: "AM" };
   const h = Number(m[1]);
-  return { hour: String(h % 12 === 0 ? 12 : h % 12), minute: m[2], period: h >= 12 ? "PM" : "AM" };
+  return {
+    hour: String(h % 12 === 0 ? 12 : h % 12),
+    minute: m[2],
+    period: h >= 12 ? "PM" : "AM",
+  };
 }
 
 /** Returns "HH:mm", or "" until hour and minute are both chosen. */

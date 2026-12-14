@@ -10,6 +10,7 @@ import type {
   ShiftVersionFormValues,
 } from "@/lib/shift/validate-shift-version";
 import { DEFAULT_TIMEZONE, useAllowedTimezones } from "@/lib/timezones";
+import { shiftDurationMinutes, addMinutes } from "@/lib/shift/breakdown";
 import { TimeInput } from "@/components/shift/time-input";
 import { DateInput } from "@/components/ui/date-input";
 
@@ -125,7 +126,11 @@ export function ShiftVersionForm({
               required
               error={errors.startTime}
             >
-              <TimeInput id="start-time" value={values.startTime} onChange={(v) => update("startTime", v)} />
+              <TimeInput
+                id="start-time"
+                value={values.startTime}
+                onChange={(v) => update("startTime", v)}
+              />
             </FormField>
             <FormField
               id="end-time"
@@ -133,7 +138,42 @@ export function ShiftVersionForm({
               required
               error={errors.endTime}
             >
-              <TimeInput id="end-time" value={values.endTime} onChange={(v) => update("endTime", v)} />
+              <TimeInput
+                id="end-time"
+                value={values.endTime}
+                onChange={(v) => update("endTime", v)}
+              />
+            </FormField>
+            <FormField
+              id="shift-duration"
+              label="Duration (hours)"
+              description="Change this to move the end time."
+            >
+              <Input
+                type="number"
+                min={0.5}
+                max={24}
+                step={0.5}
+                value={
+                  shiftDurationMinutes(values.startTime, values.endTime) ===
+                  null
+                    ? ""
+                    : String(
+                        (shiftDurationMinutes(
+                          values.startTime,
+                          values.endTime,
+                        ) as number) / 60,
+                      )
+                }
+                onChange={(e) => {
+                  const hours = Number(e.target.value);
+                  const end = addMinutes(
+                    values.startTime,
+                    Math.round(hours * 60),
+                  );
+                  if (end && hours > 0 && hours < 24) update("endTime", end);
+                }}
+              />
             </FormField>
           </div>
         </section>
@@ -245,15 +285,18 @@ export function ShiftVersionForm({
           </label>
         </div>
         <p className="mt-2 text-xs text-foreground-muted">
-          Night shift only marks overtime worked on this shift as night overtime, where the overtime
-          policy uses the shift flag. It does not change when the shift runs: a shift that crosses
-          midnight is detected from its start and end times.
+          Night shift only marks overtime worked on this shift as night
+          overtime, where the overtime policy uses the shift flag. It does not
+          change when the shift runs: a shift that crosses midnight is detected
+          from its start and end times.
         </p>
       </section>
 
       <section>
         <ShiftBreaksEditor
           breaks={values.breaks}
+          shiftStart={values.shiftType === "FIXED" ? values.startTime : ""}
+          shiftEnd={values.shiftType === "FIXED" ? values.endTime : ""}
           errors={errors.breakRows}
           onChange={(breaks) => update("breaks", breaks)}
         />

@@ -31,7 +31,11 @@ describe("ShiftVersionForm schedule types", () => {
   it("keeps an existing Flexible version editable, shown as-is, without a SPLIT option", () => {
     renderForm("FLEXIBLE");
     expect(typeOptions()).toEqual(["", "FIXED", "FLEXIBLE"]);
-    expect((screen.getByLabelText(/^Type/) as HTMLSelectElement).matches(":disabled")).toBe(false);
+    expect(
+      (screen.getByLabelText(/^Type/) as HTMLSelectElement).matches(
+        ":disabled",
+      ),
+    ).toBe(false);
   });
 
   it("shows an existing SPLIT version read-only with an explanation, not converted", () => {
@@ -39,6 +43,8 @@ describe("ShiftVersionForm schedule types", () => {
     const select = screen.getByLabelText(/^Type/) as HTMLSelectElement;
     expect(select.value).toBe("SPLIT");
     expect(select.matches(":disabled")).toBe(true);
-    expect(screen.getByText(/temporarily unavailable for new configuration/i)).toBeTruthy();
+    expect(
+      screen.getByText(/temporarily unavailable for new configuration/i),
+    ).toBeTruthy();
   });
 });

@@ -17,10 +17,18 @@ export interface ShiftLabelFields {
 const hhmm = (value: string): string => formatTime12(value);
 
 export function shiftHoursLabel(shift: ShiftLabelFields): string | null {
-  if (shift.current_shift_type === "FIXED" && shift.current_start_time && shift.current_end_time) {
+  if (
+    shift.current_shift_type === "FIXED" &&
+    shift.current_start_time &&
+    shift.current_end_time
+  ) {
     return `${hhmm(shift.current_start_time)}–${hhmm(shift.current_end_time)}`;
   }
-  if (shift.current_shift_type === "FLEXIBLE" && shift.current_window_start && shift.current_window_end) {
+  if (
+    shift.current_shift_type === "FLEXIBLE" &&
+    shift.current_window_start &&
+    shift.current_window_end
+  ) {
     return `starts ${hhmm(shift.current_window_start)}–${hhmm(shift.current_window_end)}`;
   }
   return null;
@@ -31,6 +39,7 @@ export function shiftOptionLabel(shift: ShiftLabelFields): string {
   const hours = shiftHoursLabel(shift);
   if (hours) return `${name} · ${hours}`;
   // Only claim "no published schedule" when the API told us about versions at all.
-  if (shift.current_version_id === null) return `${name} · no published schedule`;
+  if (shift.current_version_id === null)
+    return `${name} · no published schedule`;
   return name;
 }

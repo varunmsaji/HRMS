@@ -33,8 +33,8 @@ describe("AssignmentForm shift list (RW-06)", () => {
         allowedChangeTypes={["SHIFT_CHANGE"]}
       />,
     );
-    expect(screen.getByRole("option", { name: "Morning · 06:00–14:00" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Night · 22:00–06:00" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Morning · 6:00 AM–2:00 PM" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Night · 10:00 PM–6:00 AM" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Not ready · no published schedule" })).toBeInTheDocument();
   });
 });
