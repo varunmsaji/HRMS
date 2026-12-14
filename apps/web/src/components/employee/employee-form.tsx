@@ -1,14 +1,29 @@
 import { FormField } from "@/components/common/form-field";
+import { AddressInfoStep } from "@/components/onboarding/wizard/address-info-step";
+import { EmergencyContactStep } from "@/components/onboarding/wizard/emergency-contact-step";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   BLOOD_GROUP_OPTIONS,
-  GENDER_OPTIONS,
-  MARITAL_STATUS_OPTIONS,
   type EmployeeFormErrors,
   type EmployeeFormValues,
 } from "@/lib/employee/validate-employee";
 import { DateInput } from "@/components/ui/date-input";
+import {
+  GENDER_LABELS,
+  GENDER_VALUES,
+  MARITAL_STATUS_LABELS,
+  MARITAL_STATUS_VALUES,
+} from "@/lib/onboarding/public-wizard";
+
+/** The same stored values onboarding uses (payroll matches gender against `FEMALE`/`MALE`). A
+ * value saved before that, such as "Female", is still offered so it shows and is kept unless
+ * changed. */
+function choiceOptions(values: readonly string[], labels: Record<string, string>, current: string) {
+  const options = values.map((value) => ({ value, label: labels[value] ?? value }));
+  if (current && !values.includes(current)) options.push({ value: current, label: current });
+  return options;
+}
 
 interface EmployeeFormProps {
   values: EmployeeFormValues;
@@ -53,9 +68,9 @@ export function EmployeeForm({ values, errors, onChange, idPrefix = "" }: Employ
           <FormField id={id("gender")} label="Gender" error={errors.gender}>
             <NativeSelect value={values.gender} onChange={(e) => update("gender", e.target.value)}>
               <option value="">Not specified</option>
-              {GENDER_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
+              {choiceOptions(GENDER_VALUES, GENDER_LABELS, values.gender).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
                 </option>
               ))}
             </NativeSelect>
@@ -63,11 +78,13 @@ export function EmployeeForm({ values, errors, onChange, idPrefix = "" }: Employ
           <FormField id={id("maritalStatus")} label="Marital status" error={errors.maritalStatus}>
             <NativeSelect value={values.maritalStatus} onChange={(e) => update("maritalStatus", e.target.value)}>
               <option value="">Not specified</option>
-              {MARITAL_STATUS_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
+              {choiceOptions(MARITAL_STATUS_VALUES, MARITAL_STATUS_LABELS, values.maritalStatus).map(
+                (option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ),
+              )}
             </NativeSelect>
           </FormField>
           <FormField id={id("bloodGroup")} label="Blood group" error={errors.bloodGroup}>
@@ -82,6 +99,16 @@ export function EmployeeForm({ values, errors, onChange, idPrefix = "" }: Employ
           </FormField>
           <FormField id={id("nationality")} label="Nationality" error={errors.nationality}>
             <Input value={values.nationality} onChange={(e) => update("nationality", e.target.value)} />
+          </FormField>
+          <FormField
+            id={id("fatherOrHusbandName")}
+            label="Father's / husband's name"
+            error={errors.fatherOrHusbandName}
+          >
+            <Input
+              value={values.fatherOrHusbandName}
+              onChange={(e) => update("fatherOrHusbandName", e.target.value)}
+            />
           </FormField>
         </div>
       </section>
@@ -103,6 +130,31 @@ export function EmployeeForm({ values, errors, onChange, idPrefix = "" }: Employ
           <FormField id={id("personalMobile")} label="Personal mobile" error={errors.personalMobile}>
             <Input value={values.personalMobile} onChange={(e) => update("personalMobile", e.target.value)} />
           </FormField>
+        </div>
+      </section>
+
+      <section>
+        <h3 className="text-sm font-medium text-foreground">Address</h3>
+        <div className="mt-3">
+          <AddressInfoStep
+            values={values.address}
+            errors={errors.address ?? {}}
+            onChange={(next) => update("address", next)}
+          />
+        </div>
+      </section>
+
+      <section>
+        <h3 className="text-sm font-medium text-foreground">Emergency contact</h3>
+        <p className="mt-1 text-xs text-foreground-muted">
+          Optional. If you add one, a name and a phone number are needed.
+        </p>
+        <div className="mt-3">
+          <EmergencyContactStep
+            values={values.emergency}
+            errors={errors.emergency ?? {}}
+            onChange={(next) => update("emergency", next)}
+          />
         </div>
       </section>
     </div>

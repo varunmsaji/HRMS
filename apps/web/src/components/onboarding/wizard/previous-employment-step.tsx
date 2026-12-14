@@ -12,12 +12,19 @@ interface PreviousEmploymentStepProps {
   values: PreviousEmploymentFormValues;
   errors: Partial<Record<"items", string>>;
   onChange: (values: PreviousEmploymentFormValues) => void;
+  /** Who is filling it in: the candidate (default) or HR adding an employee directly. */
+  audience?: "candidate" | "hr";
 }
 
 /** Repeatable-rows pattern, same as `OvertimePolicyRateRowsEditor` — a candidate may have any
  * number of past employers (including zero, for a fresher), all concurrently valid, so this is
  * an in-form array edited and saved together as one section PATCH, not append-only history. */
-export function PreviousEmploymentStep({ values, errors, onChange }: PreviousEmploymentStepProps) {
+export function PreviousEmploymentStep({
+  values,
+  errors,
+  onChange,
+  audience = "candidate",
+}: PreviousEmploymentStepProps) {
   function updateRow(index: number, patch: Partial<PreviousEmploymentRowValues>) {
     onChange({
       items: values.items.map((row, i) => (i === index ? { ...row, ...patch } : row)),
@@ -34,7 +41,9 @@ export function PreviousEmploymentStep({ values, errors, onChange }: PreviousEmp
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-xs text-foreground-muted">
-          List your previous employers, if any — this helps HR carry forward your PF account.
+          {audience === "hr"
+            ? "Previous employers, if any. This helps carry forward their PF account."
+            : "List your previous employers, if any — this helps HR carry forward your PF account."}
         </p>
         <Button type="button" size="sm" variant="outline" onClick={addRow}>
           Add employer
@@ -45,8 +54,9 @@ export function PreviousEmploymentStep({ values, errors, onChange }: PreviousEmp
 
       {values.items.length === 0 ? (
         <p className="text-sm text-foreground-muted">
-          No previous employers added. If this is your first job, you can continue without
-          adding any.
+          {audience === "hr"
+            ? "No previous employers added. Leave this empty for a first job."
+            : "No previous employers added. If this is your first job, you can continue without adding any."}
         </p>
       ) : null}
 

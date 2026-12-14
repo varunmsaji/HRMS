@@ -14,12 +14,19 @@ interface EducationInfoStepProps {
   values: EducationFormValues;
   errors: Partial<Record<"items", string>>;
   onChange: (values: EducationFormValues) => void;
+  /** Who is filling it in: the candidate (default) or HR adding an employee directly. */
+  audience?: "candidate" | "hr";
 }
 
 /** Repeatable-rows pattern, same as `PreviousEmploymentStep` — a candidate may hold any number
  * of qualifications, all concurrently valid, so this is an in-form array edited and saved
  * together as one section PATCH, not append-only history. */
-export function EducationInfoStep({ values, errors, onChange }: EducationInfoStepProps) {
+export function EducationInfoStep({
+  values,
+  errors,
+  onChange,
+  audience = "candidate",
+}: EducationInfoStepProps) {
   function updateRow(index: number, patch: Partial<EducationRowValues>) {
     onChange({
       items: values.items.map((row, i) => (i === index ? { ...row, ...patch } : row)),
@@ -36,7 +43,9 @@ export function EducationInfoStep({ values, errors, onChange }: EducationInfoSte
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-xs text-foreground-muted">
-          List your educational qualifications, highest first.
+          {audience === "hr"
+            ? "Educational qualifications, highest first."
+            : "List your educational qualifications, highest first."}
         </p>
         <Button type="button" size="sm" variant="outline" onClick={addRow}>
           Add qualification

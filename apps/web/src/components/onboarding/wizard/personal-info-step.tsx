@@ -15,9 +15,16 @@ interface PersonalInfoStepProps {
   values: PersonalInfoFormValues;
   errors: Partial<Record<keyof PersonalInfoFormValues, string>>;
   onChange: (values: PersonalInfoFormValues) => void;
+  /** Show the PAN and Aadhaar fields. Off for someone who may not save them. Default on. */
+  showIdentityNumbers?: boolean;
 }
 
-export function PersonalInfoStep({ values, errors, onChange }: PersonalInfoStepProps) {
+export function PersonalInfoStep({
+  values,
+  errors,
+  onChange,
+  showIdentityNumbers = true,
+}: PersonalInfoStepProps) {
   function update<K extends keyof PersonalInfoFormValues>(key: K, value: PersonalInfoFormValues[K]) {
     onChange({ ...values, [key]: value });
   }
@@ -85,22 +92,26 @@ export function PersonalInfoStep({ values, errors, onChange }: PersonalInfoStepP
           onChange={(e) => update("fatherOrHusbandName", e.target.value)}
         />
       </FormField>
-      <FormField id="panNumber" label="PAN number" error={errors.panNumber}>
-        <Input
-          value={values.panNumber}
-          maxLength={10}
-          onChange={(e) => update("panNumber", e.target.value.toUpperCase())}
-          placeholder="ABCDE1234F"
-        />
-      </FormField>
-      <FormField id="aadhaarNumber" label="Aadhaar number" error={errors.aadhaarNumber}>
-        <Input
-          value={values.aadhaarNumber}
-          maxLength={12}
-          onChange={(e) => update("aadhaarNumber", e.target.value.replace(/\D/g, ""))}
-          placeholder="12-digit Aadhaar number"
-        />
-      </FormField>
+      {showIdentityNumbers ? (
+        <>
+          <FormField id="panNumber" label="PAN number" error={errors.panNumber}>
+            <Input
+              value={values.panNumber}
+              maxLength={10}
+              onChange={(e) => update("panNumber", e.target.value.toUpperCase())}
+              placeholder="ABCDE1234F"
+            />
+          </FormField>
+          <FormField id="aadhaarNumber" label="Aadhaar number" error={errors.aadhaarNumber}>
+            <Input
+              value={values.aadhaarNumber}
+              maxLength={12}
+              onChange={(e) => update("aadhaarNumber", e.target.value.replace(/\D/g, ""))}
+              placeholder="12-digit Aadhaar number"
+            />
+          </FormField>
+        </>
+      ) : null}
     </div>
   );
 }

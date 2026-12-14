@@ -1,11 +1,11 @@
 "use client";
 
 import { Download, Search, UserPlus, Users, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { DirectorySummaryCards } from "@/components/employee/directory-summary";
-import { EmployeeForm } from "@/components/employee/employee-form";
 import { EmployeeIdentityCell } from "@/components/employee/employee-identity";
 import { EmployeeStatusBadge } from "@/components/employee/employee-status-badge";
 import { EmptyState } from "@/components/common/empty-state";
@@ -16,13 +16,6 @@ import { PaginationControls } from "@/components/common/pagination-controls";
 import { useToast } from "@/components/common/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
@@ -52,13 +45,6 @@ import {
 } from "@/lib/employee/directory";
 import { employeeFullName } from "@/lib/employee/names";
 import type { Employee } from "@/lib/employee/types";
-import {
-  EMPTY_EMPLOYEE_FORM_VALUES,
-  buildCreatePayload,
-  validateEmployeeForm,
-  type EmployeeFormErrors,
-  type EmployeeFormValues,
-} from "@/lib/employee/validate-employee";
 import { reportHandledError } from "@/lib/observability/report-client-error";
 
 function employeeName(employee: Employee): string {
@@ -87,10 +73,6 @@ export default function EmployeesPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [stateFilter, setStateFilter] = useState<"" | "ACTIVE" | "INACTIVE">("");
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [formValues, setFormValues] = useState<EmployeeFormValues>(EMPTY_EMPLOYEE_FORM_VALUES);
-  const [formErrors, setFormErrors] = useState<EmployeeFormErrors>({});
-  const [saving, setSaving] = useState(false);
 
   const beginRequest = useLatestRequest();
 
@@ -238,65 +220,6 @@ export default function EmployeesPage() {
     setStateFilter("");
   }
 
-  function openCreate() {
-    setFormValues(EMPTY_EMPLOYEE_FORM_VALUES);
-    setFormErrors({});
-    setCreateOpen(true);
-  }
-
-  async function handleCreate() {
-    const clientErrors = validateEmployeeForm(formValues);
-    if (Object.keys(clientErrors).length > 0) {
-      setFormErrors(clientErrors);
-      return;
-    }
-
-    setSaving(true);
-    setFormErrors({});
-    try {
-      const created = await apiClient.post<Employee>("/employees", buildCreatePayload(formValues));
-      setCreateOpen(false);
-      toast({
-        title: "Employee added",
-        description: `Employee code ${created.employee_code} has been generated.`,
-        variant: "success",
-      });
-      router.push(`/app/employees/${created.id}`);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 422) {
-        setFormErrors({
-          firstName: getFieldError(err.details, "first_name"),
-          personalEmail: getFieldError(err.details, "personal_email"),
-        });
-        return;
-      }
-      if (err instanceof ApiError && err.status === 403) {
-        setCreateOpen(false);
-        toast({ title: "You don't have permission to add employees", variant: "danger" });
-        return;
-      }
-      if (
-        err instanceof ApiError &&
-        err.status === 409 &&
-        err.code === "EMPLOYEE_SEAT_LIMIT_EXCEEDED"
-      ) {
-        toast({
-          title: "Could not add employee",
-          description: "Your plan's employee seat limit has been reached.",
-          variant: "danger",
-        });
-        return;
-      }
-      toast({
-        title: "Could not add employee",
-        description: describeApiError(err),
-        variant: "danger",
-      });
-    } finally {
-      setSaving(false);
-    }
-  }
-
   const canCreate = can("EMPLOYEE.CREATE");
   const totalCount = pagination?.total ?? employees?.length ?? 0;
 
@@ -320,9 +243,11 @@ export default function EmployeesPage() {
                 Export CSV
               </Button>
               {canCreate ? (
-                <Button type="button" onClick={openCreate}>
-                  <UserPlus className="h-4 w-4" aria-hidden="true" />
-                  Add Employee
+                <Button asChild>
+                  <Link href="/app/employees/new">
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    Add Employee
+                  </Link>
                 </Button>
               ) : null}
             </div>
@@ -426,11 +351,11 @@ export default function EmployeesPage() {
             <EmptyState
               icon={Users}
               title="No employees yet."
-              description="Add your first employee to start building the directory. Employment, assignment, compensation, statutory, and banking details are added afterwards from the employee's own page."
+              description="Add your first employee to start building the directory. You can enter their job, pay, bank, statutory and family details in one go."
               action={
                 canCreate ? (
-                  <Button type="button" onClick={openCreate}>
-                    Add Employee
+                  <Button asChild>
+                    <Link href="/app/employees/new">Add Employee</Link>
                   </Button>
                 ) : undefined
               }
@@ -538,34 +463,6 @@ export default function EmployeesPage() {
         ) : null}
       </TableContainer>
 
-      <Dialog open={createOpen} onOpenChange={(open) => (!saving ? setCreateOpen(open) : null)}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Add Employee</DialogTitle>
-          </DialogHeader>
-          <div className="max-h-[60vh] overflow-y-auto pr-1">
-            <EmployeeForm
-              values={formValues}
-              errors={formErrors}
-              onChange={setFormValues}
-              idPrefix="create-"
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCreateOpen(false)}
-              disabled={saving}
-            >
-              Cancel
-            </Button>
-            <Button type="button" onClick={() => void handleCreate()} disabled={saving}>
-              {saving ? "Adding…" : "Add employee"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

@@ -52,6 +52,7 @@ import { employeeFullName } from "@/lib/employee/names";
 import type { AssignmentChangeType, Employee } from "@/lib/employee/types";
 import {
   buildUpdatePatch,
+  employeeFormErrorsFromApi,
   employeeToFormValues,
   validateEmployeeForm,
   type EmployeeFormErrors,
@@ -184,10 +185,7 @@ export default function EmployeeDetailPage() {
           return;
         }
         if (err.status === 422) {
-          setFormErrors({
-            firstName: getFieldError(err.details, "first_name"),
-            personalEmail: getFieldError(err.details, "personal_email"),
-          });
+          setFormErrors(employeeFormErrorsFromApi((field) => getFieldError(err.details, field)));
           return;
         }
         if (err.status === 403) {

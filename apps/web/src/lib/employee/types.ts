@@ -33,6 +33,24 @@ export interface Employee {
   nationality: string | null;
   personal_email: string | null;
   personal_mobile: string | null;
+  // Always in `EmployeeRead`; optional here only so older fixtures and callers still type-check.
+  father_or_husband_name?: string | null;
+  present_address_line1?: string | null;
+  present_address_line2?: string | null;
+  present_city?: string | null;
+  present_state_code?: string | null;
+  present_pincode?: string | null;
+  present_country_code?: string | null;
+  permanent_address_line1?: string | null;
+  permanent_address_line2?: string | null;
+  permanent_city?: string | null;
+  permanent_state_code?: string | null;
+  permanent_pincode?: string | null;
+  permanent_country_code?: string | null;
+  permanent_same_as_present?: boolean;
+  emergency_contact_name?: string | null;
+  emergency_contact_relationship?: string | null;
+  emergency_contact_phone?: string | null;
   photo_url: string | null;
   status: string;
   custom_fields: Record<string, unknown> | null;
