@@ -143,10 +143,10 @@ describe("ShiftsPage", () => {
     const dialog = await screen.findByRole("dialog");
     // The first template (General, 9 to 6) is already filled in.
     expect(within(dialog).getByLabelText(/shift name/i)).toHaveValue("General shift");
-    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("09:00");
+    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("9");
     await user.click(within(dialog).getByRole("radio", { name: /Night/ }));
     expect(within(dialog).getByLabelText(/shift name/i)).toHaveValue("Night shift");
-    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("22:00");
+    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("10");
     await user.click(within(dialog).getByRole("button", { name: /^add & publish$/i }));
 
     await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
@@ -180,7 +180,7 @@ describe("ShiftsPage", () => {
     await user.type(name, "Warehouse A");
     await user.click(within(dialog).getByRole("radio", { name: /Morning/ }));
     expect(name).toHaveValue("Warehouse A");
-    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("06:00");
+    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("6");
   });
 
   it("shows a validation error when name is missing", async () => {

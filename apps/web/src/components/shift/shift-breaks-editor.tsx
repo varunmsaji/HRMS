@@ -1,5 +1,6 @@
 import { FormField } from "@/components/common/form-field";
 import { Button } from "@/components/ui/button";
+import { TimeInput } from "@/components/shift/time-input";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SHIFT_BREAK_KINDS } from "@/lib/shift/types";
@@ -119,54 +120,38 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <FormField
                   id={`break-${index}-start`}
-                  label="Start time (HH:mm)"
+                  label="Start time"
                   required
                   error={rowErrors?.startTime}
                 >
-                  <Input
-                    placeholder="13:00"
-                    value={row.startTime}
-                    onChange={(e) => updateRow(index, { startTime: e.target.value })}
-                  />
+                  <TimeInput id={`break-${index}-start-input`} value={row.startTime} onChange={(v) => updateRow(index, { startTime: v })} />
                 </FormField>
                 <FormField
                   id={`break-${index}-end`}
-                  label="End time (HH:mm)"
+                  label="End time"
                   required
                   error={rowErrors?.endTime}
                 >
-                  <Input
-                    placeholder="14:00"
-                    value={row.endTime}
-                    onChange={(e) => updateRow(index, { endTime: e.target.value })}
-                  />
+                  <TimeInput id={`break-${index}-end-input`} value={row.endTime} onChange={(v) => updateRow(index, { endTime: v })} />
                 </FormField>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <FormField
                   id={`break-${index}-window-start`}
-                  label="Window start (HH:mm)"
+                  label="Window start"
                   required
                   error={rowErrors?.windowStart}
                 >
-                  <Input
-                    placeholder="12:00"
-                    value={row.windowStart}
-                    onChange={(e) => updateRow(index, { windowStart: e.target.value })}
-                  />
+                  <TimeInput id={`break-${index}-window-start-input`} value={row.windowStart} onChange={(v) => updateRow(index, { windowStart: v })} />
                 </FormField>
                 <FormField
                   id={`break-${index}-window-end`}
-                  label="Window end (HH:mm)"
+                  label="Window end"
                   required
                   error={rowErrors?.windowEnd}
                 >
-                  <Input
-                    placeholder="15:00"
-                    value={row.windowEnd}
-                    onChange={(e) => updateRow(index, { windowEnd: e.target.value })}
-                  />
+                  <TimeInput id={`break-${index}-window-end-input`} value={row.windowEnd} onChange={(v) => updateRow(index, { windowEnd: v })} />
                 </FormField>
                 <FormField
                   id={`break-${index}-min`}

@@ -22,15 +22,15 @@ function typeOptions(): string[] {
 }
 
 describe("ShiftVersionForm schedule types", () => {
-  it("offers only Fixed and Flexible for a new schedule", () => {
+  it("offers only Fixed for a new schedule", () => {
     renderForm("");
-    expect(typeOptions()).toEqual(["", "FIXED", "FLEXIBLE"]);
+    expect(typeOptions()).toEqual(["", "FIXED"]);
     expect(screen.queryByText(/temporarily unavailable/i)).toBeNull();
   });
 
-  it("keeps Fixed and Flexible versions editable and without a SPLIT option", () => {
+  it("keeps an existing Flexible version editable, shown as-is, without a SPLIT option", () => {
     renderForm("FLEXIBLE");
-    expect(typeOptions()).not.toContain("SPLIT");
+    expect(typeOptions()).toEqual(["", "FIXED", "FLEXIBLE"]);
     expect((screen.getByLabelText(/^Type/) as HTMLSelectElement).matches(":disabled")).toBe(false);
   });
 
