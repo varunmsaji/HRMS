@@ -39,6 +39,8 @@ apps/api/env/.env.*
 *.log
 npm-debug.log*
 logs/
+# ...but the platform console's System logs page lives in a directory named logs.
+!apps/web/src/app/platform/logs/
 
 # Prisma (removed — backend is Python/Alembic only)
 
