@@ -238,6 +238,21 @@ class EmployeeRepository:
         )
         return (await session.execute(stmt)).scalar_one_or_none()
 
+    async def list_due_scheduled_deactivations(
+        self, session: AsyncSession, *, company_id: UUID, as_of: date
+    ) -> list[tuple[UUID, int]]:
+        """`(employee_id, version)` for every still-active employee whose scheduled deactivation
+        date has arrived (`<= as_of`). A deactivated employee has the schedule cleared, so a
+        finished one is never selected again — which is what makes the sweep idempotent."""
+        stmt = select(Employee.id, Employee.version).where(
+            Employee.company_id == company_id,
+            Employee.deleted_at.is_(None),
+            Employee.is_active.is_(True),
+            Employee.scheduled_deactivation_date.is_not(None),
+            Employee.scheduled_deactivation_date <= as_of,
+        )
+        return [(row[0], row[1]) for row in (await session.execute(stmt)).all()]
+
     async def allocate_employee_code(self, session: AsyncSession, *, company_id: UUID) -> str:
         """Race-safe `EMPLOYEE_CODE` allocation — `UPDATE ... RETURNING` inside the same
         transaction, never `SELECT max()+1` (`docs/product/08_Database_Architecture.md` §4's

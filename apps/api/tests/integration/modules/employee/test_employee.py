@@ -8,6 +8,7 @@ isolation, permission matrix. No "duplicate code rejected" case — unlike Grade
 no client input that could collide.
 """
 
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,7 +17,8 @@ from httpx import AsyncClient
 from sqlalchemy import select, text
 
 from hrms.core.audit.models import AuditLog
-from hrms.core.db.session import get_session_factory
+from hrms.core.db.session import get_session_factory, session_scope
+from hrms.modules.employee.service import EmployeeService
 
 from ..organisation.test_registration_flow import _cleanup, _register
 
@@ -527,6 +529,172 @@ async def test_create_employee_seat_limit_enforced(
 
         listed = await client.get("/v1/employees", headers=headers)
         assert len(listed.json()["data"]) == 5
+    finally:
+        await _cleanup_employees(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+# --- Scheduled deactivation ------------------------------------------------------------------
+
+
+async def _delete_employee(
+    client: AsyncClient,
+    headers: dict[str, str],
+    employee: dict[str, Any],
+    effective_date: date | None = None,
+):
+    suffix = f"?effective_date={effective_date.isoformat()}" if effective_date else ""
+    return await client.request(
+        "DELETE",
+        f"/v1/employees/{employee['id']}{suffix}",
+        headers={**headers, "If-Match": str(employee["version"])},
+    )
+
+
+async def _deactivation_sweep(company_id: UUID, as_of: date | None = None) -> int:
+    async with session_scope(company_id=str(company_id)) as session:
+        return await EmployeeService(session).enforce_scheduled_deactivations(
+            company_id, as_of=as_of
+        )
+
+
+async def _audit_count(employee_id: str, action: str) -> int:
+    async with get_session_factory()() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AuditLog).where(
+                        AuditLog.entity_id == UUID(employee_id), AuditLog.action == action
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return len(rows)
+
+
+@pytest.mark.asyncio
+async def test_future_dated_deactivation_only_schedules_until_the_date_arrives(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        employee = await _create_employee(client, headers)
+        target = date.today() + timedelta(days=30)
+
+        response = await _delete_employee(client, headers, employee, target)
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["is_active"] is True
+        assert data["scheduled_deactivation_date"] == target.isoformat()
+        assert data["version"] == employee["version"] + 1
+        assert await _audit_count(employee["id"], "EMPLOYEE_DEACTIVATION_SCHEDULED") == 1
+        assert await _audit_count(employee["id"], "EMPLOYEE_DEACTIVATED") == 0
+
+        # The day before: nothing happens. On the date itself: deactivated, schedule cleared.
+        assert await _deactivation_sweep(company_id, as_of=target - timedelta(days=1)) == 0
+        got = await client.get(f"/v1/employees/{employee['id']}", headers=headers)
+        assert got.json()["data"]["is_active"] is True
+
+        assert await _deactivation_sweep(company_id, as_of=target) == 1
+        got = (await client.get(f"/v1/employees/{employee['id']}", headers=headers)).json()["data"]
+        assert got["is_active"] is False
+        assert got["scheduled_deactivation_date"] is None
+        assert await _audit_count(employee["id"], "EMPLOYEE_DEACTIVATED") == 1
+
+        # Idempotent: a repeat run changes nothing and writes no second audit event.
+        assert await _deactivation_sweep(company_id, as_of=target + timedelta(days=5)) == 0
+        assert await _audit_count(employee["id"], "EMPLOYEE_DEACTIVATED") == 1
+    finally:
+        await _cleanup_employees(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.asyncio
+async def test_deactivation_dated_today_or_earlier_is_immediate(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        first = await _create_employee(client, headers, "Asha")
+        second = await _create_employee(client, headers, "Ravi")
+
+        past = await _delete_employee(client, headers, first, date.today() - timedelta(days=30))
+        assert past.status_code == 200
+        assert past.json()["data"]["is_active"] is False
+        assert past.json()["data"]["scheduled_deactivation_date"] is None
+
+        no_date = await _delete_employee(client, headers, second)
+        assert no_date.status_code == 200
+        assert no_date.json()["data"]["is_active"] is False
+        assert await _audit_count(first["id"], "EMPLOYEE_DEACTIVATION_SCHEDULED") == 0
+    finally:
+        await _cleanup_employees(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_scheduled_deactivation_stops_the_sweep(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        employee = await _create_employee(client, headers)
+        target = date.today() + timedelta(days=10)
+        scheduled = (await _delete_employee(client, headers, employee, target)).json()["data"]
+
+        stale = await client.request(
+            "DELETE",
+            f"/v1/employees/{employee['id']}/scheduled-deactivation",
+            headers={**headers, "If-Match": "999"},
+        )
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "STALE_RESOURCE"
+
+        cancelled = await client.request(
+            "DELETE",
+            f"/v1/employees/{employee['id']}/scheduled-deactivation",
+            headers={**headers, "If-Match": str(scheduled["version"])},
+        )
+        assert cancelled.status_code == 200
+        assert cancelled.json()["data"]["scheduled_deactivation_date"] is None
+        assert cancelled.json()["data"]["is_active"] is True
+        assert await _audit_count(employee["id"], "EMPLOYEE_DEACTIVATION_CANCELLED") == 1
+
+        assert await _deactivation_sweep(company_id, as_of=target + timedelta(days=1)) == 0
+
+        again = await client.request(
+            "DELETE",
+            f"/v1/employees/{employee['id']}/scheduled-deactivation",
+            headers={**headers, "If-Match": str(cancelled.json()["data"]["version"])},
+        )
+        assert again.status_code == 409  # nothing left to cancel
+    finally:
+        await _cleanup_employees(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.asyncio
+async def test_deactivating_now_or_reactivating_clears_a_pending_schedule(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        employee = await _create_employee(client, headers)
+        scheduled = (
+            await _delete_employee(client, headers, employee, date.today() + timedelta(days=10))
+        ).json()["data"]
+
+        now = await _delete_employee(client, headers, scheduled)
+        assert now.json()["data"]["is_active"] is False
+        assert now.json()["data"]["scheduled_deactivation_date"] is None
+
+        # A deactivated employee cannot be scheduled for deactivation again.
+        again = await _delete_employee(
+            client, headers, now.json()["data"], date.today() + timedelta(days=10)
+        )
+        assert again.status_code == 409
     finally:
         await _cleanup_employees(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)

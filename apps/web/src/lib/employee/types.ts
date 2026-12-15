@@ -55,6 +55,8 @@ export interface Employee {
   status: string;
   custom_fields: Record<string, unknown> | null;
   is_active: boolean;
+  /** ISO date from which a scheduled deactivation takes effect; null when none is scheduled. */
+  scheduled_deactivation_date?: string | null;
   version: number;
   created_at: string;
   updated_at: string;

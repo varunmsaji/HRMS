@@ -305,10 +305,46 @@ async def deactivate_employee(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     scope: Annotated[DataScope, Depends(require_permission(EMPLOYEE_DEACTIVATE))],
     service: Annotated[EmployeeService, Depends(get_employee_service)],
+    effective_date: Annotated[
+        date | None,
+        Query(
+            description=(
+                "Company-local date to deactivate from. Omitted, today or past: deactivate now. "
+                "Future: schedule it; the employee stays active until that date."
+            )
+        ),
+    ] = None,
 ) -> DataEnvelope[EmployeeRead]:
-    """Soft deactivation only — never a hard delete; returns the updated resource with
-    `is_active=false` rather than 204, matching this API's envelope convention."""
+    """Soft deactivation only — never a hard delete; returns the updated resource rather than
+    204, matching this API's envelope convention. With no `effective_date` (or today/past) the
+    employee comes back with `is_active=false`; with a future date they stay `is_active=true`
+    and carry `scheduled_deactivation_date` until the hourly sweep deactivates them."""
     data = await service.deactivate_employee(
+        tenant.company_id,
+        employee_id,
+        expected_version=parse_if_match(if_match),
+        actor_user_id=tenant.user_id,
+        effective_date=effective_date,
+        scope=scope,
+        caller_employee_id=user.employee_id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+    )
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
+
+
+@router.delete("/employees/{employee_id}/scheduled-deactivation", status_code=status.HTTP_200_OK)
+async def cancel_scheduled_deactivation(
+    employee_id: UUID,
+    request: Request,
+    if_match: Annotated[str, Header(alias="If-Match")],
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    scope: Annotated[DataScope, Depends(require_permission(EMPLOYEE_DEACTIVATE))],
+    service: Annotated[EmployeeService, Depends(get_employee_service)],
+) -> DataEnvelope[EmployeeRead]:
+    """Cancels a pending scheduled deactivation; the employee carries on as active."""
+    data = await service.cancel_scheduled_deactivation(
         tenant.company_id,
         employee_id,
         expected_version=parse_if_match(if_match),

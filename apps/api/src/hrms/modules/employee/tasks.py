@@ -5,6 +5,10 @@ terminations: HR records a last working day ahead of time, the employee keeps ac
 that day, and this sweep ends their login once the day has passed in the company's own timezone.
 An immediate termination revokes access in the request itself and never waits for this task.
 
+The same sweep also applies scheduled deactivations: HR picks a future "deactivate from" date,
+the employee stays active until it, and the sweep then deactivates them (login made inactive,
+sessions revoked) exactly as a manual deactivation does.
+
 Same two-tier fan-out as the leave and attendance jobs: a no-arg entrypoint enumerates active
 companies and dispatches one per-company task, so one tenant's failure never blocks another's.
 Idempotent — an account already revoked is not selected again, so a repeated or overlapping run
@@ -33,10 +37,14 @@ async def _list_active_company_ids() -> list[UUID]:
 
 
 async def _enforce_company_async(company_id: UUID) -> int:
-    from hrms.modules.employee.service import EmploymentService
+    from hrms.modules.employee.service import EmployeeService, EmploymentService
 
     async with session_scope(company_id=str(company_id)) as session:
-        return await EmploymentService(session).enforce_elapsed_terminations(company_id)
+        revoked = await EmploymentService(session).enforce_elapsed_terminations(company_id)
+    # A separate transaction: one sweep failing must not roll back the other's work.
+    async with session_scope(company_id=str(company_id)) as session:
+        deactivated = await EmployeeService(session).enforce_scheduled_deactivations(company_id)
+    return revoked + deactivated
 
 
 @celery_app.task(  # type: ignore[untyped-decorator]

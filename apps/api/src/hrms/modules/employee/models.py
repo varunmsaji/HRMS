@@ -103,6 +103,9 @@ class Employee(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(25), default="PRE_JOINING")
     custom_fields: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # The company-local date from which a scheduled deactivation takes effect. NULL = nothing
+    # scheduled. The employee stays `is_active` until the hourly sweep reaches this date.
+    scheduled_deactivation_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
 

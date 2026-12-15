@@ -143,6 +143,11 @@ export function EmployeeProfileHero({
                 <h1 className="truncate text-2xl font-semibold tracking-tight text-foreground">{name}</h1>
                 <EmployeeStatusBadge status={employee.status} />
                 {!employee.is_active ? <Badge variant="outline">Inactive</Badge> : null}
+                {employee.is_active && employee.scheduled_deactivation_date ? (
+                  <Badge variant="warning">
+                    Deactivates from <CompanyDate value={employee.scheduled_deactivation_date} />
+                  </Badge>
+                ) : null}
               </div>
               <div className="mt-1 text-sm text-foreground-secondary">
                 {workLoading ? (
