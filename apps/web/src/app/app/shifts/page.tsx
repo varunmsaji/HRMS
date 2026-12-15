@@ -4,10 +4,11 @@ import { Clock, Plus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import { ShiftForm } from "@/components/shift/shift-form";
+import {
+  ShiftCreateForm,
+  ShiftCreatePreview,
+} from "@/components/shift/shift-create-form";
 import { SHIFT_TEMPLATES } from "@/lib/shift/templates";
-import { cn } from "@/lib/utils";
-import { ShiftVersionForm } from "@/components/shift/shift-version-form";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -70,6 +72,11 @@ export default function ShiftsPage() {
   );
   const [templateKey, setTemplateKey] = useState(SHIFT_TEMPLATES[0].key);
   const [saving, setSaving] = useState(false);
+
+  const errorCount =
+    Object.values(formErrors).filter(Boolean).length +
+    Object.entries(versionErrors).filter(([key, value]) => key !== "breakRows" && value).length +
+    (versionErrors.breakRows ?? []).filter((row) => row && Object.keys(row).length > 0).length;
 
   const loadShifts = useCallback(async () => {
     setLoading(true);
@@ -274,54 +281,32 @@ export default function ShiftsPage() {
         open={createOpen}
         onOpenChange={(open) => (!saving ? setCreateOpen(open) : null)}
       >
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-5xl">
           <DialogHeader>
             <DialogTitle>Add Shift</DialogTitle>
+            <DialogDescription>
+              Set the timings and breaks. The preview shows the shift as employees will work it.
+            </DialogDescription>
           </DialogHeader>
-          <div className="max-h-[70vh] overflow-y-auto pr-1">
-            <div className="mb-6 space-y-2">
-              <h3 className="text-sm font-medium text-foreground">Start from</h3>
-              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Start from">
-                {SHIFT_TEMPLATES.map((template) => (
-                  <label
-                    key={template.key}
-                    className={cn(
-                      "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
-                      templateKey === template.key
-                        ? "border-primary bg-primary-subtle"
-                        : "border-border hover:border-primary/40",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="shift-template"
-                      className="mt-1"
-                      checked={templateKey === template.key}
-                      onChange={() => applyTemplate(template.key, formValues.name, templateKey)}
-                    />
-                    <span>
-                      <span className="block text-sm font-medium text-foreground">
-                        {template.label}
-                      </span>
-                      <span className="block text-xs text-foreground-secondary">
-                        {template.description}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
+          <div className="-mx-1 max-h-[72vh] overflow-y-auto px-1 lg:grid lg:max-h-none lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-6 lg:overflow-visible">
+            <div className="lg:max-h-[68vh] lg:overflow-y-auto lg:pr-2">
+              <ShiftCreateForm
+                templates={SHIFT_TEMPLATES}
+                templateKey={templateKey}
+                onTemplateChange={(key) => applyTemplate(key, formValues.name, templateKey)}
+                identity={formValues}
+                identityErrors={formErrors}
+                onIdentityChange={setFormValues}
+                schedule={versionValues}
+                scheduleErrors={versionErrors}
+                onScheduleChange={setVersionValues}
+              />
             </div>
-            <ShiftForm
-              values={formValues}
-              errors={formErrors}
-              onChange={setFormValues}
-              idPrefix="create-"
-            />
-            <div className="mt-6">
-              <ShiftVersionForm
-                values={versionValues}
-                errors={versionErrors}
-                onChange={setVersionValues}
+            <div className="mt-6 lg:mt-0">
+              <ShiftCreatePreview
+                identity={formValues}
+                schedule={versionValues}
+                errorCount={errorCount}
               />
             </div>
           </div>

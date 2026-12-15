@@ -192,6 +192,26 @@ describe("ShiftsPage", () => {
     );
   });
 
+  it("shows a live preview and no schedule-type picker", async () => {
+    mockLoad([]);
+    const user = userEvent.setup();
+    render(<ShiftsPage />);
+
+    await user.click(await screen.findByRole("button", { name: /add shift/i }));
+    const dialog = await screen.findByRole("dialog");
+    const preview = within(dialog).getByRole("complementary", {
+      name: /shift preview/i,
+    });
+    expect(within(preview).getByText("General shift")).toBeInTheDocument();
+    // 9 to 6 with a 1-hour unpaid lunch: 9h shift, 8h of work.
+    expect(within(preview).getByText("9h")).toBeInTheDocument();
+    expect(within(preview).getByText("8h")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/^type/i)).not.toBeInTheDocument();
+
+    await user.clear(within(dialog).getByLabelText(/shift name/i));
+    expect(within(preview).getByText("Untitled shift")).toBeInTheDocument();
+  });
+
   it("shows a validation error when name is missing", async () => {
     mockLoad([]);
     const user = userEvent.setup();
