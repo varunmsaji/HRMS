@@ -19,6 +19,7 @@ import { useEmployeeDirectory } from "@/lib/employee/use-employee-directory";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
 import { shiftOptionLabel, type ShiftLabelFields } from "@/lib/shift/label";
+import { isShiftSchedulable, pickableShifts } from "@/lib/shift/options";
 import type { ShiftRoster } from "@/lib/shift-roster/types";
 import {
   buildCreatePayload,
@@ -36,6 +37,7 @@ interface ShiftOption extends ShiftLabelFields {
   id: string;
   name: string;
   code: string | null;
+  is_active?: boolean;
 }
 
 const shiftLabel = shiftOptionLabel;
@@ -202,8 +204,8 @@ export function RosterEntryDialog({
                 onChange={(e) => setValues((c) => ({ ...c, shiftId: e.target.value }))}
               >
                 <option value="">Choose…</option>
-                {shifts.map((shift) => (
-                  <option key={shift.id} value={shift.id}>
+                {pickableShifts(shifts, values.shiftId).map((shift) => (
+                  <option key={shift.id} value={shift.id} disabled={!isShiftSchedulable(shift)}>
                     {shiftLabel(shift)}
                   </option>
                 ))}
@@ -222,8 +224,8 @@ export function RosterEntryDialog({
                 onChange={(e) => setValues((c) => ({ ...c, shiftId: e.target.value }))}
               >
                 <option value="">No shift</option>
-                {shifts.map((shift) => (
-                  <option key={shift.id} value={shift.id}>
+                {pickableShifts(shifts, values.shiftId).map((shift) => (
+                  <option key={shift.id} value={shift.id} disabled={!isShiftSchedulable(shift)}>
                     {shiftLabel(shift)}
                   </option>
                 ))}

@@ -32,7 +32,7 @@ final attendancePolicySetup = PolicySetupConfig(
   path: '/attendance-policies',
   policyKind: 'ATTENDANCE_POLICY',
   rules: rulesWithout(attendancePolicyVersionSpec),
-  everydayKeys: const ['grace_in_minutes', 'grace_out_minutes', 'hour_bands', 'missing_punch_behaviour', 'lates_to_half_day_count', 'early_departure_requires_approval'],
+  everydayKeys: const ['grace_in_minutes', 'grace_out_minutes', 'hour_bands', 'missing_punch_behaviour', 'lates_to_half_day_count', 'late_penalty_mode', 'late_penalty_type', 'late_penalty_amount_minor', 'early_departure_requires_approval'],
   base: const {
     'grace_in_minutes': 0,
     'grace_out_minutes': 0,
@@ -59,6 +59,8 @@ final attendancePolicySetup = PolicySetupConfig(
     'wfh_uses_shift_hours': true,
     'work_on_leave_behaviour': 'KEEP_LEAVE',
     'excess_break_behaviour': 'FLAG',
+    'late_penalty_mode': 'EVERY_NTH',
+    'late_penalty_type': 'HALF_DAY',
     'early_departure_requires_approval': false,
     'incomplete_at_lock_behaviour': 'TREAT_ABSENT',
     'hour_bands': <Map<String, dynamic>>[],

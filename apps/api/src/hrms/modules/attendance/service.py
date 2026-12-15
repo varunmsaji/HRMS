@@ -217,6 +217,7 @@ from hrms.modules.attendance.schemas import (
     build_regularization_policy_update_values,
     build_regularization_policy_version_update_values,
     build_shift_roster_update_values,
+    late_penalty_problem,
     leave_day_projection_to_audit_dict,
     leave_day_projection_to_read,
     overtime_policy_to_audit_dict,
@@ -614,6 +615,9 @@ class AttendanceService:
                 "excess_break_behaviour": body.excess_break_behaviour,
                 "late_count_window": body.late_count_window,
                 "lates_to_half_day_count": body.lates_to_half_day_count,
+                "late_penalty_mode": body.late_penalty_mode,
+                "late_penalty_type": body.late_penalty_type,
+                "late_penalty_amount_minor": body.late_penalty_amount_minor,
                 "early_departure_requires_approval": body.early_departure_requires_approval,
                 "excess_break_count_window": body.excess_break_count_window,
                 "excess_break_days_to_half_day_count": body.excess_break_days_to_half_day_count,
@@ -973,6 +977,11 @@ class AttendanceService:
         _validate_hour_bands_have_present(hour_bands)
         _validate_bands(late_bands, required=False, field="late_bands")
         _validate_bands(early_bands, required=False, field="early_departure_bands")
+        late_penalty_message = late_penalty_problem(
+            draft.lates_to_half_day_count, draft.late_penalty_type, draft.late_penalty_amount_minor
+        )
+        if late_penalty_message is not None:
+            raise PolicyPublishIncompleteError(late_penalty_message)
 
         current = await self._attendance_repo.get_current_published(
             self._session, company_id=company_id, policy_id=policy_id
@@ -4991,6 +5000,7 @@ class AttendanceDayService:
             "missing_punch": result.missing_punch,
             "auto_closed": result.auto_closed,
             "is_late": result.is_late,
+            "late_penalty_minor": result.late_penalty_minor,
             "is_early_out": result.is_early_out,
             "is_overtime": result.is_overtime,
             "is_regularized": False,
@@ -5183,6 +5193,9 @@ class AttendanceDayService:
                     incomplete_at_lock_behaviour=version.incomplete_at_lock_behaviour,
                     work_on_leave_behaviour=version.work_on_leave_behaviour,
                     lates_to_half_day_count=version.lates_to_half_day_count,
+                    late_penalty_mode=version.late_penalty_mode,
+                    late_penalty_type=version.late_penalty_type,
+                    late_penalty_amount_minor=version.late_penalty_amount_minor,
                     excess_break_days_to_half_day_count=(
                         version.excess_break_days_to_half_day_count
                     ),
@@ -7587,6 +7600,7 @@ def _aggregate_to_read(
         ot_minutes_night=agg["ot_minutes_night"],
         comp_off_minutes_earned=agg["comp_off_minutes_earned"],
         late_count=agg["late_count"],
+        late_penalty_minor_total=agg["late_penalty_minor_total"],
         worked_minutes_total=agg["worked_minutes_total"],
         paid_break_minutes_total=agg["paid_break_minutes_total"],
         unpaid_break_minutes_total=agg["unpaid_break_minutes_total"],
@@ -8330,6 +8344,7 @@ class AttendancePeriodService:
                     "ot_minutes_night": 0,
                     "comp_off_minutes_earned": 0,
                     "late_count": 0,
+                    "late_penalty_minor_total": 0,
                     "worked_minutes_total": 0,
                     "paid_break_minutes_total": 0,
                     "unpaid_break_minutes_total": 0,
@@ -8403,6 +8418,7 @@ class AttendancePeriodService:
             agg["comp_off_minutes_earned"] += row.comp_off_minutes_earned
             if row.is_late:
                 agg["late_count"] += 1
+            agg["late_penalty_minor_total"] += row.late_penalty_minor or 0
             agg["worked_minutes_total"] += row.worked_minutes
             agg["paid_break_minutes_total"] += row.paid_break_minutes or 0
             agg["unpaid_break_minutes_total"] += row.unpaid_break_minutes or 0

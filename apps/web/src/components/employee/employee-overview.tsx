@@ -14,6 +14,24 @@ import { ApiError, describeApiError } from "@/lib/api/errors";
 import type { AssignmentChangeType, Employee } from "@/lib/employee/types";
 import { PAY_BASIS_LABELS, type PayBasis } from "@/lib/employee/types";
 import type { EmployeeWorkSummary } from "@/lib/employee/use-employee-work-summary";
+import {
+  GENDER_LABELS,
+  INDIA_STATE_CODES,
+  MARITAL_STATUS_LABELS,
+  RELATIONSHIP_LABELS,
+} from "@/lib/onboarding/public-wizard";
+
+/** A stored code shown by its label; anything else (older free-text values) as it is. */
+function labelOf(labels: Record<string, string>, value: string | null): string | null {
+  return value ? (labels[value] ?? value) : null;
+}
+
+function formatAddress(parts: Array<string | null | undefined>, stateCode?: string | null, pincode?: string | null): string | null {
+  const state = stateCode ? (INDIA_STATE_CODES[stateCode.toUpperCase()] ?? stateCode) : null;
+  const place = [state, pincode].filter(Boolean).join(" ");
+  const text = [...parts, place].map((part) => part?.trim()).filter(Boolean).join(", ");
+  return text || null;
+}
 
 const WORK_LOCATION_LABELS: Record<string, string> = {
   OFFICE: "Office",
@@ -184,18 +202,51 @@ export function EmployeeOverview({
       value: employee.date_of_birth ? formatCompanyDate(employee.date_of_birth, datePattern) : null,
       hint: age !== null ? `${age} yrs` : null,
     },
-    { label: "Gender", value: employee.gender },
-    { label: "Marital status", value: employee.marital_status },
+    { label: "Gender", value: labelOf(GENDER_LABELS, employee.gender) },
+    { label: "Marital status", value: labelOf(MARITAL_STATUS_LABELS, employee.marital_status) },
     { label: "Blood group", value: employee.blood_group },
     { label: "Nationality", value: employee.nationality },
+    { label: "Father's / husband's name", value: employee.father_or_husband_name },
   ];
   const contact: Array<{ label: string; value: string | null | undefined }> = [
     { label: "Personal email", value: employee.personal_email },
     { label: "Personal mobile", value: employee.personal_mobile },
   ];
+  const presentAddress = formatAddress(
+    [employee.present_address_line1, employee.present_address_line2, employee.present_city],
+    employee.present_state_code,
+    employee.present_pincode,
+  );
+  const permanentAddress =
+    employee.permanent_same_as_present === false
+      ? formatAddress(
+          [employee.permanent_address_line1, employee.permanent_address_line2, employee.permanent_city],
+          employee.permanent_state_code,
+          employee.permanent_pincode,
+        )
+      : null;
+  const address: Array<{ label: string; value: string | null | undefined }> = [
+    {
+      label: "Present address",
+      value: presentAddress,
+    },
+    ...(employee.permanent_same_as_present === false
+      ? [{ label: "Permanent address", value: permanentAddress }]
+      : []),
+  ];
+  const relationship = labelOf(RELATIONSHIP_LABELS, employee.emergency_contact_relationship ?? null);
+  const emergency: Array<{ label: string; value: string | null | undefined }> = [
+    {
+      label: "Emergency contact",
+      value: employee.emergency_contact_name
+        ? [employee.emergency_contact_name, relationship ? `(${relationship})` : null].filter(Boolean).join(" ")
+        : null,
+    },
+    { label: "Emergency phone", value: employee.emergency_contact_phone },
+  ];
   const filled = <T extends { value: string | null | undefined }>(list: T[]) =>
     list.filter((f): f is T & { value: string } => Boolean(f.value && f.value.trim()));
-  const missing = [...personal, ...contact].filter((f) => !(f.value && f.value.trim())).map((f) => f.label);
+  const missing = [...personal, ...contact, ...address, ...emergency].filter((f) => !(f.value && f.value.trim())).map((f) => f.label);
 
   const editButton = (label: string) =>
     editDetails ? (
@@ -309,7 +360,7 @@ export function EmployeeOverview({
         <Section
           title="Personal details"
           icon={<UserRound className="h-4 w-4" aria-hidden="true" />}
-          description="Identity and contact details."
+          description="Identity, contact, address and emergency contact."
           action={editButton("Edit personal details")}
         >
           <dl className="grid grid-cols-1 gap-2 py-3 sm:grid-cols-2 2xl:grid-cols-3">
@@ -323,6 +374,26 @@ export function EmployeeOverview({
               {/* The email gets the room it needs; a mobile number is short. */}
               <dl className="grid grid-cols-1 gap-2 pb-3 lg:grid-cols-[minmax(0,1fr)_auto]">
                 {filled(contact).map((f) => (
+                  <Fact key={f.label} label={f.label} value={f.value} />
+                ))}
+              </dl>
+            </section>
+          ) : null}
+          {filled(address).length > 0 ? (
+            <section aria-label="Address">
+              <SubHeading>Address</SubHeading>
+              <dl className="grid grid-cols-1 gap-2 pb-3 lg:grid-cols-2">
+                {filled(address).map((f) => (
+                  <Fact key={f.label} label={f.label} value={f.value} />
+                ))}
+              </dl>
+            </section>
+          ) : null}
+          {filled(emergency).length > 0 ? (
+            <section aria-label="Emergency contact">
+              <SubHeading>Emergency contact</SubHeading>
+              <dl className="grid grid-cols-1 gap-2 pb-3 lg:grid-cols-[minmax(0,1fr)_auto]">
+                {filled(emergency).map((f) => (
                   <Fact key={f.label} label={f.label} value={f.value} />
                 ))}
               </dl>

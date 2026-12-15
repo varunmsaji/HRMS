@@ -15,6 +15,11 @@ class _Source {
 
 String _name(Map<String, dynamic> m) => (m['name'] ?? m['code'] ?? m['id']).toString();
 
+/// A shift that has never had a schedule published cannot be assigned or rostered (the server
+/// refuses it), so its label says why. Matches the web pick-lists, which also grey it out.
+String _shiftName(Map<String, dynamic> m) =>
+    m.containsKey('current_version_id') && m['current_version_id'] == null ? '${_name(m)} · no published schedule' : _name(m);
+
 String _person(Map<String, dynamic> m) {
   final display = (m['display_name'] ?? '').toString().trim();
   final name = display.isNotEmpty ? display : [m['first_name'], m['last_name']].where((s) => s != null && s.toString().isNotEmpty).join(' ');
@@ -32,7 +37,7 @@ final Map<String, _Source> _sources = {
   'departments': _Source('/departments', _name, filter: (m) => m['is_active'] != false),
   'designations': _Source('/designations', _name, filter: (m) => m['is_active'] != false),
   'grades': _Source('/grades', _name, filter: (m) => m['is_active'] != false),
-  'shifts': _Source('/shifts', _name, filter: (m) => m['is_active'] != false),
+  'shifts': _Source('/shifts', _shiftName, filter: (m) => m['is_active'] != false),
   'employees': _Source('/employees', _person),
   'leave_types': _Source('/leave-types', _name, filter: (m) => m['is_active'] != false),
   'holiday_calendars': _Source('/holiday-calendars', _name),

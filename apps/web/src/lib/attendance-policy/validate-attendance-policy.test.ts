@@ -136,3 +136,58 @@ describe("attendance policy mark credit ceiling (R-2)", () => {
     ).toBe("Too high");
   });
 });
+
+describe("late-day penalty", () => {
+  it("keeps today's rule by default: every Nth late day is a half-day", () => {
+    const payload = buildAttendancePolicyVersionPayload({ ...base, latesToHalfDayCount: "3" });
+    expect(payload).toMatchObject({
+      lates_to_half_day_count: 3,
+      late_penalty_mode: "EVERY_NTH",
+      late_penalty_type: "HALF_DAY",
+      late_penalty_amount_minor: null,
+    });
+  });
+
+  it("sends a money penalty in paise", () => {
+    const payload = buildAttendancePolicyVersionPayload({
+      ...base,
+      latesToHalfDayCount: "3",
+      latePenaltyMode: "AFTER_N",
+      latePenaltyType: "FIXED_AMOUNT",
+      latePenaltyAmount: "150.50",
+    });
+    expect(payload).toMatchObject({
+      late_penalty_mode: "AFTER_N",
+      late_penalty_type: "FIXED_AMOUNT",
+      late_penalty_amount_minor: 15050,
+    });
+  });
+
+  it("drops a leftover amount when the penalty is not money", () => {
+    const payload = buildAttendancePolicyVersionPayload({
+      ...base,
+      latesToHalfDayCount: "3",
+      latePenaltyType: "ABSENT",
+      latePenaltyAmount: "200",
+    });
+    expect(payload.late_penalty_amount_minor).toBeNull();
+  });
+
+  it("asks for the amount when the penalty is money", () => {
+    const values = { ...base, latesToHalfDayCount: "3", latePenaltyType: "FIXED_AMOUNT" };
+    expect(validateAttendancePolicyVersionForm(values).latePenaltyAmount).toBeDefined();
+    expect(
+      validateAttendancePolicyVersionForm({ ...values, latePenaltyAmount: "0" }).latePenaltyAmount,
+    ).toBeDefined();
+    expect(
+      validateAttendancePolicyVersionForm({ ...values, latePenaltyAmount: "200" }).latePenaltyAmount,
+    ).toBeUndefined();
+  });
+
+  it("maps the API's amount error onto the field", () => {
+    const errors = mapAttendancePolicyVersionApiErrors([
+      { field: "late_penalty_amount_minor", code: "X", message: "Required" },
+    ]);
+    expect(errors.latePenaltyAmount).toBe("Required");
+  });
+});

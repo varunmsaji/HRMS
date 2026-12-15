@@ -19,6 +19,8 @@ interface NomineeInfoStepProps {
   values: NomineeFormValues;
   errors: Partial<Record<"items", string>>;
   onChange: (values: NomineeFormValues) => void;
+  /** Who is filling it in: the candidate (default) or HR adding an employee directly. */
+  audience?: "candidate" | "hr";
 }
 
 function Checkbox({
@@ -62,7 +64,12 @@ function PercentageTotal({ label, total }: { label: string; total: number }) {
  * each row also carries a minor/guardian conditional block and two independent nominee-scheme
  * percentages, so this step renders a live running total next to each scheme — the candidate
  * sees the 100% ceiling before submitting rather than only after a rejected PATCH. */
-export function NomineeInfoStep({ values, errors, onChange }: NomineeInfoStepProps) {
+export function NomineeInfoStep({
+  values,
+  errors,
+  onChange,
+  audience = "candidate",
+}: NomineeInfoStepProps) {
   function updateRow(index: number, patch: Partial<NomineeRowValues>) {
     onChange({
       items: values.items.map((row, i) => (i === index ? { ...row, ...patch } : row)),
@@ -82,7 +89,9 @@ export function NomineeInfoStep({ values, errors, onChange }: NomineeInfoStepPro
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-xs text-foreground-muted">
-          Declare your PF/Gratuity nominees and ESI-covered family members.
+          {audience === "hr"
+            ? "PF/Gratuity nominees and ESI-covered family members."
+            : "Declare your PF/Gratuity nominees and ESI-covered family members."}
         </p>
         <Button type="button" size="sm" variant="outline" onClick={addRow}>
           Add nominee

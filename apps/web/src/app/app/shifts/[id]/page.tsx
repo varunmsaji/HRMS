@@ -7,6 +7,8 @@ import { ConcurrencyConflictBanner } from "@/components/employee/concurrency-con
 import { ShiftDeleteDialog } from "@/components/shift/shift-delete-dialog";
 import { ShiftForm } from "@/components/shift/shift-form";
 import { ShiftPublishDialog } from "@/components/shift/shift-publish-dialog";
+import { formatTime12 } from "@/lib/shift/time12";
+import { ShiftBreakdownBar } from "@/components/shift/shift-breakdown-bar";
 import { ShiftVersionForm } from "@/components/shift/shift-version-form";
 import { CompanyDate } from "@/components/common/company-date";
 import { ErrorState } from "@/components/common/error-state";
@@ -61,10 +63,10 @@ const TABS: Array<{ key: TabKey; label: string }> = [
 
 function formatVersionTiming(version: ShiftVersion): string {
   if (version.shift_type === "FIXED") {
-    return `${version.start_time ?? "—"}–${version.end_time ?? "—"}${version.is_cross_midnight ? " (crosses midnight)" : ""}`;
+    return `${version.start_time ? formatTime12(version.start_time) : "—"}–${version.end_time ? formatTime12(version.end_time) : "—"}${version.is_cross_midnight ? " (crosses midnight)" : ""}`;
   }
   if (version.shift_type === "FLEXIBLE") {
-    return `Flexible window ${version.window_start ?? "—"}–${version.window_end ?? "—"}`;
+    return `Flexible window ${version.window_start ? formatTime12(version.window_start) : "—"}–${version.window_end ? formatTime12(version.window_end) : "—"}`;
   }
   if (version.shift_type === "SPLIT") {
     return version.duty_blocks
@@ -94,8 +96,10 @@ export default function ShiftDetailPage() {
   const [saving, setSaving] = useState(false);
   const [staleMessage, setStaleMessage] = useState<string | null>(null);
   // Schedule edited alongside the name on the Overview tab; saved into the draft version.
-  const [editSchedule, setEditSchedule] = useState<ShiftVersionFormValues | null>(null);
-  const [editScheduleErrors, setEditScheduleErrors] = useState<ShiftVersionFormErrors>({});
+  const [editSchedule, setEditSchedule] =
+    useState<ShiftVersionFormValues | null>(null);
+  const [editScheduleErrors, setEditScheduleErrors] =
+    useState<ShiftVersionFormErrors>({});
   const [startingEdit, setStartingEdit] = useState(false);
   // Snapshot of the rules when Edit opened, so Save can tell whether they were touched.
   const [editBaseline, setEditBaseline] = useState<string | null>(null);
@@ -226,7 +230,9 @@ export default function ShiftDetailPage() {
       if (!loaded) return;
       const openDraft = loaded.find((v) => v.status === "DRAFT") ?? null;
       const published =
-        loaded.find((v) => v.status === "PUBLISHED" && v.effective_to === null) ?? null;
+        loaded.find(
+          (v) => v.status === "PUBLISHED" && v.effective_to === null,
+        ) ?? null;
       const source = openDraft ?? published;
       const schedule = source
         ? shiftVersionToFormValues(source)
@@ -259,8 +265,13 @@ export default function ShiftDetailPage() {
 
     const clientErrors = validateShiftForm(formValues);
     const rulesChanged = JSON.stringify(editSchedule) !== editBaseline;
-    const scheduleErrors = rulesChanged ? validateShiftVersionForm(editSchedule) : {};
-    if (Object.keys(clientErrors).length > 0 || Object.keys(scheduleErrors).length > 0) {
+    const scheduleErrors = rulesChanged
+      ? validateShiftVersionForm(editSchedule)
+      : {};
+    if (
+      Object.keys(clientErrors).length > 0 ||
+      Object.keys(scheduleErrors).length > 0
+    ) {
       setFormErrors(clientErrors);
       setEditScheduleErrors(scheduleErrors);
       toast({ title: "Fix the highlighted fields", variant: "danger" });
@@ -274,9 +285,13 @@ export default function ShiftDetailPage() {
     try {
       const patch = buildUpdatePatch(formValues, shift);
       if (Object.keys(patch).length > 0) {
-        const updated = await apiClient.patch<Shift>(`/shifts/${shift.id}`, patch, {
-          ifMatch: String(shift.version),
-        });
+        const updated = await apiClient.patch<Shift>(
+          `/shifts/${shift.id}`,
+          patch,
+          {
+            ifMatch: String(shift.version),
+          },
+        );
         setShift(updated);
       }
 
@@ -297,14 +312,20 @@ export default function ShiftDetailPage() {
       // No open draft yet: create an empty one, then fill it with the same PATCH an existing
       // draft gets (the draft builder diffs breaks/duty blocks against the row it patches).
       const target =
-        draft ?? (await apiClient.post<ShiftVersion>(`/shifts/${params.id}/versions`, {}));
+        draft ??
+        (await apiClient.post<ShiftVersion>(
+          `/shifts/${params.id}/versions`,
+          {},
+        ));
       const savedDraft = await apiClient.patch<ShiftVersion>(
         `/shifts/${params.id}/versions/${target.id}`,
         buildShiftVersionPatch(editSchedule, target),
         { ifMatch: String(target.version) },
       );
-      const upsert = (prev: ShiftVersion[] | null) =>
-        [...(prev ?? []).filter((v) => v.id !== savedDraft.id), savedDraft];
+      const upsert = (prev: ShiftVersion[] | null) => [
+        ...(prev ?? []).filter((v) => v.id !== savedDraft.id),
+        savedDraft,
+      ];
       setVersions(upsert);
       setLatestVersions(upsert);
       setDraftValues(shiftVersionToFormValues(savedDraft));
@@ -476,7 +497,9 @@ export default function ShiftDetailPage() {
   /** Publish acts on the saved draft, so unsaved edits are saved first; a failed save stops here. */
   async function handlePublishClick() {
     if (!draft || !draftValues) return;
-    const hasUnsavedEdits = JSON.stringify(draftValues) !== JSON.stringify(shiftVersionToFormValues(draft));
+    const hasUnsavedEdits =
+      JSON.stringify(draftValues) !==
+      JSON.stringify(shiftVersionToFormValues(draft));
     if (hasUnsavedEdits && !(await handleSaveDraft())) return;
     setPublishDialogOpen(true);
   }
@@ -551,7 +574,11 @@ export default function ShiftDetailPage() {
               >
                 Delete
               </Button>
-              <Button type="button" onClick={() => void startEditing()} disabled={startingEdit}>
+              <Button
+                type="button"
+                onClick={() => void startEditing()}
+                disabled={startingEdit}
+              >
                 {startingEdit ? "Loading…" : "Edit"}
               </Button>
             </div>
@@ -588,7 +615,12 @@ export default function ShiftDetailPage() {
 
       {!loading && !error && shift ? (
         <>
-          <TabBar tabs={TABS} value={tab} onChange={setTab} label="Shift sections" />
+          <TabBar
+            tabs={TABS}
+            value={tab}
+            onChange={setTab}
+            label="Shift sections"
+          />
 
           {tab === "overview" ? (
             <Card>
@@ -689,7 +721,8 @@ export default function ShiftDetailPage() {
                       </div>
                     </dl>
                     <p className="text-xs text-foreground-muted">
-                      Click Edit to set the name and the full schedule. Publish and history are on the{" "}
+                      Click Edit to set the name and the full schedule. Publish
+                      and history are on the{" "}
                       <button
                         type="button"
                         className="underline"
@@ -725,34 +758,39 @@ export default function ShiftDetailPage() {
                         </h3>
                       </div>
                       {currentPublished ? (
-                        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                          <div>
-                            <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
-                              Type
-                            </dt>
-                            <dd className="mt-0.5 text-sm text-foreground">
-                              {currentPublished.shift_type}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
-                              Timing
-                            </dt>
-                            <dd className="mt-0.5 text-sm text-foreground">
-                              {formatVersionTiming(currentPublished)}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
-                              Effective from
-                            </dt>
-                            <dd className="mt-0.5 text-sm text-foreground">
-                              <CompanyDate
-                                value={currentPublished.effective_from}
-                              />
-                            </dd>
-                          </div>
-                        </dl>
+                        <div className="space-y-4">
+                          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
+                                Type
+                              </dt>
+                              <dd className="mt-0.5 text-sm text-foreground">
+                                {currentPublished.shift_type}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
+                                Timing
+                              </dt>
+                              <dd className="mt-0.5 text-sm text-foreground">
+                                {formatVersionTiming(currentPublished)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
+                                Effective from
+                              </dt>
+                              <dd className="mt-0.5 text-sm text-foreground">
+                                <CompanyDate
+                                  value={currentPublished.effective_from}
+                                />
+                              </dd>
+                            </div>
+                          </dl>
+                          <ShiftBreakdownBar
+                            values={shiftVersionToFormValues(currentPublished)}
+                          />
+                        </div>
                       ) : (
                         <p className="text-sm text-foreground-muted">
                           No published schedule yet — this shift cannot be

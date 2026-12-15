@@ -22,16 +22,20 @@ function typeOptions(): string[] {
 }
 
 describe("ShiftVersionForm schedule types", () => {
-  it("offers only Fixed and Flexible for a new schedule", () => {
+  it("offers only Fixed for a new schedule", () => {
     renderForm("");
-    expect(typeOptions()).toEqual(["", "FIXED", "FLEXIBLE"]);
+    expect(typeOptions()).toEqual(["", "FIXED"]);
     expect(screen.queryByText(/temporarily unavailable/i)).toBeNull();
   });
 
-  it("keeps Fixed and Flexible versions editable and without a SPLIT option", () => {
+  it("keeps an existing Flexible version editable, shown as-is, without a SPLIT option", () => {
     renderForm("FLEXIBLE");
-    expect(typeOptions()).not.toContain("SPLIT");
-    expect((screen.getByLabelText(/^Type/) as HTMLSelectElement).matches(":disabled")).toBe(false);
+    expect(typeOptions()).toEqual(["", "FIXED", "FLEXIBLE"]);
+    expect(
+      (screen.getByLabelText(/^Type/) as HTMLSelectElement).matches(
+        ":disabled",
+      ),
+    ).toBe(false);
   });
 
   it("shows an existing SPLIT version read-only with an explanation, not converted", () => {
@@ -39,6 +43,8 @@ describe("ShiftVersionForm schedule types", () => {
     const select = screen.getByLabelText(/^Type/) as HTMLSelectElement;
     expect(select.value).toBe("SPLIT");
     expect(select.matches(":disabled")).toBe(true);
-    expect(screen.getByText(/temporarily unavailable for new configuration/i)).toBeTruthy();
+    expect(
+      screen.getByText(/temporarily unavailable for new configuration/i),
+    ).toBeTruthy();
   });
 });

@@ -54,6 +54,9 @@
    }
   ],
   "late_count_window": "x",
+  "late_penalty_amount_minor": 1,
+  "late_penalty_mode": "x",
+  "late_penalty_type": "x",
   "lates_to_half_day_count": 1,
   "mark_credit_ceiling_minutes": 1,
   "max_early_punch_minutes": 1,

@@ -23,6 +23,15 @@ vi.mock("@/lib/api/client", () => ({
   apiClient: { get: vi.fn(), getList: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
+/** Sets a 12-hour time picker (hour / minute / AM-PM) from a 24-hour "HH:mm" value. */
+async function pickTime(user: ReturnType<typeof userEvent.setup>, label: RegExp, value: string) {
+  const [hh, mm] = value.split(":").map(Number);
+  const [hour, minute, period] = within(screen.getByLabelText(label).parentElement as HTMLElement).getAllByRole("combobox");
+  await user.selectOptions(hour, String(hh % 12 === 0 ? 12 : hh % 12));
+  await user.selectOptions(minute, String(mm).padStart(2, "0"));
+  await user.selectOptions(period, hh >= 12 ? "PM" : "AM");
+}
+
 import ShiftDetailPage from "@/app/app/shifts/[id]/page";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
@@ -193,8 +202,8 @@ describe("ShiftDetailPage", () => {
     await user.clear(nameInput);
     await user.type(nameInput, "Renamed Shift");
     await user.selectOptions(screen.getByLabelText(/^type/i), "FIXED");
-    await user.type(screen.getByLabelText(/start time/i), "09:00");
-    await user.type(screen.getByLabelText(/end time/i), "18:00");
+    await pickTime(user, /start time/i, "09:00");
+    await pickTime(user, /end time/i, "18:00");
     await user.click(screen.getByRole("button", { name: /^save as draft$/i }));
 
     await waitFor(() => expect(mockedPatch).toHaveBeenCalledTimes(2));
@@ -222,8 +231,8 @@ describe("ShiftDetailPage", () => {
 
     await user.click(await screen.findByRole("button", { name: /^edit$/i }));
     await user.selectOptions(await screen.findByLabelText(/^type/i), "FIXED");
-    await user.type(screen.getByLabelText(/start time/i), "09:00");
-    await user.type(screen.getByLabelText(/end time/i), "18:00");
+    await pickTime(user, /start time/i, "09:00");
+    await pickTime(user, /end time/i, "18:00");
     await user.click(screen.getByRole("button", { name: /^save as draft$/i }));
 
     await waitFor(() => expect(mockedPatch).toHaveBeenCalledTimes(1));
@@ -251,8 +260,8 @@ describe("ShiftDetailPage", () => {
 
     await user.click(await screen.findByRole("button", { name: /^edit$/i }));
     await user.selectOptions(await screen.findByLabelText(/^type/i), "FIXED");
-    await user.type(screen.getByLabelText(/start time/i), "09:00");
-    await user.type(screen.getByLabelText(/end time/i), "18:00");
+    await pickTime(user, /start time/i, "09:00");
+    await pickTime(user, /end time/i, "18:00");
     await user.click(screen.getByRole("button", { name: /^save & publish…$/i }));
 
     const dialog = await screen.findByRole("dialog");
@@ -313,8 +322,8 @@ describe("ShiftDetailPage", () => {
 
     await user.selectOptions(screen.getByLabelText(/^type/i), "FIXED");
     await user.type(screen.getByLabelText(/effective from/i), "2026-09-01");
-    await user.type(screen.getByLabelText(/start time/i), "09:00");
-    await user.type(screen.getByLabelText(/end time/i), "18:00");
+    await pickTime(user, /start time/i, "09:00");
+    await pickTime(user, /end time/i, "18:00");
     await user.click(screen.getByRole("button", { name: /save draft/i }));
 
     await waitFor(() => expect(mockedPatch).toHaveBeenCalledTimes(1));

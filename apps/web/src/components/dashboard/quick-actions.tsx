@@ -15,7 +15,7 @@ interface Action {
 
 /** Navigation shortcuts only — each opens an existing screen, which enforces its own access. */
 const ACTIONS: Action[] = [
-  { href: "/app/employees", label: "Add employee", icon: UserRoundPlus, anyOf: ["EMPLOYEE.CREATE"] },
+  { href: "/app/employees/new", label: "Add employee", icon: UserRoundPlus, anyOf: ["EMPLOYEE.CREATE"] },
   { href: "/app/onboarding", label: "Create onboarding", icon: UserPlus, anyOf: ["ONBOARDING.CREATE"] },
   { href: "/app/attendance", label: "View attendance", icon: CalendarClock, anyOf: ["ATTENDANCE.VIEW"] },
   { href: "/app/leave-applications", label: "Manage leave requests", icon: Palmtree, anyOf: ["LEAVE.APPLICATION_APPROVE"] },

@@ -8,6 +8,7 @@
     "start": "bash scripts/dev.sh",
     "dev:up": "docker compose up -d",
     "dev:down": "docker compose down",
+    "dev:vps": "bash scripts/dev-vps-db.sh",
     "dev:api": "cd apps/api && uv run uvicorn entrypoints.api:app --reload --port 8000",
     "dev:web": "cd apps/web && npm run dev"
   }

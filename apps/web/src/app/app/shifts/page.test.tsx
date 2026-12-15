@@ -142,30 +142,37 @@ describe("ShiftsPage", () => {
     await user.click(await screen.findByRole("button", { name: /add shift/i }));
     const dialog = await screen.findByRole("dialog");
     // The first template (General, 9 to 6) is already filled in.
-    expect(within(dialog).getByLabelText(/shift name/i)).toHaveValue("General shift");
-    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("09:00");
-    await user.click(within(dialog).getByRole("radio", { name: /Night/ }));
-    expect(within(dialog).getByLabelText(/shift name/i)).toHaveValue("Night shift");
-    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("22:00");
-    await user.click(within(dialog).getByRole("button", { name: /^add & publish$/i }));
+    expect(within(dialog).getByLabelText(/shift name/i)).toHaveValue(
+      "General shift",
+    );
+    expect(within(dialog).getAllByLabelText(/^start time/i)[0]).toHaveValue(
+      "9",
+    );
+    // Only General and "Start from scratch" are offered.
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(2);
+    await user.click(
+      within(dialog).getByRole("button", { name: /^add & publish$/i }),
+    );
 
     await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
     expect(mockedPost).toHaveBeenCalledWith(
       "/shifts/setup",
       expect.objectContaining({
-        name: "Night shift",
+        name: "General shift",
         publish: true,
         rules: expect.objectContaining({
           shift_type: "FIXED",
-          start_time: "22:00",
-          end_time: "06:00",
-          is_night_shift: true,
+          start_time: "09:00",
+          end_time: "18:00",
+          is_night_shift: false,
         }),
       }),
     );
     expect(mockedPatch).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(/shift code/i)).not.toBeInTheDocument();
-    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ variant: "success" }));
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ variant: "success" }),
+    );
   });
 
   it("keeps a name the user typed when switching templates", async () => {
@@ -178,9 +185,11 @@ describe("ShiftsPage", () => {
     const name = within(dialog).getByLabelText(/shift name/i);
     await user.clear(name);
     await user.type(name, "Warehouse A");
-    await user.click(within(dialog).getByRole("radio", { name: /Morning/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Start from scratch/ }));
     expect(name).toHaveValue("Warehouse A");
-    expect(within(dialog).getByLabelText(/start time/i)).toHaveValue("06:00");
+    expect(within(dialog).getAllByLabelText(/^start time/i)[0]).toHaveValue(
+      "",
+    );
   });
 
   it("shows a validation error when name is missing", async () => {
@@ -191,29 +200,44 @@ describe("ShiftsPage", () => {
     await user.click(await screen.findByRole("button", { name: /add shift/i }));
     const dialog = await screen.findByRole("dialog");
     await user.clear(within(dialog).getByLabelText(/shift name/i));
-    await user.click(within(dialog).getByRole("button", { name: /^add & publish$/i }));
+    await user.click(
+      within(dialog).getByRole("button", { name: /^add & publish$/i }),
+    );
 
-    expect(await within(dialog).findByText(/shift name is required/i)).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(/shift name is required/i),
+    ).toBeInTheDocument();
     expect(mockedPost).not.toHaveBeenCalled();
   });
 
   it("says nothing was saved when creation fails", async () => {
     mockLoad([]);
     mockedPost.mockRejectedValueOnce(
-      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "Something broke" }),
+      new ApiError({
+        status: 500,
+        code: "INTERNAL_ERROR",
+        message: "Something broke",
+      }),
     );
     const user = userEvent.setup();
     render(<ShiftsPage />);
 
     await user.click(await screen.findByRole("button", { name: /add shift/i }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: /^add & publish$/i }));
+    await user.click(
+      within(dialog).getByRole("button", { name: /^add & publish$/i }),
+    );
 
     await waitFor(() =>
       expect(toastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Nothing was saved", variant: "danger" }),
+        expect.objectContaining({
+          title: "Nothing was saved",
+          variant: "danger",
+        }),
       ),
     );
-    expect(within(dialog).getByRole("button", { name: /^add & publish$/i })).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /^add & publish$/i }),
+    ).toBeInTheDocument();
   });
 });

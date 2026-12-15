@@ -400,7 +400,11 @@ class AssignmentShiftNotScheduledError(ValidationError):
     code = "SHIFT_NOT_SCHEDULED_ON_DATE"
 
     def __init__(
-        self, message: str = "The shift has no published version covering effective_from"
+        self,
+        message: str = (
+            "This shift has no published schedule on the effective date. Choose a date on or "
+            "after the day its schedule starts."
+        ),
     ) -> None:
         super().__init__(
             message,

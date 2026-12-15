@@ -204,6 +204,12 @@ class PolicyInputs:
     # means "no cumulative rule configured" (matches `daily_cap_minutes`'s own None-means-
     # uncapped convention elsewhere in this module).
     lates_to_half_day_count: int | None = None
+    # Which late days the counter above penalises (EVERY_NTH / AFTER_N) and how (HALF_DAY /
+    # ABSENT / FIXED_AMOUNT, the last charging `late_penalty_amount_minor` paise). The defaults are
+    # the rule that existed before these settings: every Nth late day becomes a half day.
+    late_penalty_mode: str = "EVERY_NTH"
+    late_penalty_type: str = "HALF_DAY"
+    late_penalty_amount_minor: int | None = None
     excess_break_days_to_half_day_count: int | None = None
     early_departure_requires_approval: bool = False
     on_duty_requires_punch: bool = False
@@ -439,6 +445,8 @@ class AttendanceCalculationResult:
     # BUS-001 — the share of the day that is an unpaid off day (neither paid nor LOP): see
     # `_off_day_is_paid`. Every employed day satisfies `paid + lop + unpaid_off = 1.00`.
     unpaid_off_fraction: str = "0.00"
+    # Money (paise) the late-day counter charges this day; payroll deducts the month's total.
+    late_penalty_minor: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -2202,6 +2210,7 @@ def _apply_leave_overlay(
             early_departure_minutes=0,
             early_departure_classification=None,
             is_late=False,
+            late_penalty_minor=0,
             is_early_out=False,
             paid_day_fraction=str(paid_from_leave.quantize(Decimal("0.01"))),
             lop_fraction=str(lop_from_leave.quantize(Decimal("0.01"))),
@@ -2300,6 +2309,7 @@ def _apply_on_duty_overlay(
         early_departure_minutes=0,
         early_departure_classification=None,
         is_late=False,
+        late_penalty_minor=0,
         is_early_out=False,
         paid_day_fraction="1.00",
         lop_fraction="0.00",
@@ -3098,12 +3108,23 @@ def _evaluate_fixed_or_flex(
     # (WD-29 decision 3's sibling-day-dependency trade-off applies here identically: a day's
     # status can depend on sibling days' state, accepted and documented, not a silent gap).
     cumulative_status_override: str | None = None
-    if (
-        policy.lates_to_half_day_count is not None
-        and late_minutes > 0
-        and (inputs.prior_late_days_in_window + 1) % policy.lates_to_half_day_count == 0
+    late_penalty_minor = 0
+    if late_minutes > 0 and late_day_penalised(
+        policy.lates_to_half_day_count,
+        policy.late_penalty_mode,
+        late_ordinal=inputs.prior_late_days_in_window + 1,
     ):
-        cumulative_status_override = "HALF_DAY"
+        if policy.late_penalty_type == "FIXED_AMOUNT":
+            late_penalty_minor = policy.late_penalty_amount_minor or 0
+        else:
+            cumulative_status_override = policy.late_penalty_type
+        snapshot["late_penalty"] = {
+            "late_day_of_month": inputs.prior_late_days_in_window + 1,
+            "count": policy.lates_to_half_day_count,
+            "mode": policy.late_penalty_mode,
+            "type": policy.late_penalty_type,
+            "amount_minor": late_penalty_minor,
+        }
     if (
         policy.excess_break_days_to_half_day_count is not None
         and presence.counter_excess_minutes > 0
@@ -3111,6 +3132,8 @@ def _evaluate_fixed_or_flex(
         and (inputs.prior_excess_break_days_in_window + 1)
         % policy.excess_break_days_to_half_day_count
         == 0
+        # Never soften a harsher late-day penalty (ABSENT) already chosen above.
+        and cumulative_status_override is None
     ):
         cumulative_status_override = "HALF_DAY"
 
@@ -3364,6 +3387,7 @@ def _evaluate_fixed_or_flex(
         missing_punch=missing_punch,
         auto_closed=auto_closed,
         is_late=late_minutes > 0,
+        late_penalty_minor=late_penalty_minor,
         is_early_out=early_minutes > 0,
         is_overtime=ot_minutes > 0,
         worked_on_holiday=worked_on_holiday,
@@ -3637,6 +3661,17 @@ def _evaluate_split(
         has_excess_break_exception=totals.has_excess_exception,
         gross_elapsed_minutes=presence.gross_elapsed_minutes,
     )
+
+
+def late_day_penalised(count: int | None, mode: str, *, late_ordinal: int) -> bool:
+    """Whether the `late_ordinal`-th late day of the month is penalised. With a count of 3,
+    EVERY_NTH penalises the 3rd, 6th and 9th late days; AFTER_N lets the first 3 go and penalises
+    the 4th and every late day after it. `None` count: the rule is off."""
+    if count is None or late_ordinal <= 0:
+        return False
+    if mode == "AFTER_N":
+        return late_ordinal > count
+    return late_ordinal % count == 0
 
 
 def _resolve_primary_status(

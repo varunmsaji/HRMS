@@ -1,16 +1,26 @@
 import { FormField } from "@/components/common/form-field";
 import { Button } from "@/components/ui/button";
+import { TimeInput } from "@/components/shift/time-input";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { SHIFT_BREAK_KINDS } from "@/lib/shift/types";
+import { addMinutes, shiftDurationMinutes } from "@/lib/shift/breakdown";
 import {
   EMPTY_BREAK_FORM_VALUE,
   type ShiftBreakFormErrors,
   type ShiftBreakFormValue,
 } from "@/lib/shift/validate-shift-version";
 
+const QUICK_BREAKS = [
+  { name: "Lunch", minutes: 60, paid: false },
+  { name: "Meal break", minutes: 30, paid: false },
+  { name: "Tea break", minutes: 15, paid: true },
+];
+
 interface ShiftBreaksEditorProps {
   breaks: ShiftBreakFormValue[];
+  /** 24-hour "HH:mm" of the shift, used to place quick-added breaks inside it. */
+  shiftStart?: string;
+  shiftEnd?: string;
   errors?: ShiftBreakFormErrors[];
   onChange: (breaks: ShiftBreakFormValue[]) => void;
 }
@@ -18,13 +28,44 @@ interface ShiftBreaksEditorProps {
 /** Full-replace nested editor — mirrors the backend's own posture (breaks have no independent
  * lifecycle, replaced wholesale on every draft PATCH). Reordering just swaps array position;
  * `sort_order` is derived from index at save time. */
-export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEditorProps) {
+export function ShiftBreaksEditor({
+  breaks,
+  shiftStart = "",
+  shiftEnd = "",
+  errors,
+  onChange,
+}: ShiftBreaksEditorProps) {
   function updateRow(index: number, patch: Partial<ShiftBreakFormValue>) {
-    onChange(breaks.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+    onChange(
+      breaks.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
   }
 
   function addRow() {
     onChange([...breaks, { ...EMPTY_BREAK_FORM_VALUE }]);
+  }
+
+  /** Adds a ready-made break in the middle of the shift (or an empty one if times are unknown). */
+  function addQuick(q: (typeof QUICK_BREAKS)[number]) {
+    const total = shiftDurationMinutes(shiftStart, shiftEnd);
+    const start =
+      total === null
+        ? null
+        : addMinutes(
+            shiftStart,
+            Math.max(0, Math.round(total / 2 - q.minutes / 2)),
+          );
+    const end = start === null ? null : addMinutes(start, q.minutes);
+    onChange([
+      ...breaks,
+      {
+        ...EMPTY_BREAK_FORM_VALUE,
+        name: q.name,
+        isPaid: q.paid,
+        startTime: start ?? "",
+        endTime: end ?? "",
+      },
+    ]);
   }
 
   function removeRow(index: number) {
@@ -48,14 +89,35 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
         </Button>
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        {QUICK_BREAKS.map((q) => (
+          <Button
+            key={q.name}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => addQuick(q)}
+          >
+            + {q.name} ·{" "}
+            {q.minutes >= 60 ? `${q.minutes / 60}h` : `${q.minutes}m`}
+            {q.paid ? " · paid" : ""}
+          </Button>
+        ))}
+      </div>
+
       {breaks.length === 0 ? (
-        <p className="text-sm text-foreground-muted">No breaks configured for this schedule.</p>
+        <p className="text-sm text-foreground-muted">
+          No breaks configured for this schedule.
+        </p>
       ) : null}
 
       {breaks.map((row, index) => {
         const rowErrors = errors?.[index];
         return (
-          <div key={index} className="space-y-3 rounded-md border border-border p-4">
+          <div
+            key={index}
+            className="space-y-3 rounded-md border border-border p-4"
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
                 Break {index + 1}
@@ -91,54 +153,63 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormField id={`break-${index}-name`} label="Name" required error={rowErrors?.name}>
+              <FormField
+                id={`break-${index}-name`}
+                label="Name"
+                required
+                error={rowErrors?.name}
+              >
                 <Input
                   value={row.name}
                   onChange={(e) => updateRow(index, { name: e.target.value })}
                 />
               </FormField>
-              <FormField id={`break-${index}-kind`} label="Kind" required>
-                <NativeSelect
-                  value={row.breakKind}
-                  onChange={(e) =>
-                    updateRow(index, {
-                      breakKind: e.target.value as ShiftBreakFormValue["breakKind"],
-                    })
-                  }
-                >
-                  {SHIFT_BREAK_KINDS.map((kind) => (
-                    <option key={kind} value={kind}>
-                      {kind === "FIXED_WINDOW" ? "Fixed window" : "Flexible duration"}
+              {/* New breaks are always a fixed window. A break saved earlier with a flexible
+                  duration keeps its fields and can be switched to a fixed window. */}
+              {row.breakKind === "FLEXIBLE_DURATION" ? (
+                <FormField id={`break-${index}-kind`} label="Kind" required>
+                  <NativeSelect
+                    value={row.breakKind}
+                    onChange={(e) =>
+                      updateRow(index, {
+                        breakKind: e.target
+                          .value as ShiftBreakFormValue["breakKind"],
+                      })
+                    }
+                  >
+                    <option value="FIXED_WINDOW">Fixed window</option>
+                    <option value="FLEXIBLE_DURATION">
+                      Flexible duration (legacy)
                     </option>
-                  ))}
-                </NativeSelect>
-              </FormField>
+                  </NativeSelect>
+                </FormField>
+              ) : null}
             </div>
 
             {row.breakKind === "FIXED_WINDOW" ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <FormField
                   id={`break-${index}-start`}
-                  label="Start time (HH:mm)"
+                  label="Start time"
                   required
                   error={rowErrors?.startTime}
                 >
-                  <Input
-                    placeholder="13:00"
+                  <TimeInput
+                    id={`break-${index}-start-input`}
                     value={row.startTime}
-                    onChange={(e) => updateRow(index, { startTime: e.target.value })}
+                    onChange={(v) => updateRow(index, { startTime: v })}
                   />
                 </FormField>
                 <FormField
                   id={`break-${index}-end`}
-                  label="End time (HH:mm)"
+                  label="End time"
                   required
                   error={rowErrors?.endTime}
                 >
-                  <Input
-                    placeholder="14:00"
+                  <TimeInput
+                    id={`break-${index}-end-input`}
                     value={row.endTime}
-                    onChange={(e) => updateRow(index, { endTime: e.target.value })}
+                    onChange={(v) => updateRow(index, { endTime: v })}
                   />
                 </FormField>
               </div>
@@ -146,26 +217,26 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <FormField
                   id={`break-${index}-window-start`}
-                  label="Window start (HH:mm)"
+                  label="Window start"
                   required
                   error={rowErrors?.windowStart}
                 >
-                  <Input
-                    placeholder="12:00"
+                  <TimeInput
+                    id={`break-${index}-window-start-input`}
                     value={row.windowStart}
-                    onChange={(e) => updateRow(index, { windowStart: e.target.value })}
+                    onChange={(v) => updateRow(index, { windowStart: v })}
                   />
                 </FormField>
                 <FormField
                   id={`break-${index}-window-end`}
-                  label="Window end (HH:mm)"
+                  label="Window end"
                   required
                   error={rowErrors?.windowEnd}
                 >
-                  <Input
-                    placeholder="15:00"
+                  <TimeInput
+                    id={`break-${index}-window-end-input`}
                     value={row.windowEnd}
-                    onChange={(e) => updateRow(index, { windowEnd: e.target.value })}
+                    onChange={(v) => updateRow(index, { windowEnd: v })}
                   />
                 </FormField>
                 <FormField
@@ -177,7 +248,9 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
                   <Input
                     type="number"
                     value={row.minMinutes}
-                    onChange={(e) => updateRow(index, { minMinutes: e.target.value })}
+                    onChange={(e) =>
+                      updateRow(index, { minMinutes: e.target.value })
+                    }
                   />
                 </FormField>
                 <FormField
@@ -189,7 +262,9 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
                   <Input
                     type="number"
                     value={row.maxMinutes}
-                    onChange={(e) => updateRow(index, { maxMinutes: e.target.value })}
+                    onChange={(e) =>
+                      updateRow(index, { maxMinutes: e.target.value })
+                    }
                   />
                 </FormField>
               </div>
@@ -200,7 +275,9 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
                 <input
                   type="checkbox"
                   checked={row.isPaid}
-                  onChange={(e) => updateRow(index, { isPaid: e.target.checked })}
+                  onChange={(e) =>
+                    updateRow(index, { isPaid: e.target.checked })
+                  }
                   className="rounded border-border"
                 />
                 Paid
@@ -209,7 +286,9 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
                 <input
                   type="checkbox"
                   checked={row.isMandatory}
-                  onChange={(e) => updateRow(index, { isMandatory: e.target.checked })}
+                  onChange={(e) =>
+                    updateRow(index, { isMandatory: e.target.checked })
+                  }
                   className="rounded border-border"
                 />
                 Mandatory
@@ -218,7 +297,9 @@ export function ShiftBreaksEditor({ breaks, errors, onChange }: ShiftBreaksEdito
                 <input
                   type="checkbox"
                   checked={row.allowsSplit}
-                  onChange={(e) => updateRow(index, { allowsSplit: e.target.checked })}
+                  onChange={(e) =>
+                    updateRow(index, { allowsSplit: e.target.checked })
+                  }
                   className="rounded border-border"
                 />
                 Allows split
