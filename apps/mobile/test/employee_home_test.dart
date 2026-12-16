@@ -13,6 +13,8 @@ import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart'
 import 'package:hrms_mobile/features/attendance/domain/punch_location.dart';
 import 'package:hrms_mobile/features/attendance/state/today_provider.dart';
 import 'package:hrms_mobile/features/home/presentation/employee_home_screen.dart';
+import 'package:hrms_mobile/features/home/presentation/home_sections.dart' show showShiftSheet;
+import 'package:hrms_mobile/features/home/state/home_providers.dart' show HomeWorkProfile;
 
 import 'support/fake_api_client.dart';
 import 'support/fake_auth.dart';
@@ -218,7 +220,7 @@ void main() {
       final repo = _Repo()
         ..days = [AttendanceDay.fromJson(_day(status: 'ABSENT', over: {'scheduled_start': '${_today}T04:00:00Z', 'scheduled_end': '${_today}T12:30:00Z'}))];
       await _pump(tester, repo);
-      expect(find.textContaining('Shift 09:30 - 18:30'), findsOneWidget);
+      expect(find.textContaining('Shift 9:30 am – 6:30 pm'), findsOneWidget);
     });
 
     // The redesigned Home no longer lists a day's exceptions (late, missing punch); they are shown
@@ -326,7 +328,57 @@ void main() {
 
     testWidgets('shift and work location come from the work-profile read', (tester) async {
       await _pump(tester, _Repo());
-      expect(find.text('Shift 09:30 - 18:30'), findsOneWidget);
+      expect(find.text('Shift 9:30 am – 6:30 pm'), findsOneWidget);
+    });
+
+    testWidgets('the shift pill shows the hours in full on a narrow phone, even with large text', (tester) async {
+      for (final (size, scale) in [(const Size(320, 2400), 1.0), (const Size(360, 2400), 1.3), (const Size(320, 2400), 1.5)]) {
+        await _pump(tester, _Repo(), size: size, textScale: scale);
+        final pill = find.text('Shift 9:30 am – 6:30 pm');
+        expect(pill, findsOneWidget, reason: '$size at $scale');
+        // One line of text: it was cut off or broken across two lines before.
+        final lineHeight = 11 * scale * 1.5;
+        expect(tester.getSize(pill).height, lessThan(lineHeight), reason: '$size at $scale');
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('tapping the shift pill opens the shift: name, hours and where the employee works', (tester) async {
+      await _pump(tester, _Repo());
+      expect(find.byKey(const Key('shift-sheet-name')), findsNothing);
+      await tester.tap(find.text('Shift 9:30 am – 6:30 pm'));
+      await tester.pumpAndSettle();
+      expect(find.text('General Shift'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('shift-sheet-hours'))).data, '9:30 am – 6:30 pm IST');
+      expect(find.text('Bengaluru HQ'), findsOneWidget);
+      expect(find.text('Bengaluru HQ Campus · Bengaluru'), findsOneWidget);
+      expect(find.text('Open My Calendar'), findsOneWidget);
+    });
+
+    testWidgets('the shift sheet\'s calendar button closes the sheet and goes to My Calendar', (tester) async {
+      var opened = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.employee,
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showShiftSheet(
+              context,
+              const HomeWorkProfile(shiftName: 'Night', shiftStart: '22:00', shiftEnd: '06:00', shiftTimezone: 'Asia/Kolkata'),
+              fallbackZone: 'Asia/Kolkata',
+              onOpenCalendar: () => opened++,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.byKey(const Key('shift-sheet-hours'))).data, '10:00 pm – 6:00 am IST');
+      expect(find.text('WORK LOCATION'), findsNothing, reason: 'no location, no empty heading');
+      await tester.tap(find.text('Open My Calendar'));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(find.byKey(const Key('shift-sheet-name')), findsNothing);
     });
 
     testWidgets('a failing work-profile read leaves the cards out without hiding anything else', (tester) async {

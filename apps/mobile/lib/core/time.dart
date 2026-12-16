@@ -24,6 +24,18 @@ tz.Location _location(String zone) {
   }
 }
 
+/// "09:30" or "09:30:00" -> "9:30 am", the same style as every other time in the app; null when
+/// [hhmm] is missing or not a time. For a shift's start and end, which the API sends as plain
+/// wall-clock "HH:mm" in the shift's own zone.
+String? formatHhmm12(String? hhmm) {
+  final m = hhmm == null ? null : RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(hhmm);
+  if (m == null) return null;
+  final h = int.parse(m[1]!);
+  if (h > 23) return null;
+  final h12 = h % 12 == 0 ? 12 : h % 12;
+  return '$h12:${m[2]} ${h < 12 ? 'am' : 'pm'}';
+}
+
 /// "5h 30m" style duration; null -> "—".
 String formatMinutes(int? minutes) {
   if (minutes == null) return '—';

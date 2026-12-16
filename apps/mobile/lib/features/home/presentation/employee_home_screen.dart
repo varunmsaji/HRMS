@@ -30,6 +30,7 @@ import '../../payroll/data/payroll_repository.dart' show PayslipSummary;
 import '../../payroll/presentation/payslip_screen.dart';
 import '../../payroll/presentation/pay_runs_screen.dart' show payrollRepositoryProvider;
 import '../state/home_providers.dart';
+import 'home_sections.dart' show showShiftSheet;
 import '../../../core/widgets/ui.dart' show initialsOf;
 import '../../shell/more_action.dart';
 import '../state/home_stats.dart';
@@ -165,7 +166,10 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
                         state: state,
                         data: today,
                         zone: zone,
-                        shift: profile == null || profile.shiftStart == null || profile.shiftEnd == null ? null : '${profile.shiftStart} - ${profile.shiftEnd}',
+                        shift: _shiftLabel(profile),
+                        onShiftTap: profile == null || profile.shiftName == null && _shiftLabel(profile) == null
+                            ? null
+                            : () => showShiftSheet(context, profile, fallbackZone: zone, onOpenCalendar: () => context.push('/app/me/calendar')),
                         canPunch: canPunch,
                         faceKnown: face == null || !face.isLoading || face.hasValue,
                         onPunch: (d) => _punch(d, key),
@@ -511,6 +515,12 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
         ),
       ));
 
+  /// "9:30 am – 6:30 pm" for the shift pill, or null when the profile has no shift hours.
+  static String? _shiftLabel(HomeWorkProfile? profile) {
+    final start = formatHhmm12(profile?.shiftStart), end = formatHhmm12(profile?.shiftEnd);
+    return start == null || end == null ? null : '$start – $end';
+  }
+
   // ---- formatting helpers ---------------------------------------------------------------------
 
   static const _mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -726,11 +736,14 @@ class _TickingState extends State<_Ticking> {
 
 /// The "worked today" card: status line, live clock, progress, and the punch button.
 class _PunchCard extends StatelessWidget {
-  const _PunchCard({required this.state, required this.data, required this.zone, required this.shift, required this.canPunch, required this.faceKnown, required this.onPunch, required this.onRetry});
+  const _PunchCard({required this.state, required this.data, required this.zone, required this.shift, required this.onShiftTap, required this.canPunch, required this.faceKnown, required this.onPunch, required this.onRetry});
   final TodayState state;
   final TodayData? data;
   final String zone;
   final String? shift;
+
+  /// Opens the "Your shift" sheet; null when there is no shift to show.
+  final VoidCallback? onShiftTap;
   final bool canPunch;
   final bool faceKnown;
   final void Function(String direction) onPunch;
@@ -831,12 +844,23 @@ class _PunchCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFEAF2FF), Colors.white], stops: [0, 0.6]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(width: 9, height: 9, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-          const SizedBox(width: 8),
-          Expanded(flex: 3, child: Text(status, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Dd.green).copyWith(color: dot == Dd.green ? Dd.green : Dd.ink))),
-          if (shift != null) Flexible(flex: 2, child: DdPill(label: 'Shift $shift', background: const Color(0xFFDCE8FB), foreground: Dd.navy)),
-        ]),
+        // A Wrap, not a fixed 3:2 split: the status and the shift each keep the width they need, and
+        // when both do not fit on one line the shift drops below instead of being cut off with "…".
+        // The dot belongs to the status, so it stays beside it when they wrap.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 9, height: 9, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              Flexible(child: Text(status, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Dd.green).copyWith(color: dot == Dd.green ? Dd.green : Dd.ink))),
+            ]),
+            if (shift != null)
+              DdPill(label: 'Shift $shift', background: const Color(0xFFDCE8FB), foreground: Dd.navy, onTap: onShiftTap, tapHint: 'Shows your shift details'),
+          ],
+        ),
         if (kind == TodayStateKind.unavailable)
           Align(
             alignment: Alignment.centerLeft,

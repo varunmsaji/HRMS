@@ -91,13 +91,16 @@ class HomeActivity {
 /// The caller's current shift and work location (`GET /employee-work-profile/me`,
 /// `ATTENDANCE.VIEW`). Either part is null when the placement carries none; Home then omits that card.
 class HomeWorkProfile {
-  const HomeWorkProfile({this.shiftName, this.shiftStart, this.shiftEnd, this.locationName, this.locationDetail, this.designation, this.department});
+  const HomeWorkProfile({this.shiftName, this.shiftStart, this.shiftEnd, this.shiftTimezone, this.locationName, this.locationDetail, this.designation, this.department});
 
   final String? shiftName;
 
   /// "HH:mm" in the shift's own timezone.
   final String? shiftStart;
   final String? shiftEnd;
+
+  /// The zone [shiftStart] and [shiftEnd] are in; null when the API did not send one.
+  final String? shiftTimezone;
   final String? locationName;
 
   /// Address line and city, whichever the branch has.
@@ -114,6 +117,7 @@ class HomeWorkProfile {
       shiftName: shift?['name'] as String?,
       shiftStart: hhmm(shift?['start_time']),
       shiftEnd: hhmm(shift?['end_time']),
+      shiftTimezone: shift?['timezone'] as String?,
       locationName: location?['name'] as String?,
       locationDetail: detail.isEmpty ? null : detail,
       designation: json['designation'] as String?,

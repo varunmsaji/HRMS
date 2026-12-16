@@ -33,6 +33,18 @@ void main() {
     expect(formatClockTime(null, 'Asia/Kolkata', withZone: false), '—');
   });
 
+  test('a shift\'s HH:mm becomes a 12-hour time, and anything else is null', () {
+    expect(formatHhmm12('09:30'), '9:30 am');
+    expect(formatHhmm12('18:30:00'), '6:30 pm');
+    expect(formatHhmm12('00:05'), '12:05 am');
+    expect(formatHhmm12('12:00'), '12:00 pm');
+    expect(formatHhmm12('23:59'), '11:59 pm');
+    expect(formatHhmm12(null), isNull);
+    expect(formatHhmm12(''), isNull);
+    expect(formatHhmm12('25:00'), isNull);
+    expect(formatHhmm12('soon'), isNull);
+  });
+
   test('a time on its own day is just the time; on another day it carries the date', () {
     // 03:30 UTC on the 1st is 09:00 on the 1st in Kolkata
     expect(formatClockOnDay('2026-10-01T03:30:00Z', 'Asia/Kolkata', '2026-10-01'), '9:00 am');
