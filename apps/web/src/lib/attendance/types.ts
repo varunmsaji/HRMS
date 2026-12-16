@@ -243,6 +243,8 @@ export interface FaceProfile {
   reviewed_at: string | null;
   reviewed_by_user_id: string | null;
   review_note: string | null;
+  /** With REJECTED: HR's reason code (see `FACE_REJECT_REASONS`), or null when none was given. */
+  review_reason_code?: string | null;
   revoked_at: string | null;
   revoked_by_user_id: string | null;
 }

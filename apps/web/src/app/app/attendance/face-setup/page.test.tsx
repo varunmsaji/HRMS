@@ -44,6 +44,16 @@ describe("Face setup page", () => {
     expect(screen.queryByText(/tries? left/)).not.toBeInTheDocument();
   });
 
+  it("after a rejection with a reason, shows the matching tip", async () => {
+    get.mockResolvedValue({
+      profile: { status: "REJECTED", review_reason_code: "BLURRY", review_note: null },
+      open_window: null,
+      enrollment_state: "REJECTED",
+    });
+    render(<FaceSetupPage />);
+    expect(await screen.findByText(/Hold the phone steady/)).toBeInTheDocument();
+  });
+
   it("shows an error state", async () => {
     get.mockRejectedValue(new Error("x"));
     render(<FaceSetupPage />);

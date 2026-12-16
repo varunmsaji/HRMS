@@ -1,6 +1,6 @@
 "use client";
 
-import { ScanFace, Smartphone } from "lucide-react";
+import { Lightbulb, ScanFace, Smartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { ErrorState } from "@/components/common/error-state";
@@ -8,6 +8,7 @@ import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiClient } from "@/lib/api/client";
+import { faceRejectReason } from "@/lib/attendance/face-reject-reasons";
 import {
   FACE_ENROLLMENT_STATE_LABEL,
   type FaceEnrollmentState,
@@ -54,6 +55,8 @@ export default function FaceSetupPage() {
   }, [load]);
 
   const state = status?.enrollment_state;
+  const rejectTip =
+    status?.profile?.status === "REJECTED" ? faceRejectReason(status.profile.review_reason_code)?.tip : null;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -73,6 +76,12 @@ export default function FaceSetupPage() {
                 Status: {FACE_ENROLLMENT_STATE_LABEL[state]}
               </h2>
               <p className="text-sm text-foreground-secondary">{GUIDANCE[state]}</p>
+              {rejectTip ? (
+                <p className="flex items-start gap-2 text-sm text-foreground">
+                  <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>Tip for next time: {rejectTip}</span>
+                </p>
+              ) : null}
               {state === "ENROLLMENT_AVAILABLE" && typeof status?.attempts_remaining === "number" ? (
                 <p
                   className={

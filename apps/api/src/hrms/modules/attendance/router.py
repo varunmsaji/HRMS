@@ -2540,6 +2540,7 @@ async def reject_face_profile(
         tenant.company_id,
         employee_id,
         note=body.note,
+        reason_code=body.reason_code,
         scope=scope,
         caller_employee_id=user.employee_id,
         actor_user_id=tenant.user_id,

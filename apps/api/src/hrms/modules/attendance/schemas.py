@@ -2747,6 +2747,8 @@ class FaceProfileRead(BaseModel):
     reviewed_at: str | None
     reviewed_by_user_id: UUID | None
     review_note: str | None
+    review_reason_code: str | None = None
+    """Set with `REJECTED`: one of `FaceRejectReason`, or None when HR gave no reason."""
     revoked_at: str | None
     revoked_by_user_id: UUID | None
     requires_reenrollment: bool = False
@@ -2777,6 +2779,7 @@ def face_profile_to_read(
         reviewed_at=_format_timestamp(row.reviewed_at),
         reviewed_by_user_id=row.reviewed_by_user_id,
         review_note=row.review_note,
+        review_reason_code=row.review_reason_code,
         revoked_at=_format_timestamp(row.revoked_at),
         revoked_by_user_id=row.revoked_by_user_id,
     )
@@ -2827,10 +2830,15 @@ class FaceEnrollmentStatusRead(BaseModel):
     """The per-window limit `attempts_remaining` counts down from; null when no window is open."""
 
 
+FaceRejectReason = Literal["BLURRY", "POOR_LIGHT", "NOT_SAME_PERSON", "FACE_COVERED", "OTHER"]
+"""Why HR turned a face enrollment down. The employee's app shows a capture tip for each."""
+
+
 class FaceProfileRejectInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     note: str | None = Field(default=None, max_length=500)
+    reason_code: FaceRejectReason | None = None
 
 
 class FacePunchRead(BaseModel):

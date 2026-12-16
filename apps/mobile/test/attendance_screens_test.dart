@@ -382,7 +382,8 @@ class _FakeFaceRepo implements AttendanceRepository {
   Future<void> approveFaceProfile(String employeeId) async => calls.add('approve');
 
   @override
-  Future<void> rejectFaceProfile(String employeeId, {String? note}) async => calls.add('reject:${note ?? ''}');
+  Future<void> rejectFaceProfile(String employeeId, {String? note, String? reasonCode}) async =>
+      calls.add('reject:${note ?? ''}${reasonCode == null ? '' : '|$reasonCode'}');
 
   @override
   Future<void> revokeFaceProfile(String employeeId) async => calls.add('revoke');
@@ -459,6 +460,28 @@ void faceAdminTests() {
       await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
       await tester.pumpAndSettle();
       expect(repo.calls, ['reject:Photo is blurry']);
+    });
+
+    testWidgets('HR can pick what was wrong; a rejected profile shows it', (tester) async {
+      final repo = await pumpFace(tester, {
+        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': false},
+        'open_window': null,
+      });
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Reject'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Too dark or backlit'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, ['reject:|POOR_LIGHT']);
+    });
+
+    testWidgets('a rejected profile names the reason HR picked', (tester) async {
+      await pumpFace(tester, {
+        'profile': {'status': 'REJECTED', 'reviewed_at': '2026-10-01T03:30:00Z', 'review_reason_code': 'BLURRY', 'review_note': null},
+        'open_window': null,
+      });
+      expect(find.textContaining('Reason: Photos were blurry.'), findsOneWidget);
     });
 
     testWidgets('an enrolled profile can be revoked after confirming', (tester) async {

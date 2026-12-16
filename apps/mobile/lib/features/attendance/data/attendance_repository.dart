@@ -270,6 +270,7 @@ class FaceEnrollmentStatus {
   FaceEnrollmentStatus({
     this.profileStatus,
     this.reviewNote,
+    this.reviewReasonCode,
     this.windowExpiresAt,
     bool? faceVerificationRequired,
     this.enrollmentState,
@@ -282,6 +283,9 @@ class FaceEnrollmentStatus {
   /// `PENDING_APPROVAL` | `ENROLLED` | `REJECTED` | `REVOKED`, or null if never enrolled.
   final String? profileStatus;
   final String? reviewNote;
+
+  /// With `REJECTED`: HR's reason code (`BLURRY`, `POOR_LIGHT`, ...), or null when none was given.
+  final String? reviewReasonCode;
 
   /// Set only while an HR-opened enrollment window is open and unexpired.
   final DateTime? windowExpiresAt;
@@ -315,6 +319,7 @@ class FaceEnrollmentStatus {
     return FaceEnrollmentStatus(
       profileStatus: profile?['status'] as String?,
       reviewNote: profile?['review_note'] as String?,
+      reviewReasonCode: profile?['review_reason_code'] as String?,
       windowExpiresAt: window == null ? null : DateTime.parse(window['expires_at'] as String),
       faceVerificationRequired: json['face_verification_required'] as bool?,
       enrollmentState: json['enrollment_state'] as String?,
@@ -629,8 +634,11 @@ class AttendanceRepository {
   Future<void> openFaceEnrollmentWindow(String employeeId) => _client.post('${_face(employeeId)}/enrollment-window', parse: (_) {});
   Future<void> cancelFaceEnrollmentWindow(String employeeId) => _client.delete('${_face(employeeId)}/enrollment-window', parse: (_) {});
   Future<void> approveFaceProfile(String employeeId) => _client.post('${_face(employeeId)}/approve', parse: (_) {});
-  Future<void> rejectFaceProfile(String employeeId, {String? note}) =>
-      _client.post('${_face(employeeId)}/reject', body: {'note': (note == null || note.isEmpty) ? null : note}, parse: (_) {});
+  Future<void> rejectFaceProfile(String employeeId, {String? note, String? reasonCode}) => _client.post(
+        '${_face(employeeId)}/reject',
+        body: {'note': (note == null || note.isEmpty) ? null : note, if (reasonCode != null) 'reason_code': reasonCode},
+        parse: (_) {},
+      );
   Future<void> revokeFaceProfile(String employeeId) => _client.delete(_face(employeeId), parse: (_) {});
 
   /// One of the five photos under review (`front`, `left`, `right`, `up`, `down`), fetched through

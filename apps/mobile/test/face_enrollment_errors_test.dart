@@ -3,6 +3,7 @@ import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/api/envelope.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
 import 'package:hrms_mobile/features/attendance/domain/face_enrollment_errors.dart';
+import 'package:hrms_mobile/features/attendance/domain/face_reject_reasons.dart';
 
 ApiError apiError(String code, {String? field, int status = 422}) => ApiError(
       status: status,
@@ -147,6 +148,28 @@ void main() {
       expect((s.attemptsRemaining, s.maxAttempts), (4, 5));
       final old = FaceEnrollmentStatus.fromJson({'profile': null, 'open_window': null});
       expect((old.attemptsRemaining, old.maxAttempts), (null, null));
+    });
+  });
+
+  group('reject reasons', () {
+    test('every reason HR can pick except OTHER has an employee tip', () {
+      for (final r in faceRejectReasons) {
+        expect(faceRejectTip(r.code) != null, r.code != 'OTHER', reason: r.code);
+      }
+      expect(faceRejectTip(null), isNull);
+      expect(faceRejectTip('SOMETHING_NEW'), isNull, reason: 'a newer server code is ignored');
+    });
+
+    test('codes match the server FaceRejectReason', () {
+      expect(faceRejectReasons.map((r) => r.code).toSet(), {'BLURRY', 'POOR_LIGHT', 'NOT_SAME_PERSON', 'FACE_COVERED', 'OTHER'});
+    });
+
+    test('parsed from the status profile', () {
+      final s = FaceEnrollmentStatus.fromJson({
+        'profile': {'status': 'REJECTED', 'review_reason_code': 'BLURRY'},
+        'open_window': null,
+      });
+      expect(s.reviewReasonCode, 'BLURRY');
     });
   });
 }

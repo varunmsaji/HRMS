@@ -37,6 +37,7 @@ import '../../notifications/presentation/notification_bell.dart';
 import '../../notifications/state/unread_count.dart';
 import 'dashboard_design.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
+import '../../attendance/domain/face_reject_reasons.dart';
 
 /// The employee's face-enrollment status, read once for Home so the punch control knows whether
 /// to offer a plain or a face punch before it offers anything (spec S10: disabled until known).
@@ -921,6 +922,7 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
     final title = pending ? 'Face enrollment submitted' : 'Face Attendance Setup';
     final note = st.reviewNote?.trim();
     final hasNote = rejected && note != null && note.isNotEmpty;
+    final rejectTip = rejected ? faceRejectTip(st.reviewReasonCode) : null;
     final expires = st.windowExpiresAt;
     final body = pending
         ? 'HR is reviewing your enrollment. Face attendance turns on once it is approved.'
@@ -954,6 +956,14 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
                 ),
                 child: Text(note, style: const TextStyle(fontSize: 12.5, color: Dd.ink, fontStyle: FontStyle.italic, height: 1.35)),
               ),
+            ],
+            if (rejectTip != null) ...[
+              const SizedBox(height: 6),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.lightbulb_outline_rounded, size: 15, color: Dd.navy),
+                const SizedBox(width: 6),
+                Expanded(child: Text('Tip: $rejectTip', style: const TextStyle(fontSize: 12, color: Dd.ink, height: 1.35))),
+              ]),
             ],
             if (!pending && expires != null && expires.isAfter(DateTime.now())) ...[
               const SizedBox(height: 6),

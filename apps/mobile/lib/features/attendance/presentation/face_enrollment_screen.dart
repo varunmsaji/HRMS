@@ -20,6 +20,7 @@ import '../domain/face_pose_tracker.dart';
 import '../domain/face_quality.dart';
 import '../data/attendance_repository.dart' show attendanceRepositoryProvider;
 import 'camera_input_image.dart';
+import '../domain/face_reject_reasons.dart';
 import 'face_enrollment_widgets.dart';
 
 enum _Stage { consent, capturing, review, submitting, confirming }
@@ -63,6 +64,9 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   String? _error;
   bool _cameraDenied = false;
   DateTime? _windowExpiresAt;
+
+  /// HR's tip from the last rejection, shown on the start page.
+  String? _rejectTip;
 
   /// Tries left in this enrollment window (server count); null when unknown.
   int? _attemptsRemaining;
@@ -139,6 +143,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         setState(() {
           _windowExpiresAt = status.windowExpiresAt;
           _attemptsRemaining = status.attemptsRemaining;
+          _rejectTip = status.profileStatus == 'REJECTED' ? faceRejectTip(status.reviewReasonCode) : null;
         });
       }
     } catch (e, s) {
@@ -717,6 +722,23 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         if (expires != null && expires.isAfter(DateTime.now())) ...[
           const SizedBox(height: 12),
           _DeadlineBanner(expiresAt: expires),
+        ],
+        if (_rejectTip != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(10)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.lightbulb_outline_rounded, size: 18, color: scheme.onSecondaryContainer),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Last time HR could not approve your photos. $_rejectTip',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
+                ),
+              ),
+            ]),
+          ),
         ],
         const SizedBox(height: 16),
         const FaceStepsPreview(),

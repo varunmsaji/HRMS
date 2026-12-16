@@ -1158,6 +1158,7 @@ class FaceEnrollmentService:
             "reviewed_at": None,
             "reviewed_by_user_id": None,
             "review_note": None,
+            "review_reason_code": None,
             "revoked_at": None,
             "revoked_by_user_id": None,
         }
@@ -1373,6 +1374,7 @@ class FaceEnrollmentService:
         scope: DataScope,
         caller_employee_id: UUID | None,
         actor_user_id: UUID | None,
+        reason_code: str | None = None,
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> FaceProfileRead:
@@ -1388,6 +1390,7 @@ class FaceEnrollmentService:
         row.reviewed_at = datetime.now(UTC)
         row.reviewed_by_user_id = actor_user_id
         row.review_note = note
+        row.review_reason_code = reason_code
         row.review_photo_key = None
         await self._session.flush()
         await self._queue_deletion(

@@ -9,6 +9,7 @@
  "reference_photo_count": 1,
  "requires_reenrollment": true,
  "review_note": null,
+ "review_reason_code": null,
  "reviewed_at": null,
  "reviewed_by_user_id": null,
  "revoked_at": null,
