@@ -68,8 +68,8 @@ void main() {
       'open_window': null,
     });
     await tester.pumpWidget(_host(_Repo(), status, () {}));
-    expect(find.textContaining('Photo too dark'), findsOneWidget);
-    expect(find.text('Start Enrollment'), findsOneWidget);
+    expect(find.text('Photo too dark'), findsOneWidget, reason: 'the HR note is quoted on its own');
+    expect(find.text('Enroll again'), findsOneWidget);
   });
 
   testWidgets('window already open: offers Continue Enrollment without starting a second one', (tester) async {

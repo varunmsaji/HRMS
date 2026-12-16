@@ -107,6 +107,7 @@ class ApiClient {
     T Function(dynamic)? parseData,
     T Function(Map<String, dynamic>)? parseEnvelope,
     ResponseType responseType = ResponseType.json,
+    Duration? timeout,
   }) async {
     final session = authenticated ? await TokenStorage.instance.load() : null;
 
@@ -138,8 +139,8 @@ class ApiClient {
           method: method,
           headers: requestHeaders,
           responseType: responseType,
-          sendTimeout: isTransfer ? transferTimeout : null,
-          receiveTimeout: isTransfer ? transferTimeout : null,
+          sendTimeout: timeout ?? (isTransfer ? transferTimeout : null),
+          receiveTimeout: timeout ?? (isTransfer ? transferTimeout : null),
         ),
       );
     } on DioException catch (e) {
@@ -255,6 +256,7 @@ class ApiClient {
     T Function(dynamic)? parseData,
     T Function(Map<String, dynamic>)? parseEnvelope,
     ResponseType responseType = ResponseType.json,
+    Duration? timeout,
   }) async {
     try {
       return await _rawRequest<T>(
@@ -267,6 +269,7 @@ class ApiClient {
         parseData: parseData,
         parseEnvelope: parseEnvelope,
         responseType: responseType,
+        timeout: timeout,
       );
     } on ApiError catch (error) {
       final shouldAttemptRefresh = error.status == 401 &&
@@ -292,6 +295,7 @@ class ApiClient {
             parseData: parseData,
             parseEnvelope: parseEnvelope,
             responseType: responseType,
+            timeout: timeout,
           );
         }
         await TokenStorage.instance.clear();
@@ -341,14 +345,17 @@ class ApiClient {
   }) =>
       _request<T>(path, method: 'POST', body: body, authenticated: authenticated, ifMatch: ifMatch, headers: headers, parseData: parse);
 
-  /// Multipart POST. [buildForm] is called once per attempt (see `_rawRequest`).
+  /// Multipart POST. [buildForm] is called once per attempt (see `_rawRequest`). [timeout]
+  /// replaces [transferTimeout] for both sending and waiting, for an upload the server is known to
+  /// work on for longer than that.
   Future<T> postMultipart<T>(
     String path, {
     required FormData Function() buildForm,
     required T Function(dynamic) parse,
     bool authenticated = true,
+    Duration? timeout,
   }) =>
-      _request<T>(path, method: 'POST', body: buildForm, authenticated: authenticated, parseData: parse);
+      _request<T>(path, method: 'POST', body: buildForm, authenticated: authenticated, parseData: parse, timeout: timeout);
 
   Future<T> patch<T>(
     String path, {

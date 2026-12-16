@@ -312,6 +312,9 @@ class FaceEnrollmentStatus {
 /// Capture order for self-enrollment; must match the server's form field names.
 const faceEnrollmentAngles = ['front', 'left', 'right', 'up', 'down'];
 
+/// How long the app waits for the enrollment upload (see [AttendanceRepository.submitFaceEnrollment]).
+const faceEnrollmentSubmitTimeout = Duration(seconds: 180);
+
 final attendanceRepositoryProvider = Provider<AttendanceRepository>((ref) => AttendanceRepository(ref.watch(apiClientProvider)));
 
 class AttendanceRepository {
@@ -639,9 +642,14 @@ class AttendanceRepository {
 
   /// Submits the five captures (keyed by [faceEnrollmentAngles]) inside an open window. The
   /// result waits for HR approval before it can be used to punch.
+  ///
+  /// The server spends up to `face_enrollment_provider_budget_seconds` (120 s) checking the photos
+  /// and then still has to save the result, so the default 120 s transfer timeout could give up
+  /// while the server went on to accept the enrollment. This upload waits longer.
   Future<void> submitFaceEnrollment({required Map<String, List<int>> photos, required bool consentConfirmed}) =>
       _client.postMultipart(
         '/attendance/face-enrollment/me',
+        timeout: faceEnrollmentSubmitTimeout,
         buildForm: () => FormData.fromMap({
           'consent_confirmed': consentConfirmed ? 'true' : 'false',
           for (final angle in faceEnrollmentAngles)

@@ -12,6 +12,7 @@ import '../../../core/status_words.dart';
 import '../../../core/theme/employee_theme_scope.dart';
 import '../../../core/time.dart';
 import '../../attendance/data/attendance_repository.dart';
+import '../../attendance/domain/face_enrollment_window.dart';
 import '../../attendance/domain/today_state.dart';
 import '../../attendance/presentation/context_punch_ui.dart';
 import '../../attendance/presentation/face_enrollment_screen.dart';
@@ -918,10 +919,13 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
     final available = st.canEnroll;
     final rejected = st.profileStatus == 'REJECTED';
     final title = pending ? 'Face enrollment submitted' : 'Face Attendance Setup';
+    final note = st.reviewNote?.trim();
+    final hasNote = rejected && note != null && note.isNotEmpty;
+    final expires = st.windowExpiresAt;
     final body = pending
         ? 'HR is reviewing your enrollment. Face attendance turns on once it is approved.'
         : rejected
-            ? (st.reviewNote == null || st.reviewNote!.isEmpty ? 'Your last enrollment was not approved. Please enroll again.' : 'Your last enrollment was not approved: ${st.reviewNote}')
+            ? (hasNote ? 'Your last enrollment was not approved. HR said:' : 'Your last enrollment was not approved. Please enroll again.')
             : st.companyRequiresEnrollment
                 ? 'Your company requires face enrollment. Complete it to use face-based attendance.'
                 : 'Complete face enrollment to use face-based attendance.';
@@ -939,6 +943,35 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
             Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Dd.ink)),
             const SizedBox(height: 4),
             Text(body, style: const TextStyle(fontSize: 12, color: Dd.muted, height: 1.35)),
+            if (hasNote) ...[
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF4F6FA),
+                  border: Border(left: BorderSide(color: Dd.navy, width: 3)),
+                ),
+                child: Text(note, style: const TextStyle(fontSize: 12.5, color: Dd.ink, fontStyle: FontStyle.italic, height: 1.35)),
+              ),
+            ],
+            if (!pending && expires != null && expires.isAfter(DateTime.now())) ...[
+              const SizedBox(height: 6),
+              Row(children: [
+                Icon(Icons.schedule_rounded, size: 14, color: enrollmentClosingSoon(expires) ? const Color(0xFFB45309) : Dd.muted),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'Open until ${formatEnrollmentDeadline(expires)}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: enrollmentClosingSoon(expires) ? const Color(0xFFB45309) : Dd.muted,
+                    ),
+                  ),
+                ),
+              ]),
+            ],
             if (!pending) ...[
               const SizedBox(height: 10),
               // No fixed height: the label must fit whatever font size the phone uses.
@@ -952,7 +985,7 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed: _busy ? null : _start,
-                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(available ? 'Continue Enrollment' : 'Start Enrollment'),
+                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(rejected ? 'Enroll again' : (available ? 'Continue Enrollment' : 'Start Enrollment')),
                 ),
               ),
             ],
