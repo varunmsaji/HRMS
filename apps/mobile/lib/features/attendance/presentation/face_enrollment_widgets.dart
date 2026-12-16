@@ -176,41 +176,72 @@ class FaceStepsPreview extends StatelessWidget {
 /// One of the five steps along the bottom: the photo itself once taken (so it is obvious it
 /// worked), a highlighted icon for the step in progress, a dim icon for the rest.
 class FaceStepChip extends StatelessWidget {
-  const FaceStepChip({super.key, required this.step, required this.active, this.photo});
+  const FaceStepChip({super.key, required this.step, required this.active, this.photo, this.circleKey, this.mirror = false});
 
   final FacePoseStep step;
   final bool active;
   final Uint8List? photo;
 
+  /// On the circle itself (not the label), so a photo can fly exactly into it.
+  final Key? circleKey;
+
+  /// Show the photo as a mirror image, matching a mirrored camera preview.
+  final bool mirror;
+
   @override
   Widget build(BuildContext context) {
     final done = !active && photo != null;
+    const ease = Curves.easeOutCubic;
+    const duration = Duration(milliseconds: 280);
     return SizedBox(
       width: 58,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Stack(clipBehavior: Clip.none, children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: active ? Colors.white : Colors.white10,
-              border: Border.all(color: done ? faceGreen : (active ? Colors.white : Colors.white24), width: active || done ? 2.5 : 1),
+        AnimatedScale(
+          scale: active ? 1.1 : 1,
+          duration: duration,
+          curve: ease,
+          child: Stack(clipBehavior: Clip.none, children: [
+            AnimatedContainer(
+              key: circleKey,
+              duration: duration,
+              curve: ease,
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active ? Colors.white : Colors.white10,
+                border: Border.all(color: done ? faceGreen : (active ? Colors.white : Colors.white24), width: active || done ? 2.5 : 1),
+              ),
+              clipBehavior: Clip.antiAlias,
+              // No cross-fade here: the photo must be in place the moment the flying copy lands.
+              child: done
+                  ? Transform.flip(
+                      flipX: mirror,
+                      child: Image.memory(photo!, fit: BoxFit.cover, width: 48, height: 48, alignment: const Alignment(0, -0.35), gaplessPlayback: true),
+                    )
+                  : Icon(faceStepIcon(step.angle), color: active ? Colors.black87 : Colors.white38, size: 24),
             ),
-            clipBehavior: Clip.antiAlias,
-            child: done
-                ? Image.memory(photo!, fit: BoxFit.cover, alignment: const Alignment(0, -0.35), gaplessPlayback: true)
-                : Icon(faceStepIcon(step.angle), color: active ? Colors.black87 : Colors.white38, size: 24),
-          ),
-          if (done)
-            const Positioned(
-              right: -3,
-              bottom: -3,
-              child: CircleAvatar(radius: 9, backgroundColor: faceGreen, child: Icon(Icons.check, size: 13, color: Colors.black)),
-            ),
-        ]),
+            if (done)
+              Positioned(
+                right: -3,
+                bottom: -3,
+                // Pops in when the photo lands.
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutBack,
+                  builder: (context, v, child) => Transform.scale(scale: v, child: child),
+                  child: const CircleAvatar(radius: 9, backgroundColor: faceGreen, child: Icon(Icons.check, size: 13, color: Colors.black)),
+                ),
+              ),
+          ]),
+        ),
         const SizedBox(height: 5),
-        Text(step.label, style: TextStyle(fontSize: 11, color: active || done ? Colors.white : Colors.white38, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+        AnimatedDefaultTextStyle(
+          duration: duration,
+          style: TextStyle(fontSize: 11, color: active || done ? Colors.white : Colors.white38, fontWeight: active ? FontWeight.w700 : FontWeight.w500),
+          child: Text(step.label),
+        ),
       ]),
     );
   }

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
@@ -73,7 +72,15 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
 
   CameraController? _camera;
   CameraDescription? _cameraDescription;
+
+  /// Pose only (cheapest). The front photo uses [_eyesDetector], which also reports whether the
+  /// eyes are open; the turned and tilted photos never need that.
   FaceDetector? _detector;
+  FaceDetector? _eyesDetector;
+
+  /// False until the camera's first frame arrives: the preview fades in over a placeholder that
+  /// already shows the oval, instead of popping in through a black frame.
+  bool _previewReady = false;
   FacePoseTracker _tracker = FacePoseTracker();
   final Map<String, Uint8List> _photos = {};
   Map<String, double> _recordedSigns = {};
@@ -96,6 +103,26 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   FacePoseProgress? _progress;
   String? _lightingAdvice;
 
+  /// The capture moment: the photo just taken is shown frozen over the preview ([_frozen]), then
+  /// shrinks into its step chip ([_landingAngle]) as [_fly] runs.
+  late final AnimationController _fly;
+  Uint8List? _frozen;
+  String? _landingAngle;
+  final _captureAreaKey = GlobalKey();
+  final _previewKey = GlobalKey();
+  final Map<String, GlobalKey> _chipKeys = {for (final s in facePoseSteps) s.angle: GlobalKey()};
+
+  /// Bumped whenever capture starts or is left, so a capture moment still animating from an
+  /// earlier run never advances (or blocks) the new one.
+  int _captureRun = 0;
+
+  static const _freezeFor = Duration(milliseconds: 280);
+  static const _flyFor = Duration(milliseconds: 560);
+
+  /// After a photo lands, the next instruction is shown this long before the camera starts
+  /// reacting again, so the person has time to read it.
+  static const _readNextFor = Duration(milliseconds: 900);
+
   DateTime _stepStartedAt = DateTime.now();
   final Map<String, int> _hintCounts = {};
   bool _showTrouble = false;
@@ -116,6 +143,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _hold = AnimationController(vsync: this)..addStatusListener(_onHoldStatus);
+    _fly = AnimationController(vsync: this, duration: _flyFor);
     final initial = widget.debugInitialPhotos;
     if (initial != null) {
       _photos.addAll(initial);
@@ -129,6 +157,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hold.dispose();
+    _fly.dispose();
     _announceTimer?.cancel();
     _submitTicker?.cancel();
     _stopCamera();
@@ -163,6 +192,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
     } else if (state == AppLifecycleState.resumed) {
       if (_suspended && _stage == _Stage.capturing) {
         _suspended = false;
+        setState(() => _previewReady = false);
         _openCamera();
       } else if (_openedSettings && _cameraDenied && _stage != _Stage.capturing) {
         // Back from the phone's settings: try again in case camera access was allowed.
@@ -185,6 +215,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   /// Starts the full five-step run, or retakes just [retake] (keeping the other photos).
   Future<void> _beginCapture({String? retake}) async {
     _cancelHold();
+    _endCaptureMoment();
     setState(() {
       _stage = _Stage.capturing;
       _error = null;
@@ -197,6 +228,9 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
       _lightingAdvice = null;
       _paused = false;
       _suspended = false;
+      _previewReady = false;
+      _frozen = null;
+      _landingAngle = null;
       if (retake == null) {
         _photos.clear();
         _recordedSigns = {};
@@ -226,8 +260,9 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888,
       );
       await controller.initialize();
-      // Classification gives the eye-open probabilities used for the front photo.
-      _detector ??= FaceDetector(
+      _detector ??= FaceDetector(options: FaceDetectorOptions(performanceMode: FaceDetectorMode.fast, minFaceSize: 0.2));
+      // Classification gives the eye-open probabilities; only the front photo needs them.
+      _eyesDetector ??= FaceDetector(
         options: FaceDetectorOptions(performanceMode: FaceDetectorMode.fast, minFaceSize: 0.2, enableClassification: true),
       );
       if (!mounted || _stage != _Stage.capturing) {
@@ -251,9 +286,10 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
     // Detach both synchronously, so a camera reopened while this one is still closing (a quick
     // background/foreground switch) gets fresh ones instead of the ones being closed here.
     final controller = _camera;
-    final detector = _detector;
+    final detectors = [_detector, _eyesDetector];
     _camera = null;
     _detector = null;
+    _eyesDetector = null;
     if (controller != null) {
       try {
         if (controller.value.isStreamingImages) await controller.stopImageStream();
@@ -263,7 +299,9 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
       }
       await controller.dispose();
     }
-    await detector?.close();
+    for (final d in detectors) {
+      await d?.close();
+    }
   }
 
   /// Leaves the camera after a failure: back to the review page when retaking one photo (the
@@ -271,6 +309,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   void _cameraFailed(String message, {bool denied = false}) {
     final retake = _tracker.retakeAngle;
     _cancelHold();
+    _endCaptureMoment();
     _stopCamera();
     if (!mounted) return;
     setState(() {
@@ -286,6 +325,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   void _cancelCapture() {
     final retake = _tracker.retakeAngle;
     _cancelHold();
+    _endCaptureMoment();
     _stopCamera();
     if (mounted) setState(() => _stage = retake != null ? _Stage.review : _Stage.consent);
   }
@@ -305,8 +345,9 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
 
   Future<void> _onFrame(CameraImage image) async {
     if (_processingFrame || _capturing || _paused || _tracker.isDone) return;
+    if (!_previewReady && mounted) setState(() => _previewReady = true);
     final input = _toInputImage(image);
-    final detector = _detector;
+    final detector = _tracker.current.angle == 'front' ? _eyesDetector : _detector;
     if (input == null || detector == null) {
       // Never silently ignore every frame: after a few, say so instead of "hold still" forever.
       if (++_unreadableFrames == 15 && mounted) {
@@ -327,7 +368,8 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
       final framingOk = framing == null || framing == FaceFraming.ok;
       // Closed eyes hold back only the front photo (the far eye is unreliable when turned).
       final eyesOk = face == null || _tracker.current.angle != 'front' || eyesLookOpen(face.leftEyeOpenProbability, face.rightEyeOpenProbability);
-      if (face != null && ++_frameCount % 3 == 0) _lightingAdvice = _measureLighting(image, face, input);
+      // Brightness changes slowly; measuring every few frames keeps the analysis light.
+      if (face != null && ++_frameCount % 6 == 0) _lightingAdvice = _measureLighting(image, face, input);
       final wasReady = _poseGood;
       final ready = _tracker.accept(framingOk && eyesOk ? reading : const FacePoseReading(faceCount: 0));
       if (ready) {
@@ -343,18 +385,35 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
           (ready ? null : _lightingAdvice);
       if (hint != null) _hintCounts[hint] = (_hintCounts[hint] ?? 0) + 1;
       final stuck = DateTime.now().difference(_stepStartedAt) >= _troubleAfter;
-      setState(() {
-        _faceDetected = reading.faceCount > 0;
-        _poseGood = ready;
-        _progress = _tracker.progressFor(reading);
-        if (_captureNotice != null && reading.faceCount > 0 && !ready) _captureNotice = null;
-        _hint = hint;
-        if (stuck && !_showTrouble) _showTrouble = true;
-        if (kDebugMode) {
-          _debugReading = reading.yaw == null ? 'faces: ${reading.faceCount}' : 'yaw ${reading.yaw!.toStringAsFixed(0)}°  pitch ${reading.pitch!.toStringAsFixed(0)}°  $framing';
-        }
-      });
-      _scheduleAnnouncement();
+      final raw = _tracker.progressFor(reading);
+      // Rounded so tiny head wobbles do not rebuild the screen; the arc animates between values.
+      final progress = raw == null ? null : FacePoseProgress(fraction: (raw.fraction * 40).round() / 40, inBand: raw.inBand);
+      final faceDetected = reading.faceCount > 0;
+      final clearNotice = _captureNotice != null && faceDetected && !ready;
+      final debug = kDebugMode
+          ? (reading.yaw == null ? 'faces: ${reading.faceCount}' : 'yaw ${reading.yaw!.toStringAsFixed(0)}°  pitch ${reading.pitch!.toStringAsFixed(0)}°  $framing')
+          : null;
+      final changed = faceDetected != _faceDetected ||
+          ready != _poseGood ||
+          progress?.fraction != _progress?.fraction ||
+          progress?.inBand != _progress?.inBand ||
+          hint != _hint ||
+          clearNotice ||
+          (stuck && !_showTrouble) ||
+          debug != _debugReading;
+      // Only rebuild when something on screen changes: the live preview never has to wait.
+      if (changed) {
+        setState(() {
+          _faceDetected = faceDetected;
+          _poseGood = ready;
+          _progress = progress;
+          if (clearNotice) _captureNotice = null;
+          _hint = hint;
+          if (stuck) _showTrouble = true;
+          _debugReading = debug;
+        });
+        _scheduleAnnouncement();
+      }
     } catch (_) {
       // A dropped frame is harmless; the next one is analysed instead.
     } finally {
@@ -428,7 +487,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
 
   void _onHoldStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed) {
-      _hold.reset();
+      // The ring stays full ("Hold still…") until the photo has actually been taken.
       unawaited(_captureCurrentStep());
     }
   }
@@ -439,47 +498,96 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
     _showTrouble = false;
   }
 
+  /// The capture moment: an instant flash and tap, then the photo is held frozen on screen and
+  /// shrinks into its step chip. The next instruction appears once it lands and the camera starts
+  /// reacting again only after a short pause, so nothing feels rushed. The live preview keeps
+  /// running throughout (no stop/restart, which stalls it on Android).
   Future<void> _captureCurrentStep() async {
     final controller = _camera;
     if (controller == null || _capturing) return;
     _capturing = true;
+    final run = _captureRun;
+    bool current() => mounted && run == _captureRun;
+    final angle = _tracker.current.angle;
+    final retaking = _tracker.retakeAngle != null;
     try {
-      if (controller.value.isStreamingImages) await controller.stopImageStream();
-      final file = await controller.takePicture();
-      final angle = _tracker.current.angle;
-      final retaking = _tracker.retakeAngle != null;
-      _photos[angle] = await readAndDeleteCapture(file);
+      // No feedback until the photo exists: a buzz or flash now would make people relax the pose
+      // while the shutter is still open (and the flash would light the photo).
+      final bytes = await _takePicture(controller);
+      if (!current()) return;
+      _photos[angle] = bytes;
       HapticFeedback.mediumImpact();
+      _hold.reset();
+      setState(() {
+        _flash = true;
+        _poseGood = false;
+        _progress = null;
+        _hint = null;
+        _frozen = bytes;
+        _landingAngle = angle;
+        _captureNotice = retaking ? 'Photo retaken' : 'Photo ${_photos.length} of ${facePoseSteps.length} taken';
+        if (retaking && _failure?.angle == angle) _failure = null;
+      });
+      _scheduleAnnouncement();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!current()) return;
+      setState(() => _flash = false);
+      await Future<void>.delayed(_freezeFor);
+      if (!current()) return;
+      // Not awaited: a reset animation's future never completes, which would leave this waiting.
+      unawaited(_fly.forward(from: 0));
+      await Future<void>.delayed(_flyFor);
+      if (!current()) return;
+      HapticFeedback.lightImpact();
       _tracker.advance();
       _recordedSigns = {..._recordedSigns, ..._tracker.recordedSigns};
-      _resetStepTimer();
-      if (mounted) {
-        setState(() {
-          _flash = true;
-          _poseGood = false;
-          _progress = null;
-          _captureNotice = retaking ? 'Photo retaken' : 'Photo ${_photos.length} of ${facePoseSteps.length} taken';
-          if (retaking && _failure?.angle == angle) _failure = null;
-        });
-        _scheduleAnnouncement();
-        Future.delayed(const Duration(milliseconds: 220), () {
-          if (mounted) setState(() => _flash = false);
-        });
-      }
+      setState(() {
+        _frozen = null;
+        _landingAngle = null;
+      });
+      _fly.reset();
       if (_tracker.isDone) {
-        await Future<void>.delayed(const Duration(milliseconds: 600));
+        await Future<void>.delayed(const Duration(milliseconds: 650));
+        if (!current()) return;
         await _stopCamera();
-        if (mounted) setState(() => _stage = _Stage.review);
-      } else {
-        // Give the person a moment to read the confirmation and the next instruction.
-        await Future<void>.delayed(const Duration(milliseconds: 1100));
-        _resetStepTimer();
-        if (_camera == controller) await controller.startImageStream(_onFrame);
+        if (current()) setState(() => _stage = _Stage.review);
+        return;
       }
-    } catch (_) {
-      _cameraFailed('Could not take the photo. Please try again.');
+      await Future<void>.delayed(_readNextFor);
+      if (!current()) return;
+      _resetStepTimer();
+      setState(() => _captureNotice = null);
+      _scheduleAnnouncement();
+      // Only needed if the stream had to be stopped for the photo (see [_takePicture]).
+      if (_camera == controller && !controller.value.isStreamingImages) await controller.startImageStream(_onFrame);
+    } catch (e, s) {
+      AppDiagnostics.instance.recordHandled(e, s);
+      if (current()) _cameraFailed('Could not take the photo. Please try again.');
     } finally {
-      _capturing = false;
+      if (run == _captureRun) _capturing = false;
+    }
+  }
+
+  /// Abandons a capture moment in progress (the photo already taken is kept).
+  void _endCaptureMoment() {
+    _captureRun++;
+    _capturing = false;
+    if (mounted) _fly.reset();
+    _flash = false;
+    _frozen = null;
+    _landingAngle = null;
+  }
+
+  /// Takes the photo while frames keep streaming (CameraX on Android and AVFoundation on iOS allow
+  /// it), so the preview never stalls. A device that refuses gets the stream stopped and one more try.
+  Future<Uint8List> _takePicture(CameraController controller) async {
+    try {
+      return await readAndDeleteCapture(await controller.takePicture());
+    } on CameraException catch (e, s) {
+      if (!controller.value.isStreamingImages) rethrow;
+      AppDiagnostics.instance.recordHandled(e, s);
+      await controller.stopImageStream();
+      return await readAndDeleteCapture(await controller.takePicture());
     }
   }
 
@@ -784,8 +892,8 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   }
 
   /// The arrow for the current step, or null when none should show.
-  Widget? _directionCue() {
-    if (_tracker.isDone || _poseGood || (_progress?.inBand ?? false)) return null;
+  FaceDirectionCue? _directionCue() {
+    if (_tracker.isDone || _capturing || _poseGood || (_progress?.inBand ?? false)) return null;
     final angle = _tracker.current.angle;
     final sign = _tracker.requiredSign;
     if (angle == 'left' || angle == 'right') {
@@ -800,141 +908,286 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
     return null;
   }
 
+  /// The preview is a mirror image (selfie view) but saved photos are not: on the capture page the
+  /// frozen photo and the step chips are flipped alike, so a photo never flips as it lands.
+  bool get _mirrorPhotos => _cameraDescription?.lensDirection == CameraLensDirection.front;
+
+  /// Where [key]'s widget sits inside the capture page, for the photo's flight to its chip.
+  Rect? _rectInCaptureArea(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    final area = _captureAreaKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || area == null || !box.hasSize || !box.attached) return null;
+    // Both corners, so a scaled widget (the current step chip is drawn larger) is measured as drawn.
+    return Rect.fromPoints(
+      box.localToGlobal(Offset.zero, ancestor: area),
+      box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: area),
+    );
+  }
+
+  /// The photo just taken: first frozen where the preview is, then shrinking into its step chip.
+  Widget _buildFlyingPhoto() {
+    final photo = _frozen;
+    final angle = _landingAngle;
+    if (photo == null || angle == null) return const SizedBox.shrink();
+    final mirror = _mirrorPhotos;
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _fly,
+        builder: (context, _) {
+          final from = _rectInCaptureArea(_previewKey);
+          if (from == null) return const SizedBox.shrink();
+          final to = _rectInCaptureArea(_chipKeys[angle]!) ?? from;
+          final t = Curves.easeInOutCubic.transform(_fly.value);
+          final rect = Rect.lerp(from, to, t)!;
+          final radius = 20 + (to.shortestSide / 2 - 20) * t;
+          return Stack(children: [
+            Positioned.fromRect(
+              rect: rect,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  border: Border.all(color: Color.lerp(Colors.white70, faceGreen, t)!, width: 1.5 + t),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.45 * (1 - t)), blurRadius: 24, spreadRadius: 2)],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: Transform.flip(
+                    flipX: mirror,
+                    child: Image.memory(photo, fit: BoxFit.cover, alignment: Alignment(0, -0.35 * t), gaplessPlayback: true),
+                  ),
+                ),
+              ),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+
   Widget _buildCapture(BuildContext context) {
     final controller = _camera;
+    final initialized = controller != null && controller.value.isInitialized;
     final step = _tracker.isDone ? null : _tracker.current;
     final retaking = _tracker.retakeAngle != null;
     final stepNumber = _tracker.isDone ? facePoseSteps.length : _tracker.completedSteps + 1;
     final status = _status();
     final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
     final cue = _directionCue();
-    final faceColor = _poseGood ? faceGreen : (_faceDetected ? faceAmber : Colors.white70);
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 16, 0),
-          child: Row(children: [
-            IconButton(onPressed: _cancelCapture, icon: const Icon(Icons.close, color: Colors.white), tooltip: 'Cancel'),
-            const Spacer(),
-            Text(
-              retaking ? 'Retake: ${step?.label ?? ''}' : 'Step $stepNumber of ${facePoseSteps.length}',
-              style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
-            ),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
-          child: Semantics(
-            header: true,
-            child: Text(
-              step?.instruction ?? 'All done',
-              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700, height: 1.2),
-              textAlign: TextAlign.center,
-            ),
+    final faceColor = _poseGood || _landingAngle != null ? faceGreen : (_faceDetected ? faceAmber : Colors.white70);
+    // Until the camera reports its shape, assume the usual 16:9 so nothing jumps when it starts.
+    final aspect = initialized ? (portrait ? 1 / controller.value.aspectRatio : controller.value.aspectRatio) : (portrait ? 9 / 16 : 16 / 9);
+    final landed = _landingAngle != null;
+    final headline = landed ? 'Got it' : (step?.instruction ?? 'All done');
+    final stepLabel = retaking ? 'Retake: ${step?.label ?? ''}' : 'Step $stepNumber of ${facePoseSteps.length}';
+    const swap = Duration(milliseconds: 320);
+    Widget slideFade(Widget child, Animation<double> animation) => FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.25), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+            child: child,
           ),
-        ),
-        Expanded(
-          child: Center(
-            child: controller == null || !controller.value.isInitialized
-                ? const CircularProgressIndicator(color: Colors.white)
-                : AspectRatio(
-                    // The preview at its real shape (no stretching), so the oval and the face
-                    // detector's coordinates line up with what the person sees.
-                    aspectRatio: portrait ? 1 / controller.value.aspectRatio : controller.value.aspectRatio,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: Stack(fit: StackFit.expand, children: [
-                        CameraPreview(controller),
-                        // Everything outside the oval is blurred and dimmed, so only the face area is sharp.
-                        IgnorePointer(
-                          child: ClipPath(
-                            clipper: FaceOutsideOvalClipper(),
-                            child: BackdropFilter(
-                              filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                              child: const ColoredBox(color: Color(0x73000000)),
-                            ),
-                          ),
+        );
+    return Stack(
+      key: _captureAreaKey,
+      children: [
+        Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 16, 0),
+              child: Row(children: [
+                IconButton(onPressed: _cancelCapture, icon: const Icon(Icons.close, color: Colors.white), tooltip: 'Cancel'),
+                const Spacer(),
+                AnimatedSwitcher(
+                  duration: swap,
+                  transitionBuilder: (child, a) => FadeTransition(opacity: a, child: child),
+                  child: Text(stepLabel, key: ValueKey(stepLabel), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+                ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+              child: Semantics(
+                header: true,
+                child: AnimatedSwitcher(
+                  duration: swap,
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: slideFade,
+                  child: Row(
+                    key: ValueKey(headline),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (landed) ...[
+                        const Icon(Icons.check_circle_rounded, color: faceGreen, size: 26),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          headline,
+                          style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700, height: 1.2),
+                          textAlign: TextAlign.center,
                         ),
-                        IgnorePointer(
-                          child: AnimatedBuilder(
-                            animation: _hold,
-                            builder: (context, _) => CustomPaint(
-                              painter: FaceGuidePainter(
-                                color: faceColor,
-                                progress: _progress?.fraction,
-                                progressInBand: _progress?.inBand ?? false,
-                                hold: _hold.value,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: aspect),
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOut,
+                  builder: (context, ratio, child) => AspectRatio(aspectRatio: ratio, child: child),
+                  // The preview at its real shape (no stretching), so the oval and the face
+                  // detector's coordinates line up with what the person sees.
+                  child: ClipRRect(
+                    key: _previewKey,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Stack(fit: StackFit.expand, children: [
+                      const ColoredBox(color: Color(0xFF1B1E23)),
+                      if (initialized)
+                        AnimatedOpacity(
+                          opacity: _previewReady ? 1 : 0,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOut,
+                          child: CameraPreview(controller),
+                        ),
+                      // Everything outside the oval is dimmed, so the eye goes to the face. (A plain
+                      // tint, not a blur: blurring a live camera feed costs frames on most phones.)
+                      IgnorePointer(
+                        child: ClipPath(
+                          clipper: FaceOutsideOvalClipper(),
+                          child: const ColoredBox(color: Color(0x99000000)),
+                        ),
+                      ),
+                      IgnorePointer(
+                        child: TweenAnimationBuilder<Color?>(
+                          tween: ColorTween(end: faceColor),
+                          duration: const Duration(milliseconds: 220),
+                          builder: (context, color, _) => TweenAnimationBuilder<double>(
+                            // Readings arrive a few times a second; the arc glides between them.
+                            tween: Tween(end: _progress?.fraction ?? 0),
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                            builder: (context, fraction, _) => AnimatedBuilder(
+                              animation: _hold,
+                              builder: (context, _) => CustomPaint(
+                                painter: FaceGuidePainter(
+                                  color: color ?? faceColor,
+                                  progress: _progress == null ? null : fraction,
+                                  progressInBand: _progress?.inBand ?? false,
+                                  hold: _hold.value,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                        if (cue != null)
-                          IgnorePointer(
-                            child: Align(
-                              alignment: switch (cue) {
-                                FaceDirectionCue(dx: < 0) => const Alignment(-0.92, -0.08),
-                                FaceDirectionCue(dx: > 0) => const Alignment(0.92, -0.08),
-                                FaceDirectionCue(dy: < 0) => const Alignment(0, -0.82),
-                                FaceDirectionCue(dy: > 0) => const Alignment(0, 0.62),
-                                _ => const Alignment(0, -0.82),
-                              },
-                              child: cue,
+                      ),
+                      if (!_previewReady)
+                        const IgnorePointer(
+                          child: Align(
+                            alignment: Alignment(0, 0.05),
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70)),
+                              SizedBox(height: 10),
+                              Text('Starting camera…', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+                            ]),
+                          ),
+                        ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 240),
+                            transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: 0.8, end: 1.0).animate(a), child: child)),
+                            child: cue == null || !_previewReady
+                                ? const SizedBox.shrink(key: ValueKey('no-cue'))
+                                : Align(
+                                    key: ValueKey('cue ${cue.dx} ${cue.dy} ${cue.either}'),
+                                    alignment: switch (cue) {
+                                      FaceDirectionCue(dx: < 0) => const Alignment(-0.92, -0.08),
+                                      FaceDirectionCue(dx: > 0) => const Alignment(0.92, -0.08),
+                                      FaceDirectionCue(dy: < 0) => const Alignment(0, -0.82),
+                                      FaceDirectionCue(dy: > 0) => const Alignment(0, 0.62),
+                                      _ => const Alignment(0, -0.82),
+                                    },
+                                    child: cue,
+                                  ),
+                          ),
+                        ),
+                      ),
+                      if (_showTrouble && !_poseGood && !_capturing)
+                        Align(
+                          alignment: const Alignment(0.95, -0.97),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: ActionChip(
+                              onPressed: _openTroubleSheet,
+                              avatar: const Icon(Icons.help_outline_rounded, size: 18),
+                              label: const Text('Having trouble?'),
+                              materialTapTargetSize: MaterialTapTargetSize.padded,
                             ),
                           ),
-                        if (_showTrouble && !_poseGood)
-                          Align(
-                            alignment: const Alignment(0.95, -0.97),
-                            child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: ActionChip(
-                                onPressed: _openTroubleSheet,
-                                avatar: const Icon(Icons.help_outline_rounded, size: 18),
-                                label: const Text('Having trouble?'),
-                                materialTapTargetSize: MaterialTapTargetSize.padded,
-                              ),
-                            ),
-                          ),
+                        ),
+                      if (_previewReady)
                         Align(
                           alignment: const Alignment(0, 0.93),
                           child: Semantics(
                             liveRegion: true,
                             label: _announced,
                             child: ExcludeSemantics(
-                              child: Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 16),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(24)),
-                                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Icon(status.icon, size: 18, color: status.color),
-                                  const SizedBox(width: 8),
-                                  Flexible(child: Text(status.text, style: TextStyle(color: status.color, fontWeight: FontWeight.w600), textAlign: TextAlign.center)),
-                                ]),
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 220),
+                                transitionBuilder: (child, a) => FadeTransition(opacity: a, child: child),
+                                child: Container(
+                                  key: ValueKey(status.text),
+                                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                  decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(24)),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(status.icon, size: 18, color: status.color),
+                                    const SizedBox(width: 8),
+                                    Flexible(child: Text(status.text, style: TextStyle(color: status.color, fontWeight: FontWeight.w600), textAlign: TextAlign.center)),
+                                  ]),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                        IgnorePointer(
-                          child: AnimatedOpacity(
-                            opacity: _flash ? 0.85 : 0,
-                            duration: const Duration(milliseconds: 150),
-                            child: const ColoredBox(color: Colors.white),
-                          ),
+                      IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: _flash ? 0.6 : 0,
+                          duration: Duration(milliseconds: _flash ? 90 : 260),
+                          child: const ColoredBox(color: Colors.white),
                         ),
-                      ]),
-                    ),
+                      ),
+                    ]),
                   ),
-          ),
+                ),
+              ),
+            ),
+            if (kDebugMode && _debugReading != null) Text(_debugReading!, style: const TextStyle(fontSize: 11, color: Colors.white38)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final s in facePoseSteps)
+                    FaceStepChip(
+                      step: s,
+                      circleKey: _chipKeys[s.angle],
+                      mirror: _mirrorPhotos,
+                      // The chip a photo is flying to stays "current" until the photo lands in it.
+                      active: _landingAngle != null ? _landingAngle == s.angle : step?.angle == s.angle,
+                      photo: _landingAngle == s.angle ? null : _photos[s.angle],
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
-        if (kDebugMode && _debugReading != null) Text(_debugReading!, style: const TextStyle(fontSize: 11, color: Colors.white38)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (final s in facePoseSteps) FaceStepChip(step: s, active: step?.angle == s.angle, photo: _photos[s.angle]),
-            ],
-          ),
-        ),
+        if (_frozen != null) Positioned.fill(child: _buildFlyingPhoto()),
       ],
     );
   }

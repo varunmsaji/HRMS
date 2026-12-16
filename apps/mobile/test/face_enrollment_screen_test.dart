@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/api/envelope.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
+import 'package:hrms_mobile/features/attendance/domain/face_pose_tracker.dart';
 import 'package:hrms_mobile/features/attendance/presentation/face_enrollment_screen.dart';
 import 'package:hrms_mobile/features/attendance/presentation/face_enrollment_widgets.dart';
 import 'package:hrms_mobile/features/home/presentation/employee_home_screen.dart';
@@ -245,6 +246,23 @@ void main() {
     await _open(tester, _Repo([null]));
     await tester.scrollUntilVisible(find.text('Retake all photos'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('tries left'), findsNothing);
+  });
+
+  testWidgets('a step chip shows its photo with a tick once taken, and carries the landing key', (tester) async {
+    final key = GlobalKey();
+    Widget chip({required bool active, Uint8List? photo}) => MaterialApp(
+          home: Scaffold(body: Center(child: FaceStepChip(step: facePoseSteps.first, active: active, photo: photo, circleKey: key))),
+        );
+    await tester.pumpWidget(chip(active: true));
+    expect(find.byIcon(Icons.check), findsNothing);
+    expect(key.currentContext, isNotNull, reason: 'the flying photo needs the circle to aim at');
+    expect(tester.getSize(find.byKey(key)), const Size(48, 48));
+
+    // While the photo is still flying, the chip is the current one and shows no photo yet.
+    await tester.pumpWidget(chip(active: false, photo: Uint8List.fromList(_png)));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
   });
 
   test('the submit wait shows timed stages, never a percentage', () {
