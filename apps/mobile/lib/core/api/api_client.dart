@@ -25,6 +25,18 @@ const _apiBaseUrl = String.fromEnvironment(
   defaultValue: 'http://localhost:8000',
 );
 
+/// What is wrong with [url] as the API address of this build, or null when it is fine. A release
+/// build must use https: Android blocks cleartext traffic in release, so an app built with the
+/// default `http://localhost:8000` installs and then can never sign in (MOB-001). The Gradle
+/// build refuses such a release first; this is the same rule at start-up, as a backstop.
+@visibleForTesting
+String? apiBaseUrlProblem(String url, {required bool release}) {
+  if (!release) return null;
+  if (url.startsWith('https://')) return null;
+  return 'This release build was made with API_BASE_URL="$url", which is not an https:// address. '
+      'Rebuild with --dart-define=API_BASE_URL=https://api.krewoxa.com';
+}
+
 /// Without explicit timeouts dio waits forever, so a punch on a dead network used to spin
 /// indefinitely (LOG-15). Uploads and file downloads get longer windows. A timeout is reported,
 /// never retried automatically.
@@ -69,6 +81,8 @@ class ApiClient {
 
   static Future<ApiClient> getInstance() async {
     if (_instance != null) return _instance!;
+    final problem = apiBaseUrlProblem(_apiBaseUrl, release: kReleaseMode);
+    if (problem != null) throw StateError(problem);
     final dir = await getApplicationSupportDirectory();
     final cookieDir = Directory('${dir.path}/.cookies/');
     await prepareCookieDirectory(cookieDir);
