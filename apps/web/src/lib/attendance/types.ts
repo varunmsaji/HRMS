@@ -268,6 +268,9 @@ export interface FaceEnrollmentStatus {
   /** Derived server-side; the one answer to "where is this employee in enrollment". */
   enrollment_state?: FaceEnrollmentState;
   company_requires_enrollment?: boolean;
+  /** While a window is open: rejected submits it still allows (null otherwise / older server). */
+  attempts_remaining?: number | null;
+  max_attempts?: number | null;
 }
 
 export type FaceEnrollmentState =

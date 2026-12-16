@@ -216,6 +216,37 @@ void main() {
     expect(find.text('open (false)'), findsOneWidget);
   });
 
+  testWidgets('shows the tries left and updates it after a turned-down submit', (tester) async {
+    final repo = _Repo([
+      ApiError(
+        status: 422,
+        code: 'FACE_ENROLLMENT_ANGLE_MISMATCH',
+        message: 'x',
+        details: [ErrorDetail(field: 'right', code: 'FACE_ENROLLMENT_ANGLE_MISMATCH', message: 'x', context: {'attempts_remaining': 2})],
+      ),
+    ])
+      ..status = FaceEnrollmentStatus.fromJson({
+        'profile': null,
+        'open_window': {'expires_at': '2099-01-01T00:00:00Z'},
+        'attempts_remaining': 3,
+        'max_attempts': 5,
+      });
+    await _open(tester, repo);
+    await tester.scrollUntilVisible(find.textContaining('tries left'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('You have 3 tries left'), findsOneWidget);
+
+    await _submit(tester);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.textContaining('tries left'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('You have 2 tries left'), findsOneWidget);
+  });
+
+  testWidgets('no tries line against an older server', (tester) async {
+    await _open(tester, _Repo([null]));
+    await tester.scrollUntilVisible(find.text('Retake all photos'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('tries left'), findsNothing);
+  });
+
   test('the submit wait shows timed stages, never a percentage', () {
     expect(faceSubmitStageText(Duration.zero, confirming: false), 'Uploading photos…');
     expect(faceSubmitStageText(const Duration(seconds: 10), confirming: false), contains("it's you"));

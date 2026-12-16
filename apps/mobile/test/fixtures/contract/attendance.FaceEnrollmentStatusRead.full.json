@@ -1,7 +1,9 @@
 {
+ "attempts_remaining": 1,
  "company_requires_enrollment": true,
  "enrollment_state": "x",
  "face_verification_required": true,
+ "max_attempts": 1,
  "open_window": {
   "employee_id": "00000000-0000-0000-0000-000000001234",
   "expires_at": "2026-01-15T10:00:00Z",

@@ -267,7 +267,16 @@ bool facePunchOutcomeUnknown(Object error) =>
 
 /// The signed-in employee's face enrollment state (`GET /attendance/face-enrollment/me`).
 class FaceEnrollmentStatus {
-  FaceEnrollmentStatus({this.profileStatus, this.reviewNote, this.windowExpiresAt, bool? faceVerificationRequired, this.enrollmentState, this.companyRequiresEnrollment = false})
+  FaceEnrollmentStatus({
+    this.profileStatus,
+    this.reviewNote,
+    this.windowExpiresAt,
+    bool? faceVerificationRequired,
+    this.enrollmentState,
+    this.companyRequiresEnrollment = false,
+    this.attemptsRemaining,
+    this.maxAttempts,
+  })
       : _faceVerificationRequired = faceVerificationRequired;
 
   /// `PENDING_APPROVAL` | `ENROLLED` | `REJECTED` | `REVOKED`, or null if never enrolled.
@@ -285,6 +294,11 @@ class FaceEnrollmentStatus {
 
   /// Company policy: face enrollment is a required onboarding step.
   final bool companyRequiresEnrollment;
+
+  /// While a window is open: how many more rejected submits it allows before HR has to open it
+  /// again, out of [maxAttempts]. Null with no open window, or against an older server.
+  final int? attemptsRemaining;
+  final int? maxAttempts;
 
   bool get isEnrolled => profileStatus == 'ENROLLED';
 
@@ -305,6 +319,8 @@ class FaceEnrollmentStatus {
       faceVerificationRequired: json['face_verification_required'] as bool?,
       enrollmentState: json['enrollment_state'] as String?,
       companyRequiresEnrollment: json['company_requires_enrollment'] as bool? ?? false,
+      attemptsRemaining: (json['attempts_remaining'] as num?)?.toInt(),
+      maxAttempts: (json['max_attempts'] as num?)?.toInt(),
     );
   }
 }

@@ -24,6 +24,10 @@ const GUIDANCE: Record<FaceEnrollmentState, string> = {
   REVOKED: "Your face enrollment was revoked. Ask HR to open enrollment again.",
 };
 
+function triesLeft(remaining: number): string {
+  return `You have ${remaining} ${remaining === 1 ? "try" : "tries"} left`;
+}
+
 /** Landing page for the "Face Enrollment Requested" notification. It shows the canonical status
  * from the server (the notification itself carries none); the capture happens in the mobile app. */
 export default function FaceSetupPage() {
@@ -69,6 +73,18 @@ export default function FaceSetupPage() {
                 Status: {FACE_ENROLLMENT_STATE_LABEL[state]}
               </h2>
               <p className="text-sm text-foreground-secondary">{GUIDANCE[state]}</p>
+              {state === "ENROLLMENT_AVAILABLE" && typeof status?.attempts_remaining === "number" ? (
+                <p
+                  className={
+                    status.attempts_remaining <= 2
+                      ? "text-sm font-medium text-warning"
+                      : "text-sm text-foreground-secondary"
+                  }
+                >
+                  {triesLeft(status.attempts_remaining)}. A submit that is turned down uses one; after
+                  that HR has to open enrollment again.
+                </p>
+              ) : null}
               {state === "ENROLLMENT_AVAILABLE" ? (
                 <p className="flex items-center gap-2 text-xs text-foreground-muted">
                   <Smartphone className="h-4 w-4" aria-hidden="true" />

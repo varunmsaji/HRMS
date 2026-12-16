@@ -2819,6 +2819,12 @@ class FaceEnrollmentStatusRead(BaseModel):
     """Derived (face_policy.derive_enrollment_state): NOT_ENROLLED, ENROLLMENT_AVAILABLE,
     PENDING_APPROVAL, ENROLLED, REJECTED or REVOKED."""
     company_requires_enrollment: bool = False
+    attempts_remaining: int | None = None
+    """While a window is open: how many more rejected submissions it allows before HR has to
+    reopen it (`face_enrollment_max_failed_attempts` minus the counted rejections). Null when no
+    window is open. A provider outage never counts."""
+    max_attempts: int | None = None
+    """The per-window limit `attempts_remaining` counts down from; null when no window is open."""
 
 
 class FaceProfileRejectInput(BaseModel):

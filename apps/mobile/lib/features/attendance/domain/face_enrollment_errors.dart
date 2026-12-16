@@ -161,6 +161,23 @@ FaceEnrollmentFailure _retakeAll(String reason) => FaceEnrollmentFailure(
       action: FaceEnrollmentAction.retakeAll,
     );
 
+/// How many tries the enrollment window has left, when a rejected submit says so (the server
+/// adds it to the error details' context). Null when it does not.
+int? attemptsRemainingFrom(Object error) {
+  if (error is! ApiError) return null;
+  for (final detail in error.details) {
+    final value = detail.context?['attempts_remaining'];
+    if (value is num) return value.toInt();
+  }
+  return null;
+}
+
+/// "You have 3 tries left" / "1 try left".
+String formatTriesLeft(int remaining, {bool sentence = true}) {
+  final tries = remaining == 1 ? '1 try' : '$remaining tries';
+  return sentence ? 'You have $tries left' : '$tries left';
+}
+
 /// What the enrollment status says about a submit whose outcome was unknown.
 enum EnrollmentConfirmation {
   /// The submit went through: the profile is waiting for HR (or already on).

@@ -117,4 +117,36 @@ void main() {
   test('facePhotoLabel maps every capture field', () {
     expect([for (final a in faceEnrollmentAngles) facePhotoLabel(a)], ['Front', 'Side 1', 'Side 2', 'Up', 'Down']);
   });
+
+  group('tries left', () {
+    test('read from a rejected submit\'s detail context', () {
+      final error = ApiError(
+        status: 422,
+        code: 'FACE_ENROLLMENT_ANGLE_MISMATCH',
+        message: 'x',
+        details: [ErrorDetail(field: 'up', code: 'FACE_ENROLLMENT_ANGLE_MISMATCH', message: 'x', context: {'attempts_remaining': 2})],
+      );
+      expect(attemptsRemainingFrom(error), 2);
+      expect(attemptsRemainingFrom(apiError('FACE_NOT_DETECTED', field: 'photo')), isNull, reason: 'older server');
+      expect(attemptsRemainingFrom(StateError('x')), isNull);
+    });
+
+    test('worded for one and for several', () {
+      expect(formatTriesLeft(3), 'You have 3 tries left');
+      expect(formatTriesLeft(1), 'You have 1 try left');
+      expect(formatTriesLeft(0, sentence: false), '0 tries left');
+    });
+
+    test('parsed from the enrollment status, null when absent', () {
+      final s = FaceEnrollmentStatus.fromJson({
+        'profile': null,
+        'open_window': {'expires_at': '2099-01-01T00:00:00Z'},
+        'attempts_remaining': 4,
+        'max_attempts': 5,
+      });
+      expect((s.attemptsRemaining, s.maxAttempts), (4, 5));
+      final old = FaceEnrollmentStatus.fromJson({'profile': null, 'open_window': null});
+      expect((old.attemptsRemaining, old.maxAttempts), (null, null));
+    });
+  });
 }

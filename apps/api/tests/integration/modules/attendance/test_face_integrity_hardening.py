@@ -549,3 +549,68 @@ async def test_limit_does_not_change_reviewer_separation(
         f"/v1/attendance/face-profiles/{employee_id}/approve", headers=me
     )
     assert self_approve.status_code == 403
+
+
+async def _my_status(client: AsyncClient, me: dict[str, str]) -> Any:
+    response = await client.get("/v1/attendance/face-enrollment/me", headers=me)
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def _attempts_in(response: Any) -> list[object]:
+    return [
+        (d.get("context") or {}).get("attempts_remaining")
+        for d in response.json()["error"]["details"]
+    ]
+
+
+async def test_status_and_rejections_report_the_tries_left_in_the_window(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    admin, me, employee_id, _ = await _enrolling(client, face_tenant)
+    mine = await _my_status(client, me)
+    assert (mine["attempts_remaining"], mine["max_attempts"]) == (5, 5)
+
+    fake_face_provider.fail_with["enroll"] = FaceProviderNoFaceError("no face")
+    first = await _submit(client, me)
+    assert first.json()["error"]["code"] == "FACE_NOT_DETECTED"
+    assert _attempts_in(first) == [4]
+    assert (await _my_status(client, me))["attempts_remaining"] == 4
+    # HR sees the same count for the employee.
+    assert (await _status(client, admin, employee_id))["attempts_remaining"] == 4
+
+    fake_face_provider.fail_with.clear()
+    ok = FaceMatchResult("MATCHED", Decimal("0.93"))
+    fake_face_provider.verify_results = [ok, FaceMatchResult("NO_MATCH", None), ok, ok]
+    mismatch = await _submit(client, me)
+    assert mismatch.json()["error"]["code"] == "FACE_ENROLLMENT_ANGLE_MISMATCH"
+    assert mismatch.json()["error"]["details"][0]["field"] == "right"
+    assert _attempts_in(mismatch) == [3]
+
+    for expected in (2, 1, 0):
+        fake_face_provider.fail_with["enroll"] = FaceProviderNoFaceError("no face")
+        assert _attempts_in(await _submit(client, me)) == [expected]
+    assert (await _my_status(client, me))["attempts_remaining"] == 0
+
+
+async def test_a_provider_outage_does_not_use_up_a_try(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    _, me, _, _ = await _enrolling(client, face_tenant)
+    fake_face_provider.fail_with["enroll"] = FaceProviderError("down")
+
+    assert (await _submit(client, me)).status_code == 502
+    assert (await _my_status(client, me))["attempts_remaining"] == 5
+
+
+async def test_tries_left_is_null_without_an_open_window(
+    client: AsyncClient, face_tenant: Tenant
+) -> None:
+    admin, company_id = face_tenant
+    employee_id = await _employee(client, admin, "Ravi")
+    me = await _self_headers(company_id, employee_id)
+
+    mine = await _my_status(client, me)
+
+    assert mine["open_window"] is None
+    assert (mine["attempts_remaining"], mine["max_attempts"]) == (None, None)

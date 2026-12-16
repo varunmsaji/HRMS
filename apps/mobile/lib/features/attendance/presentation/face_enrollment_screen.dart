@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart' show Geolocator;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
+import '../../../core/api/api_error.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../domain/face_enrollment_errors.dart';
 import '../domain/face_enrollment_window.dart';
@@ -62,6 +63,9 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   String? _error;
   bool _cameraDenied = false;
   DateTime? _windowExpiresAt;
+
+  /// Tries left in this enrollment window (server count); null when unknown.
+  int? _attemptsRemaining;
 
   CameraController? _camera;
   CameraDescription? _cameraDescription;
@@ -131,7 +135,12 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   Future<void> _loadWindow() async {
     try {
       final status = await ref.read(attendanceRepositoryProvider).getMyFaceEnrollment();
-      if (mounted) setState(() => _windowExpiresAt = status.windowExpiresAt);
+      if (mounted) {
+        setState(() {
+          _windowExpiresAt = status.windowExpiresAt;
+          _attemptsRemaining = status.attemptsRemaining;
+        });
+      }
     } catch (e, s) {
       AppDiagnostics.instance.recordHandled(e, s);
     }
@@ -554,6 +563,12 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
       _succeed();
     } catch (error) {
       final failure = describeEnrollmentFailure(error, previousFailedAngle: _lastFailedAngle);
+      final remaining = attemptsRemainingFrom(error);
+      if (remaining != null) {
+        _attemptsRemaining = remaining;
+      } else if (error is ApiError && error.code == 'FACE_ENROLLMENT_ATTEMPTS_EXCEEDED') {
+        _attemptsRemaining = 0;
+      }
       switch (failure.action) {
         case FaceEnrollmentAction.done:
           _succeed();
@@ -585,7 +600,9 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
       await Future<void>.delayed(widget.confirmPollInterval);
       if (!mounted) return;
       try {
-        switch (judgeConfirmation(await repo.getMyFaceEnrollment())) {
+        final status = await repo.getMyFaceEnrollment();
+        if (status.attemptsRemaining != null) _attemptsRemaining = status.attemptsRemaining;
+        switch (judgeConfirmation(status)) {
           case EnrollmentConfirmation.accepted:
             _succeed();
             return;
@@ -942,6 +959,10 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         if (blocked)
           FilledButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Close'))
         else ...[
+          if (_attemptsRemaining != null && !busy) ...[
+            _TriesLeft(remaining: _attemptsRemaining!),
+            const SizedBox(height: 10),
+          ],
           FilledButton(
             onPressed: busy ? null : _submit,
             child: Text(busy ? 'Checking your photos…' : 'Submit for HR approval'),
@@ -953,6 +974,39 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
           ),
         ],
       ],
+    );
+  }
+}
+
+/// "You have 3 tries left" above Submit; amber at two or fewer.
+class _TriesLeft extends StatelessWidget {
+  const _TriesLeft({required this.remaining});
+  final int remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final low = remaining <= 2;
+    final fg = low ? const Color(0xFF7A4B00) : theme.colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: low ? const Color(0xFFFFF4D6) : theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(low ? Icons.warning_amber_rounded : Icons.info_outline, size: 18, color: fg),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: formatTriesLeft(remaining), style: const TextStyle(fontWeight: FontWeight.w700)),
+              const TextSpan(text: '. A submit that is turned down uses one; after that HR has to open enrollment again.'),
+            ]),
+            style: theme.textTheme.bodySmall?.copyWith(color: fg),
+          ),
+        ),
+      ]),
     );
   }
 }
