@@ -304,5 +304,20 @@ final weeklyOffPatternResource = ResourceConfig(
   rowTitle: (r) => r['name'] as String,
   rowSubtitle: (r) => _join([r['code'], prettyEnum('${r['pattern_kind']}')]),
   manage: orgCalendarManage,
+  reviewEdit: reviewWeeklyOffPatternEdit,
   detailFooter: followersFooter('WEEKLY_OFF', manage: orgCalendarManage),
 );
+
+/// Changing the rules or the kind of a weekly-off pattern changes which days are weekly offs for
+/// everyone on it, and so their attendance, leave and pay. As on web (`weekly-off-patterns/[id]`),
+/// that edit shows the change-impact preview first and is only saved by confirming it. A rename
+/// changes no day, so it saves directly.
+Future<bool?> reviewWeeklyOffPatternEdit(BuildContext context, Map<String, dynamic> row, Map<String, dynamic> changed) async {
+  if (!changed.containsKey('rules') && !changed.containsKey('pattern_kind')) return null;
+  return _review(context, 'Save weekly-off pattern', {
+    'change_type': 'WEEKLY_OFF_PATTERN_UPDATE',
+    'pattern_id': row['id'],
+    'expected_version': row['version'],
+    'patch': changed,
+  });
+}

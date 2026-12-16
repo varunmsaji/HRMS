@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -158,7 +159,9 @@ class ApiClient {
       response = e.response!;
     }
 
-    if (responseType == ResponseType.bytes) {
+    final ok = response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300;
+
+    if (responseType == ResponseType.bytes && ok) {
       final disposition = response.headers.value('content-disposition') ?? '';
       final match = RegExp('filename="?([^";]+)"?', caseSensitive: false).firstMatch(disposition);
       return DownloadedFile(bytes: response.data as List<int>, filename: match?.group(1)) as T;
@@ -168,8 +171,9 @@ class ApiClient {
       return null as T;
     }
 
-    final payload = response.data;
-    final ok = response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300;
+    // A failed download arrives as bytes too (the JSON error envelope). It must become an ApiError
+    // below, never a file, and a 401 must reach the refresh-and-retry in `_request`.
+    final payload = responseType == ResponseType.bytes ? _decodeErrorBytes(response.data) : response.data;
 
     if (!ok) {
       final errorPayload = payload is Map<String, dynamic> ? payload['error'] as Map<String, dynamic>? : null;
@@ -198,6 +202,18 @@ class ApiClient {
     }
     final envelope = payload as Map<String, dynamic>;
     return parseData!(envelope['data']);
+  }
+
+  /// The JSON error body of a failed download, or null when the bytes are not a JSON object
+  /// (a proxy's HTML page, an empty body).
+  static Map<String, dynamic>? _decodeErrorBytes(dynamic data) {
+    if (data is! List<int> || data.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(utf8.decode(data));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Exchanges the refresh cookie for a new access token. The outcome is three-valued because

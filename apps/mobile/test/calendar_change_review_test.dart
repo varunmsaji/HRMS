@@ -220,5 +220,25 @@ void main() {
       expect(change?['change_type'], 'WORK_CALENDAR_UPDATE');
       expect(await workCalendarResource.reviewEdit!(tester.element(find.byType(Scaffold)), const {'id': 'r-1', 'version': 4}, const {'name': 'New'}), isNull);
     });
+
+    testWidgets('weekly-off pattern: new rules are previewed first, as on web', (tester) async {
+      final rules = [
+        {'weekday': 6, 'off_fraction': '1.00'},
+      ];
+      final change = await _reviewedChange(tester, weeklyOffPatternResource, {'rules': rules});
+      expect(change?['change_type'], 'WEEKLY_OFF_PATTERN_UPDATE');
+      expect(change?['pattern_id'], 'r-1');
+      expect(change?['expected_version'], 4);
+      expect(change?['patch'], {'rules': rules});
+    });
+
+    testWidgets('weekly-off pattern: a new pattern kind is previewed too', (tester) async {
+      final change = await _reviewedChange(tester, weeklyOffPatternResource, const {'pattern_kind': 'NTH_WEEKDAY'});
+      expect(change?['change_type'], 'WEEKLY_OFF_PATTERN_UPDATE');
+    });
+
+    testWidgets('weekly-off pattern: a rename changes no day, so it saves directly', (tester) async {
+      expect(await _reviewedChange(tester, weeklyOffPatternResource, const {'name': 'New'}), isNull);
+    });
   });
 }

@@ -53,9 +53,18 @@ class AuthController extends StateNotifier<AuthState> {
       // back to "authenticated" here — only a non-auth failure (network blip) should leave
       // the caller authenticated with no profile loaded yet.
       if (await TokenStorage.instance.load() == null) return null;
-      state = AuthState(status: AuthStatus.authenticated, session: session, user: null);
+      state = AuthState(status: AuthStatus.authenticated, session: session, user: null, profileLoadFailed: true);
       return null;
     }
+  }
+
+  /// Tries again to load the profile after it failed (the retry screen's button, and when the app
+  /// comes back to the foreground). A session that has ended in the meantime is handled by the
+  /// normal sign-out path.
+  Future<UserProfile?> reloadProfile() async {
+    final session = state.session ?? await TokenStorage.instance.load();
+    if (session == null) return null;
+    return _loadCurrentUser(session);
   }
 
   /// Registration and invite-acceptance already return an authenticated

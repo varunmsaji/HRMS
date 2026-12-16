@@ -9,6 +9,7 @@ import '../../features/approvals/presentation/approvals_screen.dart';
 import '../../features/auth/presentation/accept_invite_screen.dart';
 import '../../features/auth/presentation/forgot_password_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/auth/presentation/profile_unavailable_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
 import '../../features/auth/presentation/reset_password_screen.dart';
 import '../../features/auth/presentation/verify_email_screen.dart';
@@ -66,6 +67,9 @@ import '../../features/shell/app_shell.dart';
 import '../../features/shell/settings_hub_screen.dart';
 import '../../features/splash/splash_screen.dart';
 
+/// Shown while signed in with no profile because loading it failed (see [appRedirect]).
+const profileUnavailablePath = '/profile-unavailable';
+
 /// Redirected away from once authenticated (there's no reason to see a
 /// sign-in/sign-up form with a live session).
 const _authOnlyPaths = ['/login', '/register', '/forgot-password'];
@@ -118,6 +122,13 @@ String? appRedirect(AuthState auth, String location) {
     return isAuthOnly ? null : '/login';
   }
 
+  // Authenticated, but the profile could not be loaded: nothing else can be shown without it
+  // (landing page, theme, permissions), so offer a retry instead of an empty dashboard (MOB-003).
+  if (auth.user == null && auth.profileLoadFailed) {
+    return location == profileUnavailablePath ? null : profileUnavailablePath;
+  }
+  if (location == profileUnavailablePath) return landingPathFor(auth.user);
+
   // Authenticated.
   if (location == '/splash' || isAuthOnly) return landingPathFor(auth.user);
   // Branch 0 holds both the company dashboard and the employee Home; each user only gets their
@@ -146,6 +157,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
+      GoRoute(path: profileUnavailablePath, builder: (context, state) => const ProfileUnavailableScreen()),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(path: '/register', builder: (context, state) => const RegisterScreen()),
       GoRoute(path: '/forgot-password', builder: (context, state) => const ForgotPasswordScreen()),
