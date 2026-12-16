@@ -674,6 +674,9 @@ class EmployeeFaceProfile(Base, TimestampMixin):
         PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
     review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    review_reason_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """Why HR turned the enrollment down (`FaceRejectReason`), so the app can give a matching tip.
+    NULL when not rejected, or rejected without a reason."""
 
 
 class FaceVerificationAttempt(Base):
