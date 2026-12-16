@@ -156,7 +156,7 @@ void main() {
     testWidgets('the gradient hero is gone; a status header with the status chip, date and worked time replaces it', (tester) async {
       await pump(tester, const [attendanceView]);
       expect(find.text('Present'), findsWidgets);
-      expect(find.text('2026-10-01'), findsOneWidget);
+      expect(find.text('Thu, 1 Oct 2026'), findsOneWidget);
       expect(find.text('8h 30m'), findsWidgets);
       final gradients = tester.widgetList<Container>(find.byType(Container)).where((c) => c.decoration is BoxDecoration && (c.decoration! as BoxDecoration).gradient != null);
       expect(gradients, isEmpty);
@@ -202,7 +202,7 @@ void main() {
     testWidgets('historical complete day: worked figure, first in / last out, rows with values only', (tester) async {
       await pumpRow(tester, _row('h', '2026-09-15', 'PRESENT', over: {'scheduled_start': '2026-09-15T04:00:00Z', 'scheduled_end': '2026-09-15T12:30:00Z', 'scheduled_minutes': 510, 'unpaid_break_minutes': 0}));
       expect(find.text('8h 30m'), findsWidgets);
-      expect(find.textContaining('First in 9:30 am IST'), findsOneWidget);
+      expect(find.textContaining('First in 9:30 am'), findsOneWidget);
       expect(find.text('SCHEDULE'), findsOneWidget);
       expect(find.text('Unpaid break'), findsNothing, reason: 'a zero value is left out');
       expect(find.text('OVERTIME AND PAY'), findsNothing, reason: 'a section with nothing to show is not drawn');

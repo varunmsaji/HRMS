@@ -211,7 +211,7 @@ void main() {
       expect(find.text('Manager then hr'), findsOneWidget);
       expect(find.text('2099-01-10'), findsWidgets);
       expect(find.text('History'), findsOneWidget);
-      expect(find.text('Oct 1, 2026, 9:00 am IST'), findsWidgets);
+      expect(find.text('1 Oct 2026, 9:00 am IST'), findsWidgets);
     });
 
     testWidgets('an approver can approve a pending application with a comment and the row version', (tester) async {

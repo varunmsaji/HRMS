@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_error.dart' show describeApiError;
 import '../../../core/requests/decision_center_view.dart';
 import '../../../core/theme/employee_theme_scope.dart';
+import '../../../core/format.dart';
 import '../../../core/time.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/state/auth_controller.dart';
@@ -110,7 +111,7 @@ class _LeaveCard extends StatelessWidget {
         DecisionBlock(title: 'Leave particulars', children: [
           Text('${item.leaveType} · ${formatDays(item.totalDays)} ${item.totalDays == 1 ? 'day' : 'days'}', style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),
-          Text(item.endDate == item.startDate ? item.startDate : '${item.startDate} – ${item.endDate}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+          Text(formatDateRange(item.startDate, item.endDate, alwaysYear: true), style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
           if (item.reason != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Reason: “${item.reason}”', style: const TextStyle(fontSize: 13))),
         ]),
         if (item.isPending && item.currentBalance != null) ...[

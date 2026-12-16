@@ -8,6 +8,7 @@ import '../../../core/forms/spec_form_screen.dart';
 import '../../../core/providers.dart';
 import '../../../core/requests/request_screens.dart';
 import '../../../core/theme/employee_theme_scope.dart';
+import '../../../core/format.dart';
 import '../../../core/time.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../leave/presentation/leave_application_detail_screen.dart';
@@ -221,7 +222,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
               leading: Icon(look(item.kind).$1, color: look(item.kind).$2),
               title: Text(item.label, style: item.kind == TimelineKind.missingOut ? TextStyle(color: look(item.kind).$2, fontWeight: FontWeight.w600) : null),
               subtitle: item.source == null ? null : Text(item.source!),
-              trailing: Text(item.time == null ? '—' : formatClockTime(item.time, day.timezone)),
+              trailing: Text(item.time == null ? '—' : formatClockOnDay(item.time, day.timezone, day.attendanceDate)),
             ),
         ]),
     ];
@@ -441,8 +442,8 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
       // A worked-time figure only for a closed work period; an open or empty day says what is missing.
       final closed = day.actualFirstIn != null && day.actualLastOut != null && (day.workedMinutes ?? 0) > 0;
       final punchLine = [
-        if (day.actualFirstIn != null) 'First in ${formatClockTime(day.actualFirstIn, tz)}',
-        if (day.actualLastOut != null) 'Last out ${formatClockTime(day.actualLastOut, tz)}',
+        if (day.actualFirstIn != null) 'First in ${formatClockOnDay(day.actualFirstIn, tz, day.attendanceDate)}',
+        if (day.actualLastOut != null) 'Last out ${formatClockOnDay(day.actualLastOut, tz, day.attendanceDate)}',
       ].join(' · ');
       final headerCaption = closed
           ? 'Worked · $punchLine'
@@ -454,7 +455,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
           children: [
             EmployeeStatusHeader(
               status: headerStatus,
-              title: day.attendanceDate,
+              title: formatDayDateFull(day.attendanceDate),
               subtitle: '$tz (${zoneLabel(tz)})',
               figure: closed ? formatMinutes(day.workedMinutes) : null,
               figureCaption: headerCaption,
@@ -481,12 +482,12 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
               ('Calendar day type', _pretty(s('calendar_day_type'))),
               ('Holiday', s('holiday_name')),
               ('Shift', _shiftName ?? '—'),
-              ('Scheduled', r['scheduled_start'] == null ? '—' : '${formatClockTime(r['scheduled_start'] as String?, tz)} – ${formatClockTime(r['scheduled_end'] as String?, tz)}'),
+              ('Scheduled', r['scheduled_start'] == null ? '—' : '${formatClockTime(r['scheduled_start'] as String?, tz, withZone: false)} – ${formatClockTime(r['scheduled_end'] as String?, tz, withZone: false)}'),
               ('Scheduled time', _nonZero(mins('scheduled_minutes'))),
             ]),
             ..._facts('Actual', [
-              ('First in', formatDateTime(day.actualFirstIn, tz)),
-              ('Last out', day.actualLastOut == null && flag('missing_punch') ? 'Missing' : formatDateTime(day.actualLastOut, tz)),
+              ('First in', formatClockOnDay(day.actualFirstIn, tz, day.attendanceDate)),
+              ('Last out', day.actualLastOut == null && flag('missing_punch') ? 'Missing' : formatClockOnDay(day.actualLastOut, tz, day.attendanceDate)),
               ('Worked', closed ? mins('worked_minutes') : '—'),
               ('Late', _nonZero(mins('late_minutes'))),
               ('Early departure', _nonZero(mins('early_departure_minutes'))),
@@ -498,7 +499,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
               for (final b in breaks)
                 (
                   'Break',
-                  '${formatClockTime(b['break_start'] as String?, tz)} – ${formatClockTime(b['break_end'] as String?, tz)} · ${formatMinutes(b['minutes'] as int?)}${b['is_paid'] == true ? ' · paid' : ''}${b['is_excess'] == true ? ' · excess' : ''}',
+                  '${formatClockTime(b['break_start'] as String?, tz, withZone: false)} – ${formatClockTime(b['break_end'] as String?, tz, withZone: false)} · ${formatMinutes(b['minutes'] as int?)}${b['is_paid'] == true ? ' · paid' : ''}${b['is_excess'] == true ? ' · excess' : ''}',
                 ),
             ]),
             ..._facts('Overtime and pay', [

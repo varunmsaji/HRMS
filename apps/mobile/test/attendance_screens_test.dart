@@ -94,12 +94,12 @@ void main() {
   faceAdminTests();
   testWidgets('times are shown in the company zone, not as raw UTC', (tester) async {
     await _pumpDetail(tester, _dayJson(), const []);
-    expect(find.text('Oct 1, 2026, 9:00 am IST'), findsOneWidget); // first in
-    expect(find.text('Oct 1, 2026, 6:15 pm IST'), findsOneWidget); // last out
+    expect(find.text('9:00 am'), findsOneWidget); // first in: the company zone, shown once in the header
+    expect(find.text('6:15 pm'), findsOneWidget); // last out
     expect(find.text('9h 15m'), findsNWidgets(2)); // worked minutes: the status header figure and the Actual row
     expect(find.textContaining('03:30'), findsNothing);
     // S12: the status header carries the date and the zone the day was computed in.
-    expect(find.text('2026-10-01'), findsOneWidget);
+    expect(find.text('Thu, 1 Oct 2026'), findsOneWidget);
     expect(find.text('Asia/Kolkata (IST)'), findsOneWidget);
   });
 
@@ -432,7 +432,7 @@ void faceAdminTests() {
     testWidgets('an open window can be cancelled', (tester) async {
       final repo = await pumpFace(tester, {'profile': null, 'open_window': {'expires_at': '2026-10-02T10:00:00Z'}});
       expect(find.text('Enrollment open'), findsOneWidget);
-      expect(find.textContaining('until Oct 2, 2026, 3:30 pm IST'), findsOneWidget);
+      expect(find.textContaining('until 2 Oct 2026, 3:30 pm IST'), findsOneWidget);
       await tester.tap(find.text('Cancel enrollment'));
       await tester.pumpAndSettle();
       expect(repo.calls, ['cancel']);

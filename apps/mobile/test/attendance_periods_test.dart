@@ -141,8 +141,8 @@ void main() {
     testWidgets('shows the period, entity, times in company zone and timeline', (tester) async {
       await _pump(tester, _api(), const [], const AttendancePeriodDetailScreen(periodId: 'p1'));
       expect(find.text('Acme Pvt Ltd'), findsOneWidget);
-      expect(find.text('Oct 1, 2026, 9:00 am IST'), findsNothing); // sanity: wrong month
-      expect(find.text('Sep 1, 2026, 9:00 am IST'), findsWidgets);
+      expect(find.text('1 Oct 2026, 9:00 am IST'), findsNothing); // sanity: wrong month
+      expect(find.text('1 Sep 2026, 9:00 am IST'), findsWidgets);
       expect(find.text('Period opened'), findsOneWidget);
     });
 

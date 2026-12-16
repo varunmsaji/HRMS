@@ -52,11 +52,11 @@ String formatShortDate(String iso) {
 
 /// "12 Nov", "12–13 Nov", or "30 Oct – 2 Nov" for an inclusive range of ISO dates, with the year
 /// added when the range is not in this year ("28 Dec 2025 – 2 Jan 2026").
-String formatDateRange(String start, String end, {DateTime? now}) {
+String formatDateRange(String start, String end, {DateTime? now, bool alwaysYear = false}) {
   final s = DateTime.tryParse(start), e = DateTime.tryParse(end);
   if (s == null || e == null) return start == end ? start : '$start – $end';
   final thisYear = (now ?? DateTime.now()).year;
-  final withYear = s.year != thisYear || e.year != thisYear;
+  final withYear = alwaysYear || s.year != thisYear || e.year != thisYear;
   String day(DateTime d) => '${d.day} ${_shortMonths[d.month - 1]}${withYear ? ' ${d.year}' : ''}';
   if (start == end) return day(s);
   if (s.year == e.year && s.month == e.month) return '${s.day}–${day(e)}';
@@ -89,6 +89,13 @@ String formatDayDate(String iso, {DateTime? now}) {
   if (d == null) return iso;
   final year = (now ?? DateTime.now()).year == d.year ? '' : ' ${d.year}';
   return '${_weekdays[d.weekday - 1]}, ${d.day} ${_shortMonths[d.month - 1]}$year';
+}
+
+/// "2026-10-09" -> "Fri, 9 Oct 2026": a weekday and the year, for the title of a single-day screen.
+String formatDayDateFull(String iso) {
+  final d = DateTime.tryParse(iso);
+  if (d == null) return iso;
+  return '${_weekdays[d.weekday - 1]}, ${d.day} ${_shortMonths[d.month - 1]} ${d.year}';
 }
 
 /// A leave day count: whole numbers without decimals ("4"), halves as written ("8.5").

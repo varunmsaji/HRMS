@@ -264,6 +264,8 @@ class DecisionCardHeader extends StatelessWidget {
   }
 }
 
+final _footerButtonPadding = ButtonStyle(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 12, vertical: 10)));
+
 /// "View details", and Decline and Approve for someone who may decide it.
 class DecisionCardFooter extends StatelessWidget {
   const DecisionCardFooter({super.key, required this.detailsLabel, required this.onDetails, required this.approveLabel, this.onDecline, this.onApprove});
@@ -279,9 +281,11 @@ class DecisionCardFooter extends StatelessWidget {
       if (onApprove != null) ...[
         Row(children: [
           // "Reject", the same word the dialog and the detail screen use (MOB-UX-014).
-          Expanded(child: OutlinedButton(onPressed: onDecline, child: const Text('Reject'))),
+          // Approve gets the wider share and both buttons trim their side padding, so "Approve leave"
+          // stays on one line on a 320-360 dp phone instead of breaking in two.
+          Expanded(flex: 2, child: OutlinedButton(style: _footerButtonPadding, onPressed: onDecline, child: const Text('Reject'))),
           const SizedBox(width: 8),
-          Expanded(child: FilledButton(onPressed: onApprove, child: Text(approveLabel))),
+          Expanded(flex: 3, child: FilledButton(style: _footerButtonPadding, onPressed: onApprove, child: Text(approveLabel))),
         ]),
         const SizedBox(height: 4),
       ],

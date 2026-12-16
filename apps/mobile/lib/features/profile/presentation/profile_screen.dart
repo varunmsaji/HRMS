@@ -67,6 +67,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  Future<void> _copyDiagnostics() async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: AppDiagnostics.instance.summary()));
+    messenger.showSnackBar(const SnackBar(content: Text('Diagnostics copied. Paste them into your message to support.')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
@@ -93,15 +99,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               onPressed: () => pushKeepingTheme<void>(context, (_) => EmployeeDetailScreen(employee: _employee!)),
             ),
             TextButton.icon(
-              icon: const Icon(Icons.bug_report_outlined),
-              label: const Text('Copy diagnostics'),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                await Clipboard.setData(ClipboardData(text: AppDiagnostics.instance.summary()));
-                messenger.showSnackBar(const SnackBar(content: Text('Diagnostics copied. Paste them into your message to support.')));
-              },
-            ),
-            TextButton.icon(
               icon: const Icon(Icons.logout_rounded),
               label: const Text('Sign out'),
               style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
@@ -112,7 +109,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('My Profile'), automaticallyImplyLeading: false, actions: const [MoreAction()]),
+      appBar: AppBar(
+        title: const Text('My Profile'),
+        automaticallyImplyLeading: false,
+        actions: [
+          const MoreAction(),
+          // A support tool, not an everyday action, so it lives here and not beside Sign out.
+          PopupMenuButton<String>(
+            tooltip: 'Help',
+            icon: const Icon(Icons.help_outline_rounded),
+            onSelected: (_) => _copyDiagnostics(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'diagnostics', child: Text('Copy diagnostics for support')),
+            ],
+          ),
+        ],
+      ),
       body: body,
     );
   }

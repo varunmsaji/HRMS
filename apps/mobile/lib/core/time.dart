@@ -66,10 +66,21 @@ String relativeTime(String iso, {DateTime? now}) {
   return '${d.day} ${_months[d.month - 1]} ${d.year}';
 }
 
-/// "5:30 am IST"; null/empty -> "—".
-String formatClockTime(String? iso, String zone) {
+/// "5:30 am IST"; null/empty -> "—". Pass `withZone: false` on a screen that already says which
+/// zone it is in (its header does), so "IST" is not repeated on every time.
+String formatClockTime(String? iso, String zone, {bool withZone = true}) {
   final t = _inZone(iso, zone);
-  return t == null ? '—' : '${_clock(t)} ${zoneLabel(zone)}';
+  return t == null ? '—' : (withZone ? '${_clock(t)} ${zoneLabel(zone)}' : _clock(t));
+}
+
+/// A time on the day [day] (YYYY-MM-DD) with no zone suffix: "9:35 am" when [iso] falls on that day
+/// in [zone], and "10 Oct, 12:15 am" when it falls on another (a night shift's punch-out), so the
+/// date is only shown when it tells the reader something.
+String formatClockOnDay(String? iso, String zone, String day) {
+  final t = _inZone(iso, zone);
+  if (t == null) return '—';
+  if (_date(t) == day) return _clock(t);
+  return '${t.day} ${_months[t.month - 1]}, ${_clock(t)}';
 }
 
 /// "05:30" (24-hour, company zone, no zone suffix); null/empty -> "—".
@@ -78,10 +89,10 @@ String formatClock24(String? iso, String zone) {
   return t == null ? '—' : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
-/// "Oct 1, 2026, 5:30 am IST"; null/empty -> "—".
+/// "1 Oct 2026, 5:30 am IST"; null/empty -> "—". Day first, like every other date in the app.
 String formatDateTime(String? iso, String zone) {
   final t = _inZone(iso, zone);
-  return t == null ? '—' : '${_months[t.month - 1]} ${t.day}, ${t.year}, ${_clock(t)} ${zoneLabel(zone)}';
+  return t == null ? '—' : '${t.day} ${_months[t.month - 1]} ${t.year}, ${_clock(t)} ${zoneLabel(zone)}';
 }
 
 String _date(tz.TZDateTime t) => '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';

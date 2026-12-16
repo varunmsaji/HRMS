@@ -391,7 +391,7 @@ class _EmployeeInsightsState extends ConsumerState<EmployeeInsights> {
               constraints: const BoxConstraints(minWidth: 18),
               padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
               decoration: BoxDecoration(color: bucketShade(scheme, b), borderRadius: BorderRadius.circular(4)),
-              child: Text(bucketGlyphs[b]!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
+              child: Text(bucketGlyphs[b]!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
             ),
             const SizedBox(width: 4),
             Text(attendanceBucketLabels[b]!, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
@@ -423,7 +423,7 @@ class _EmployeeInsightsState extends ConsumerState<EmployeeInsights> {
             ),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Text('${cell.dayOfMonth}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.1)),
-              if (shown) Text(bucketGlyphs[cell.bucket!]!, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700, height: 1.1)),
+              if (shown) Text(bucketGlyphs[cell.bucket!]!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, height: 1.1)),
             ]),
           ),
         ),
@@ -493,7 +493,7 @@ class _EmployeeInsightsState extends ConsumerState<EmployeeInsights> {
               child: Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(pct == null ? '—' : '$pct%', key: const Key('insights-ring-pct'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                  Text('attendance', style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+                  Text('attendance', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
                 ]),
               ),
             ),
@@ -550,7 +550,7 @@ class _EmployeeInsightsState extends ConsumerState<EmployeeInsights> {
                 right: 0,
                 bottom: data.scheduledMinutes! / top * plotHeight,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text('Shift ${formatMinutes(data.scheduledMinutes)}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: scheme.primary)),
+                  Text('Shift ${formatMinutes(data.scheduledMinutes)}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: scheme.primary)),
                   SizedBox(height: 1, width: double.infinity, child: CustomPaint(painter: _DashPainter(scheme.primary.withValues(alpha: 0.6)))),
                 ]),
               ),
@@ -577,7 +577,20 @@ class _EmployeeInsightsState extends ConsumerState<EmployeeInsights> {
           ]),
         ),
         const SizedBox(height: 4),
-        Row(children: [for (final b in data.bars) Expanded(child: Center(child: Text('${b.dayOfMonth}', style: TextStyle(fontSize: 9, color: scheme.onSurfaceVariant))))]),
+        // 11 px labels for a month of 31 bars would run into each other, so a long month is labelled
+        // on the 1st and every 5th day; a short range keeps a label on every bar.
+        Row(children: [
+          for (final b in data.bars)
+            Expanded(
+              child: Center(
+                child: Text(
+                  data.bars.length <= 12 || b.dayOfMonth == 1 || b.dayOfMonth % 5 == 0 ? '${b.dayOfMonth}' : '',
+                  softWrap: false,
+                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                ),
+              ),
+            ),
+        ]),
         const SizedBox(height: 6),
         Row(children: [
           Container(width: 6, height: 6, decoration: BoxDecoration(color: scheme.tertiary, shape: BoxShape.circle)),
