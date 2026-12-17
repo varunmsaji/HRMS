@@ -9,8 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../auth/state/auth_controller.dart';
 
 /// Bottom navigation chrome for the authenticated app — mirrors the Stitch
-/// "Mobile Dashboard" screen's tab bar (Dashboard / Attendance / Leave /
-/// Profile). Used as a `StatefulShellRoute.indexedStack` branch container so
+/// "Mobile Dashboard" screen's tab bar (Home / Attendance / Leave / Payslips / More). Used as a `StatefulShellRoute.indexedStack` branch container so
 /// each tab keeps its own navigation state across switches.
 class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
@@ -66,20 +65,21 @@ class AppShell extends ConsumerWidget {
 
 /// Branch indexes of the `StatefulShellRoute` in `app_router.dart`, in tab order.
 const shellHomeBranch = 0;
-const _shellBranchCount = 4;
+const _shellBranchCount = 5;
 
 const _destinations = [
   NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-  NavigationDestination(icon: Icon(Icons.fingerprint_rounded), selectedIcon: Icon(Icons.fingerprint_rounded), label: 'Attendance'),
+  NavigationDestination(icon: Icon(Icons.schedule_outlined), selectedIcon: Icon(Icons.schedule_rounded), label: 'Attendance'),
   NavigationDestination(icon: Icon(Icons.event_available_outlined), selectedIcon: Icon(Icons.event_available_rounded), label: 'Leave'),
-  NavigationDestination(icon: Icon(Icons.account_circle_outlined), selectedIcon: Icon(Icons.account_circle_rounded), label: 'Profile'),
+  NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long_rounded), label: 'Payslips'),
+  NavigationDestination(icon: Icon(Icons.more_horiz_rounded), selectedIcon: Icon(Icons.more_horiz_rounded), label: 'More'),
 ];
 
-/// The same four tabs, names and glyphs on both surfaces, so "tap Home" means one thing in training
+/// The same five tabs, names and glyphs on both surfaces, so "tap Home" means one thing in training
 /// and support (audit MOB-UX-005).
 const _employeeDestinations = _destinations;
 
-/// The shell branch indexes to show as tabs, in order. All four, for everyone: the Home tab is
+/// The shell branch indexes to show as tabs, in order. All five, for everyone: the Home tab is
 /// the company dashboard for an administrator, the employee Home for a user with an employee
 /// record, and the existing explanatory page for a user with neither (`app_router.dart` decides
 /// which route inside branch 0 applies).

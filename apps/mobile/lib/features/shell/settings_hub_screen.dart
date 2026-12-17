@@ -41,25 +41,41 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen> {
     final employeeMenu = usesEmployeeSurface(user);
     // An employee-surface user may also hold manager permissions (Employees, Team attendance, ...):
     // those entries follow the employee ones, using the same structure administrators see.
-    final groups = employeeMenu
-        ? [
-            NavGroup('Your work', [for (final e in visibleEmployeeEntries(permissions)) NavEntry(e.employeeLabel ?? e.label, e.icon, e.route)]),
-            for (final g in visibleNavGroups(permissions))
-              if (g.items.any((e) => e.guarded)) NavGroup(g.label, [for (final e in g.items) if (e.guarded) e]),
-          ]
-        : visibleNavGroups(permissions, hasEmployee: user?.employeeId != null);
+    final groups =
+        employeeMenu
+            ? [
+              NavGroup('Your work', [
+                for (final e in visibleEmployeeEntries(permissions))
+                  NavEntry(e.employeeLabel ?? e.label, e.icon, e.route),
+              ]),
+              for (final g in visibleNavGroups(permissions))
+                if (g.items.any((e) => e.guarded))
+                  NavGroup(g.label, [
+                    for (final e in g.items)
+                      if (e.guarded) e,
+                  ]),
+            ]
+            : visibleNavGroups(
+              permissions,
+              hasEmployee: user?.employeeId != null,
+            );
 
     // The daily tools, with the long "Quick links" list split by what it is about.
     final daily = [
       for (final g in groups.where((g) => !_isSetup(g)))
-        if (g.label == navQuickLinks.label) ..._splitQuickLinks(g.items) else if (g.items.isNotEmpty) g,
+        if (g.label == navQuickLinks.label)
+          ..._splitQuickLinks(g.items)
+        else if (g.items.isNotEmpty)
+          g,
     ];
     final setup = groups.where(_isSetup).toList();
 
     final matches = [
       for (final g in [...daily, ...setup])
         for (final item in g.items)
-          if (item.label.toLowerCase().contains(query) || g.label.toLowerCase().contains(query)) (g.label, item),
+          if (item.label.toLowerCase().contains(query) ||
+              g.label.toLowerCase().contains(query))
+            (g.label, item),
     ];
 
     return Scaffold(
@@ -67,45 +83,100 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen> {
       body: ListView(
         padding: const EdgeInsets.only(top: 8, bottom: 40),
         children: [
-          if (user != null && !searching) _AccountCard(user: user, employeeMenu: employeeMenu),
+          if (user != null && !searching)
+            _AccountCard(user: user, employeeMenu: employeeMenu),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: AppSearchField(hint: 'Search settings and tools', onChanged: (v) => setState(() => _query = v)),
+            child: AppSearchField(
+              hint: 'Search settings and tools',
+              onChanged: (v) => setState(() => _query = v),
+            ),
           ),
           if (searching) ...[
             if (matches.isEmpty)
               const Padding(
                 padding: EdgeInsets.only(top: 48),
-                child: EmployeeEmptyState(icon: Icons.search_off_rounded, title: 'No matches', message: 'Try a different word.'),
+                child: EmployeeEmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'No matches',
+                  message: 'Try a different word.',
+                ),
               )
             else ...[
-              EmployeeSectionHeader('${matches.length} ${matches.length == 1 ? 'result' : 'results'}'),
-              _Group(children: [for (final m in matches) _NavRow(icon: m.$2.icon, title: m.$2.label, subtitle: m.$1, onTap: () => context.push(m.$2.route))]),
+              EmployeeSectionHeader(
+                '${matches.length} ${matches.length == 1 ? 'result' : 'results'}',
+              ),
+              _Group(
+                children: [
+                  for (final m in matches)
+                    _NavRow(
+                      icon: m.$2.icon,
+                      title: m.$2.label,
+                      subtitle: m.$1,
+                      onTap: () => context.push(m.$2.route),
+                    ),
+                ],
+              ),
             ],
           ] else ...[
+            if (user != null) ...[
+              const EmployeeSectionHeader('Account'),
+              _Group(
+                children: [
+                  _NavRow(icon: Icons.person_outline_rounded, title: 'My profile', onTap: () => context.push('/app/me')),
+                  _NavRow(icon: Icons.notifications_none_rounded, title: 'Notifications', onTap: () => context.push('/app/notifications')),
+                ],
+              ),
+            ],
             for (final group in daily) ...[
               EmployeeSectionHeader(group.label),
-              _Group(children: [for (final item in group.items) _NavRow(icon: item.icon, title: item.label, onTap: () => context.push(item.route))]),
+              _Group(
+                children: [
+                  for (final item in group.items)
+                    _NavRow(
+                      icon: item.icon,
+                      title: item.label,
+                      onTap: () => context.push(item.route),
+                    ),
+                ],
+              ),
             ],
             if (setup.isNotEmpty) ...[
               const EmployeeSectionHeader('Administration'),
-              _Group(children: [
-                Semantics(
-                  expanded: _setupOpen,
-                  child: _NavRow(
-                    icon: Icons.tune_rounded,
-                    title: 'Company setup',
-                    subtitle: '${[for (final g in setup) ...g.items].length} settings · policies, structure and pay',
-                    trailing: Icon(_setupOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: EmployeeTokens.of(context).inkTertiary),
-                    onTap: () => setState(() => _setupOpen = !_setupOpen),
+              _Group(
+                children: [
+                  Semantics(
+                    expanded: _setupOpen,
+                    child: _NavRow(
+                      icon: Icons.tune_rounded,
+                      title: 'Company setup',
+                      subtitle:
+                          '${[for (final g in setup) ...g.items].length} settings · policies, structure and pay',
+                      trailing: Icon(
+                        _setupOpen
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: EmployeeTokens.of(context).inkTertiary,
+                      ),
+                      onTap: () => setState(() => _setupOpen = !_setupOpen),
+                    ),
                   ),
-                ),
-              ]),
+                ],
+              ),
               if (_setupOpen) ...[
                 const _Note('Complex rules are easier to set up on the web.'),
                 for (final group in setup) ...[
                   EmployeeSectionHeader(group.label),
-                  _Group(children: [for (final item in group.items) _NavRow(icon: item.icon, title: item.label, onTap: () => context.push(item.route))]),
+                  _Group(
+                    children: [
+                      for (final item in group.items)
+                        _NavRow(
+                          icon: item.icon,
+                          title: item.label,
+                          onTap: () => context.push(item.route),
+                        ),
+                    ],
+                  ),
                 ],
               ],
             ],
@@ -124,17 +195,44 @@ bool _isSetup(NavGroup g) => navSettingsGroups.any((s) => s.label == g.label);
 /// Where each quick link belongs. Anything not listed (a link added later) goes under "Tools", so
 /// no destination is ever dropped from the menu.
 const _quickLinkSections = <(String, List<String>)>[
-  ('People & approvals', ['/app/approvals', '/app/employees', '/app/onboarding']),
-  ('Attendance', ['/app/me/calendar', '/app/team-attendance', '/app/attendance/calendar', '/app/attendance-insights', '/app/schedule', '/app/shift-swaps', '/app/regularizations', '/app/overtime', '/app/attendance-periods']),
-  ('Leave & pay', ['/app/leave-balances', '/app/me/payslips', '/app/payroll/pay-runs']),
+  (
+    'People & approvals',
+    ['/app/approvals', '/app/employees', '/app/onboarding'],
+  ),
+  (
+    'Attendance',
+    [
+      '/app/me/calendar',
+      '/app/team-attendance',
+      '/app/attendance/calendar',
+      '/app/attendance-insights',
+      '/app/schedule',
+      '/app/shift-swaps',
+      '/app/regularizations',
+      '/app/overtime',
+      '/app/attendance-periods',
+    ],
+  ),
+  (
+    'Leave & pay',
+    ['/app/leave-balances', '/app/me/payslips', '/app/payroll/pay-runs'],
+  ),
 ];
 
 List<NavGroup> _splitQuickLinks(List<NavEntry> items) {
   final known = {for (final s in _quickLinkSections) ...s.$2};
   return [
     for (final s in _quickLinkSections)
-      if (items.any((e) => s.$2.contains(e.route))) NavGroup(s.$1, [for (final e in items) if (s.$2.contains(e.route)) e]),
-    if (items.any((e) => !known.contains(e.route))) NavGroup('Tools', [for (final e in items) if (!known.contains(e.route)) e]),
+      if (items.any((e) => s.$2.contains(e.route)))
+        NavGroup(s.$1, [
+          for (final e in items)
+            if (s.$2.contains(e.route)) e,
+        ]),
+    if (items.any((e) => !known.contains(e.route)))
+      NavGroup('Tools', [
+        for (final e in items)
+          if (!known.contains(e.route)) e,
+      ]),
   ];
 }
 
@@ -151,37 +249,84 @@ class _AccountCard extends StatelessWidget {
     final email = user.email?.trim() ?? '';
     final initial = email.isEmpty ? '?' : email[0].toUpperCase();
     final kind = employeeMenu ? 'Employee account' : 'Administrator account';
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(EmployeeTokens.radiusSurface),
+      side: BorderSide(color: t.line),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Material(
         color: t.sheet,
-        borderRadius: BorderRadius.circular(EmployeeTokens.radiusSurface),
-        border: Border.all(color: t.line),
-      ),
-      child: Semantics(
-        container: true,
-        label: 'Signed in${email.isEmpty ? '' : ' as $email'}, $kind',
-        excludeSemantics: true,
-        child: Row(children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: t.actionSubtle,
-            child: Text(initial, style: theme.textTheme.titleLarge?.copyWith(color: t.action, fontWeight: FontWeight.w700)),
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          // The profile is reached from here now that More is a tab.
+          onTap: () => context.push('/app/me'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Semantics(
+              container: true,
+              button: true,
+              label:
+                  'Signed in${email.isEmpty ? '' : ' as $email'}, $kind. Opens your profile.',
+              excludeSemantics: true,
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: t.actionSubtle,
+                    child: Text(
+                      initial,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: t.action,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          email.isEmpty ? 'Signed in' : email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: t.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Icon(
+                              employeeMenu
+                                  ? Icons.badge_outlined
+                                  : Icons.admin_panel_settings_outlined,
+                              size: 16,
+                              color: t.inkSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                kind,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: t.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: t.inkSecondary),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(email.isEmpty ? 'Signed in' : email, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, color: t.ink)),
-              const SizedBox(height: 4),
-              Row(children: [
-                Icon(employeeMenu ? Icons.badge_outlined : Icons.admin_panel_settings_outlined, size: 16, color: t.inkSecondary),
-                const SizedBox(width: 6),
-                Flexible(child: Text(kind, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary))),
-              ]),
-            ]),
-          ),
-        ]),
+        ),
       ),
     );
   }
@@ -205,12 +350,15 @@ class _Group extends StatelessWidget {
       ),
       child: Material(
         type: MaterialType.transparency,
-        child: Column(children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) Divider(height: 1, thickness: 1, indent: 64, color: t.line),
-            children[i],
+        child: Column(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(height: 1, thickness: 1, indent: 64, color: t.line),
+              children[i],
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -230,7 +378,10 @@ class _IconTile extends StatelessWidget {
       child: Container(
         width: 34,
         height: 34,
-        decoration: BoxDecoration(color: background ?? t.actionSubtle, borderRadius: BorderRadius.circular(EmployeeTokens.radiusControl)),
+        decoration: BoxDecoration(
+          color: background ?? t.actionSubtle,
+          borderRadius: BorderRadius.circular(EmployeeTokens.radiusControl),
+        ),
         child: Icon(icon, size: 19, color: color ?? t.action),
       ),
     );
@@ -238,7 +389,13 @@ class _IconTile extends StatelessWidget {
 }
 
 class _NavRow extends StatelessWidget {
-  const _NavRow({required this.icon, required this.title, this.subtitle, this.trailing, required this.onTap});
+  const _NavRow({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    required this.onTap,
+  });
   final IconData icon;
   final String title;
   final String? subtitle;
@@ -255,21 +412,44 @@ class _NavRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 56),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-          child: Row(children: [
-            _IconTile(icon: icon),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(title, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500, color: t.ink)),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle!, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
-                ],
-              ]),
-            ),
-            const SizedBox(width: 8),
-            trailing ?? ExcludeSemantics(child: Icon(Icons.chevron_right_rounded, color: t.inkTertiary)),
-          ]),
+          child: Row(
+            children: [
+              _IconTile(icon: icon),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: t.ink,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: t.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              trailing ??
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      color: t.inkTertiary,
+                    ),
+                  ),
+            ],
+          ),
         ),
       ),
     );
@@ -291,11 +471,23 @@ class _SignOutRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 56),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Row(children: [
-            _IconTile(icon: Icons.logout_rounded, color: t.dangerText, background: status.dangerSubtle),
-            const SizedBox(width: 14),
-            Text('Sign out', style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600, color: t.dangerText)),
-          ]),
+          child: Row(
+            children: [
+              _IconTile(
+                icon: Icons.logout_rounded,
+                color: t.dangerText,
+                background: status.dangerSubtle,
+              ),
+              const SizedBox(width: 14),
+              Text(
+                'Sign out',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: t.dangerText,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -308,7 +500,12 @@ class _Note extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-        child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: EmployeeTokens.of(context).inkSecondary)),
-      );
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: EmployeeTokens.of(context).inkSecondary,
+      ),
+    ),
+  );
 }

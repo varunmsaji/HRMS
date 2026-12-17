@@ -13,10 +13,15 @@ class MoreAction extends StatelessWidget {
 
   final bool onDark;
 
+  /// More is a tab; the pill stays in the code for any screen that is opened outside the tab bar.
+  static const showInAppBar = false;
+
   static const tooltip = 'More: settings and tools';
 
   @override
   Widget build(BuildContext context) {
+    // More is a bottom-bar tab now, so the app bars no longer carry their own pill.
+    if (!showInAppBar) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final fg = onDark ? Colors.white : scheme.primary;
     final bg = onDark ? Colors.white.withValues(alpha: 0.18) : scheme.primary.withValues(alpha: 0.10);

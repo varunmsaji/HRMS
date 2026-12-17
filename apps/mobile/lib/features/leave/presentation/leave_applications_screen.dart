@@ -9,15 +9,12 @@ import '../../../core/forms/form_spec.dart';
 import '../../../core/forms/spec_form_screen.dart';
 import '../../../core/format.dart';
 import '../../../core/providers.dart';
-import '../../../core/theme/employee_tokens.dart';
-import '../../../core/widgets/employee/employee_status_chip.dart';
 import '../../../core/widgets/employee/layout.dart';
-import '../../../core/widgets/employee/leave_balance_strip.dart';
 import '../../../core/widgets/employee/status_map.dart';
+import '../../../core/widgets/stitch_widgets.dart';
+import '../../../core/time.dart';
 import '../../../core/widgets/list_filter.dart';
-import 'package:go_router/go_router.dart';
 import '../../auth/state/auth_controller.dart';
-import '../../shell/more_action.dart';
 import '../data/leave_repository.dart';
 import '../domain/leave_application_form.dart';
 import 'leave_application_detail_screen.dart';
@@ -51,13 +48,10 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
   bool _hasMore = false;
   bool _moreFailed = false;
   bool _decisions = false;
+  String _tab = 'upcoming';
   int _decisionsKey = 0;
   List<Choice> _employees = const [];
   Map<String, String> _typeNames = const {};
-
-  /// The signed-in employee's balances, shown above "Mine" (audit MOB-UX-011); null until read,
-  /// and left null when they cannot be read (the list still works).
-  List<LeaveBalance>? _balances;
 
   String? get _myEmployeeId => ref.read(authControllerProvider).user?.employeeId;
 
@@ -71,17 +65,7 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
     // An approver starts on what is waiting for them, as on the web.
     _decisions = widget.decisionCenter != null && _permissions.contains(leaveApplicationApprove);
     _loadLookups();
-    _loadBalances();
     if (!_decisions) _load();
-  }
-
-  Future<void> _loadBalances() async {
-    final id = _myEmployeeId;
-    if (id == null || !_permissions.contains(leaveBalanceView)) return;
-    try {
-      final balances = await ref.read(leaveRepositoryProvider).listLeaveBalances(id);
-      if (mounted) setState(() => _balances = balances);
-    } catch (e, s) { AppDiagnostics.instance.recordHandled(e, s); }
   }
 
   Future<void> _loadLookups() async {
@@ -154,7 +138,6 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
   Future<void> _apply() async {
     final saved = await openLeaveApplicationForm(context, ref, onBehalf: _team || _decisions);
     if (saved && mounted) {
-      _loadBalances();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Leave application submitted.')));
       setState(() => _decisionsKey++);
       _load();
@@ -170,16 +153,9 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
     _load();
   }
 
-  String _filterSummary() => [
-        describeDates(_filter.from, _filter.to),
-        _status.isEmpty ? 'All statuses' : (leaveApplicationStatusLabels[_status] ?? _status),
-        if (_team && _employee.isNotEmpty) _employeeName(_employee),
-      ].join(' · ');
-
   /// Back from a request: re-reads only that one and updates it where it is, keeping the loaded
   /// pages and the scroll position (audit MOB-UX-010). Balances may have moved too.
   Future<void> _refreshRow(String id) async {
-    _loadBalances();
     try {
       final fresh = await ref.read(leaveRepositoryProvider).getLeaveApplication(id);
       if (mounted) setState(() => _rows = [for (final r in _rows) r.id == id ? fresh : r]);
@@ -198,11 +174,7 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
 
   String _typeName(LeaveApplication a) => _typeNames[a.leaveTypeId] ?? 'Leave';
 
-  /// "22–24 Dec · 3 days".
-  String _when(LeaveApplication a) => '${formatDateRange(a.startDate, a.endDate)}${a.totalDays != null ? ' · ${formatDayCount(a.totalDays!)}' : ''}';
-
   Future<void> _refresh() async {
-    _loadBalances();
     await _load();
   }
 
@@ -215,14 +187,66 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
   /// so neither is cut off on a phone.
   Widget _row(LeaveApplication a) {
     final who = _team ? _employeeName(a.employeeId) : '';
-    return _LeaveRow(
-      date: a.startDate,
-      title: who.isEmpty ? _typeName(a) : who,
-      caption: who.isEmpty ? _when(a) : '${_typeName(a)} · ${_when(a)}',
-      status: statusForRequest(a.status, labels: leaveApplicationStatusLabels),
-      onTap: () => _open(a),
+    final label = statusForRequest(a.status, labels: leaveApplicationStatusLabels).label;
+    final chip = switch (a.status) {
+      'APPROVED' => 'Approved',
+      'REJECTED' => 'Rejected',
+      'SUBMITTED' => 'Pending',
+      _ => label,
+    };
+    final dates = a.startDate == a.endDate ? _stitchDate(a.startDate, year: true) : '${_stitchDate(a.startDate)} – ${_stitchDate(a.endDate, year: true)}';
+    final days = a.totalDays == null ? '' : ' • ${formatDayCount(a.totalDays!)}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: const BorderSide(color: Sp.border)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => _open(a),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text(who.isEmpty ? _typeName(a) : who, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Sp.ink)),
+                    SpChip(label: chip),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text('${who.isEmpty ? '' : '${_typeName(a)} • '}$dates$days', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF475569))),
+                  if ((a.reason ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(a.reason!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: Sp.slate500)),
+                  ],
+                ]),
+              ),
+              const Icon(Icons.chevron_right_rounded, size: 20, color: Sp.slate400),
+            ]),
+          ),
+        ),
+      ),
     );
   }
+
+  static const _mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  static String _stitchDate(String iso, {bool year = false}) {
+    final d = DateTime.tryParse(iso);
+    if (d == null) return iso;
+    return '${_mon[d.month - 1]} ${d.day.toString().padLeft(2, '0')}${year ? ', ${d.year}' : ''}';
+  }
+
+  /// The Upcoming / Pending / Past tabs: Upcoming is what has not finished and was not turned
+  /// down; Pending is what still waits for a decision; Past is what has ended or was rejected.
+  List<LeaveApplication> _inTab(String today) => [
+        for (final a in _rows)
+          if (switch (_tab) {
+            'pending' => a.status == 'SUBMITTED',
+            'past' => a.endDate.compareTo(today) < 0 || a.status == 'REJECTED' || a.status == 'CANCELLED',
+            _ => a.endDate.compareTo(today) >= 0 && a.status != 'REJECTED' && a.status != 'CANCELLED',
+          })
+            a,
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -235,16 +259,29 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
       if (widget.decisionCenter != null && canApprove) const ButtonSegment(value: 'decisions', label: Text('Decisions')),
       if (canApprove || permissions.contains(leaveApplicationSubmitOnBehalf)) const ButtonSegment(value: 'team', label: Text('Team')),
     ];
+    final today = businessToday(ref.watch(authControllerProvider).user?.companyTimezone ?? 'Asia/Kolkata');
+    final shown = _inTab(today);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Leave'),
         automaticallyImplyLeading: false,
         actions: [
-          if (canCreate) _ApplyAction(onBehalf: notMine, onPressed: _apply),
-          // The employee bar is navy: the More pill takes its light form there, or it is blue on navy.
-          MoreAction(onDark: _barIsDark(context)),
+          IconButton(
+            tooltip: 'Filter leave applications',
+            onPressed: _openFilter,
+            icon: Badge(isLabelVisible: _filter.countAgainst(const ListFilter()) > 0, child: const Icon(Icons.filter_list_rounded)),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
+      floatingActionButton: canCreate
+          ? FloatingActionButton.extended(
+              onPressed: _apply,
+              tooltip: notMine ? 'Apply on behalf' : 'Apply for leave',
+              icon: const Icon(Icons.add_rounded),
+              label: Text(notMine ? 'Apply on behalf' : 'Apply leave'),
+            )
+          : null,
       body: Column(children: [
         if (scopes.length > 1)
           Padding(
@@ -272,53 +309,55 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
                   onRefresh: _refresh,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.only(bottom: 32),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                     children: [
-                      // Balances first, on Mine only (audit MOB-UX-011): one white sheet, the same
-                      // width as the list below it.
-                      if (!_team && (_balances?.isNotEmpty ?? false)) ...[
-                        EmployeeSectionHeader('Balances', actionLabel: 'All balances', onAction: () => context.push('/app/leave-balances')),
-                        _Sheet(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: LeaveBalanceStrip(
-                            flat: true,
-                            items: [for (final b in _balances!) LeaveBalanceItem(name: b.leaveTypeName, balance: formatLeaveDays(b.balance), reserved: b.reservedBalance == 0 ? null : formatLeaveDays(b.reservedBalance))],
-                          ),
-                        ),
-                      ],
-                      _ListHeader(
-                        title: _team ? 'Team applications' : 'Applications',
-                        summary: _filterSummary(),
-                        activeCount: _filter.countAgainst(const ListFilter()),
-                        onFilter: _openFilter,
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(color: const Color(0xB3E2E8F0), borderRadius: BorderRadius.circular(8)),
+                        child: Row(children: [
+                          for (final (key, label) in const [('upcoming', 'Upcoming'), ('pending', 'Pending'), ('past', 'Past')])
+                            Expanded(
+                              child: Semantics(
+                                button: true,
+                                selected: _tab == key,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => setState(() => _tab = key),
+                                  child: Container(
+                                    height: 40,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(color: _tab == key ? Sp.primary : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+                                    child: Text(label, style: TextStyle(fontSize: 14, fontWeight: _tab == key ? FontWeight.w600 : FontWeight.w500, color: _tab == key ? Colors.white : const Color(0xFF475569))),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ]),
                       ),
+                      const SizedBox(height: 16),
                       if (_loading)
                         const _RowsSkeleton()
                       else if (_error != null)
                         EmployeeEmptyState(icon: Icons.cloud_off_rounded, title: 'Couldn\'t load leave', message: describeApiError(_error!), actionLabel: 'Try again', onAction: _load)
-                      else if (_rows.isEmpty)
+                      else if (shown.isEmpty)
                         EmployeeEmptyState(
                           icon: Icons.event_available_outlined,
-                          title: 'No leave applications',
-                          // Says what would appear here and how to make it appear (MOB-UX-044).
+                          title: _rows.isEmpty ? 'No leave applications' : 'Nothing under ${_tab[0].toUpperCase()}${_tab.substring(1)}',
                           message: _filter.countAgainst(const ListFilter()) > 0
-                              ? 'Nothing matches these filters. Change them with Filter.'
+                              ? 'Nothing matches these filters. Change them with the filter button.'
                               : _team
                                   ? 'Your team\'s leave applications will appear here.'
                                   : 'Your leave applications will appear here.',
-                          actionLabel: canCreate && _filter.countAgainst(const ListFilter()) == 0 ? (notMine ? 'Apply on behalf' : 'Apply for leave') : null,
+                          actionLabel: canCreate && _rows.isEmpty && _filter.countAgainst(const ListFilter()) == 0 ? (notMine ? 'Apply on behalf' : 'Apply for leave') : null,
                           onAction: _apply,
                         )
                       else ...[
-                        EmployeeListGroup(children: [for (final a in _rows) _row(a)]),
+                        for (final a in shown) _row(a),
                         if (_hasMore)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Center(
-                              child: _moreFailed
-                                  ? TextButton.icon(onPressed: _more, icon: const Icon(Icons.refresh_rounded), label: const Text('Couldn\'t load more · Try again'))
-                                  : TextButton(onPressed: _loadingMore ? null : _more, child: Text(_loadingMore ? 'Loading…' : 'Load more')),
-                            ),
+                          Center(
+                            child: _moreFailed
+                                ? TextButton.icon(onPressed: _more, icon: const Icon(Icons.refresh_rounded), label: const Text('Couldn\'t load more · Try again'))
+                                : TextButton(onPressed: _loadingMore ? null : _more, child: Text(_loadingMore ? 'Loading…' : 'Load more')),
                           ),
                       ],
                     ],
@@ -349,9 +388,6 @@ Future<bool> openLeaveApplicationForm(BuildContext context, WidgetRef ref, {bool
   );
 }
 
-bool _barIsDark(BuildContext context) =>
-    ThemeData.estimateBrightnessForColor(AppBarTheme.of(context).backgroundColor ?? Theme.of(context).colorScheme.surface) == Brightness.dark;
-
 typedef ListEnvelopeLike = ({List<LeaveApplication> rows, bool hasNext});
 
 class _StatusChip extends StatelessWidget {
@@ -374,136 +410,6 @@ class LeaveStatusChip extends StatelessWidget {
 
 /// "Apply" in the app bar (S16: no floating button). A solid pill so it reads as the screen's one
 /// action next to the quieter More pill, on the navy employee bar and on the light admin bar.
-class _ApplyAction extends StatelessWidget {
-  const _ApplyAction({required this.onBehalf, required this.onPressed});
-  final bool onBehalf;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final bar = AppBarTheme.of(context).backgroundColor ?? theme.colorScheme.surface;
-    final onDark = _barIsDark(context);
-    final label = onBehalf ? 'Apply on behalf' : 'Apply for leave';
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        label: label,
-        excludeSemantics: true,
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.3,
-          child: FilledButton.icon(
-            onPressed: onPressed,
-            icon: const Icon(Icons.add_rounded, size: 20),
-            // One short word so "Leave" keeps its room; the tooltip and screen reader say it in full,
-            // and the form it opens is titled "Apply on behalf" when it is.
-            label: const Text('Apply'),
-            style: FilledButton.styleFrom(
-              backgroundColor: onDark ? Colors.white : theme.colorScheme.primary,
-              foregroundColor: onDark ? bar : theme.colorScheme.onPrimary,
-              minimumSize: const Size(0, 36),
-              padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
-              shape: const StadiumBorder(),
-              textStyle: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A white surface on the canvas, aligned with [EmployeeListGroup].
-class _Sheet extends StatelessWidget {
-  const _Sheet({required this.child, this.padding = EdgeInsets.zero});
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: padding,
-      decoration: BoxDecoration(
-        color: t.sheet,
-        borderRadius: BorderRadius.circular(EmployeeTokens.radiusSurface),
-        border: Border.all(color: t.line),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// The list's heading: what it shows in words ("Any date · All statuses") and the Filter button,
-/// tinted while any filter is on.
-class _ListHeader extends StatelessWidget {
-  const _ListHeader({required this.title, required this.summary, required this.activeCount, required this.onFilter});
-  final String title;
-  final String summary;
-  final int activeCount;
-  final VoidCallback onFilter;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    final theme = Theme.of(context);
-    final label = activeCount == 0 ? 'Filter' : 'Filter ($activeCount)';
-    final button = Semantics(
-      label: activeCount == 0 ? 'Filter' : 'Filter, $activeCount ${activeCount == 1 ? 'filter' : 'filters'} on',
-      button: true,
-      excludeSemantics: true,
-      child: activeCount == 0
-          ? TextButton.icon(onPressed: onFilter, icon: const Icon(Icons.tune_rounded, size: 18), label: Text(label))
-          : FilledButton.tonalIcon(onPressed: onFilter, icon: const Icon(Icons.tune_rounded, size: 18), label: Text(label)),
-    );
-    final text = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Semantics(header: true, child: Text(title.toUpperCase(), style: theme.textTheme.labelMedium?.copyWith(color: t.inkSecondary))),
-      const SizedBox(height: 2),
-      Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
-    ]);
-    // At large text the button goes under the words instead of squeezing them.
-    final large = MediaQuery.textScalerOf(context).scale(16) / 16 >= 1.4;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 8, 8),
-      child: large
-          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Padding(padding: const EdgeInsets.only(right: 8), child: text), button])
-          : Row(children: [Expanded(child: text), const SizedBox(width: 8), button]),
-    );
-  }
-}
-
-const _months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-
-/// The first day of the leave as a small calendar leaf ("22 / DEC"), so the list can be scanned by
-/// date. The full range is in the caption beside it.
-class _DateTile extends StatelessWidget {
-  const _DateTile({required this.iso});
-  final String iso;
-
-  @override
-  Widget build(BuildContext context) {
-    final d = DateTime.tryParse(iso);
-    if (d == null) return const SizedBox.shrink();
-    final t = EmployeeTokens.of(context);
-    final theme = Theme.of(context);
-    return ExcludeSemantics(
-      child: Container(
-        width: 44,
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        decoration: BoxDecoration(color: t.inset, borderRadius: BorderRadius.circular(EmployeeTokens.radiusControl), border: Border.all(color: t.line)),
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.3,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('${d.day}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, height: 1.1, color: t.ink)),
-            Text(_months[d.month - 1], style: theme.textTheme.labelSmall?.copyWith(color: t.inkSecondary, fontWeight: FontWeight.w600, letterSpacing: 0.4)),
-          ]),
-        ),
-      ),
-    );
-  }
-}
 
 /// Grey rows standing in for the list while it loads.
 class _RowsSkeleton extends StatelessWidget {
@@ -530,53 +436,3 @@ class _RowsSkeleton extends StatelessWidget {
       ]);
 }
 
-/// One application: date leaf, title with the status beside it, and the dates under both, so the
-/// caption gets the full width and never wraps after "3". At large text the status moves under the
-/// caption.
-class _LeaveRow extends StatelessWidget {
-  const _LeaveRow({required this.date, required this.title, required this.caption, required this.status, required this.onTap});
-  final String date;
-  final String title;
-  final String caption;
-  final EmployeeStatus status;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    final theme = Theme.of(context);
-    final large = MediaQuery.textScalerOf(context).scale(16) / 16 >= 1.4;
-    final chip = EmployeeStatusChip(status: status);
-    final titleText = Text(title, maxLines: large ? 3 : 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600));
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 72),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-          child: Row(children: [
-            _DateTile(iso: date),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                if (large)
-                  titleText
-                else
-                  Row(children: [
-                    Expanded(child: titleText),
-                    const SizedBox(width: 8),
-                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 140), child: chip),
-                  ]),
-                const SizedBox(height: 2),
-                Text(caption, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
-                if (large) ...[const SizedBox(height: 8), chip],
-              ]),
-            ),
-            const SizedBox(width: 4),
-            ExcludeSemantics(child: Icon(Icons.chevron_right_rounded, color: t.inkTertiary)),
-          ]),
-        ),
-      ),
-    );
-  }
-}

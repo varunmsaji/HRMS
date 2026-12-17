@@ -7,8 +7,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/permissions.dart';
 import '../../../core/nav/nav_entries.dart' show kPayrollInRelease;
-import '../../../core/format.dart';
-import '../../../core/status_words.dart';
 import '../../../core/theme/employee_theme_scope.dart';
 import '../../../core/time.dart';
 import '../../attendance/data/attendance_repository.dart';
@@ -27,16 +25,13 @@ import '../../auth/state/auth_controller.dart';
 import '../../leave/data/leave_repository.dart';
 import '../../leave/presentation/leave_application_detail_screen.dart';
 import '../../payroll/data/payroll_repository.dart' show PayslipSummary;
-import '../../payroll/presentation/payslip_screen.dart';
-import '../../payroll/presentation/pay_runs_screen.dart' show payrollRepositoryProvider;
 import '../state/home_providers.dart';
 import 'home_sections.dart' show showShiftSheet;
-import '../../../core/widgets/ui.dart' show initialsOf;
-import '../../shell/more_action.dart';
 import '../state/home_stats.dart';
 import '../../notifications/presentation/notification_bell.dart';
 import '../../notifications/state/unread_count.dart';
 import 'dashboard_design.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../../attendance/domain/face_reject_reasons.dart';
 
@@ -98,7 +93,7 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
 
     if (employeeId == null) {
       return Scaffold(
-        backgroundColor: Dd.canvas,
+        backgroundColor: Sp.canvas,
         body: SafeArea(child: Column(children: [_Header(onBell: () => context.push('/app/notifications'), onProfile: () => context.go('/app/me')), const Expanded(child: Center(child: Text('No employee record is linked to your account.')))])),
       );
     }
@@ -119,7 +114,6 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
     final monthDays = canViewAttendance ? ref.watch(homeMonthDaysProvider(key)).valueOrNull : null;
     final balancesAsync = canSeeLeave ? ref.watch(homeBalancesProvider(employeeId)) : null;
     final balances = balancesAsync?.valueOrNull;
-    final balancesFailed = balancesAsync != null && balancesAsync.hasError && balances == null;
     final leaveApps = canSeeLeave ? ref.watch(homeLeaveProvider(employeeId)).valueOrNull : null;
     final corrections = canViewAttendance ? ref.watch(homeSubmittedCorrectionsProvider(employeeId)).valueOrNull : null;
     final payslip = canSeePayslip ? ref.watch(homeLatestPayslipProvider(employeeId)).valueOrNull : null;
@@ -133,10 +127,10 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
     final attentionCount = pendingLeave.length + pendingCorrections.length;
 
     return Scaffold(
-      backgroundColor: Dd.canvas,
+      backgroundColor: Sp.canvas,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
-        // The dark header runs behind the status bar, so its icons are light.
-        value: SystemUiOverlayStyle.light,
+        // The header is white, so the status-bar icons are dark.
+        value: SystemUiOverlayStyle.dark,
         child: SafeArea(
           top: false,
           bottom: false,
@@ -153,14 +147,10 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
                 },
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
                   children: [
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Flexible(child: DdPill(label: _longDate(todayDate), background: const Color(0xFFE8EEF9), foreground: Dd.navy, icon: Icons.calendar_today_outlined)),
-                    ]),
-                    const SizedBox(height: 12),
-                    _Greeting(name: employee?.firstName, code: employee?.employeeCode, designation: profile?.designation, department: profile?.department),
-                    const SizedBox(height: 16),
+                    _Greeting(name: employee?.firstName, date: todayDate),
+                    const SizedBox(height: 20),
                     if (canViewAttendance && state != null)
                       _PunchCard(
                         state: state,
@@ -176,38 +166,21 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
                         onRetry: () => ref.invalidate(todayDataProvider(key)),
                       ),
                     if (canPunch && face?.valueOrNull != null && !face!.valueOrNull!.isEnrolled) ...[
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
                       FaceSetupCard(status: face.valueOrNull!, onChanged: () => ref.invalidate(homeFaceStatusProvider(employeeId))),
                     ],
                     if (approvalsWaiting != null && approvalsWaiting > 0) ...[
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
                       _ApprovalsCard(count: approvalsWaiting, onTap: () async {
                         await context.push('/app/approvals');
                         if (mounted) ref.invalidate(pendingApprovalsCountProvider);
                       }),
                     ],
-                    const SizedBox(height: 16),
-                    _tiles(
-                      context,
-                      balances: balances,
-                      balancesFailed: balancesFailed,
-                      onRetryBalances: () => ref.invalidate(homeBalancesProvider(employeeId)),
-                      pendingLeave: pendingLeave.length,
-                      pendingCorrections: pendingCorrections.length,
-                      known: leaveApps != null || corrections != null,
-                      monthDays: monthDays,
-                      todayDate: todayDate,
-                      payslip: payslip,
-                      showLeave: canSeeLeave,
-                      showHours: canViewAttendance,
-                      showPay: canSeePayslip,
-                    ),
-                    if (canViewAttendance && monthDays != null) ...[const SizedBox(height: 16), _monthCard(context, monthDays, todayDate)],
-                    if (attentionCount > 0) ...[const SizedBox(height: 20), _attention(context, pendingLeave, pendingCorrections, typeNames, attentionCount, zone)],
                     const SizedBox(height: 20),
-                    const Text('Quick Actions', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Dd.ink)),
+                    const Text('Quick Actions', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
                     const SizedBox(height: 10),
                     _quickActions(context, permissions, payslip, monthDays, todayDate, employeeId),
+                    if (attentionCount > 0) ...[const SizedBox(height: 20), _pendingCard(context, pendingLeave, pendingCorrections, typeNames, attentionCount)],
                   ],
                 ),
               ),
@@ -218,210 +191,6 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
     );
   }
 
-  // ---- tiles ----------------------------------------------------------------------------------
-
-  Widget _tiles(
-    BuildContext context, {
-    required List<LeaveBalance>? balances,
-    required bool balancesFailed,
-    required VoidCallback onRetryBalances,
-    required int pendingLeave,
-    required int pendingCorrections,
-    required bool known,
-    required List<AttendanceDay>? monthDays,
-    required String todayDate,
-    required PayslipSummary? payslip,
-    required bool showLeave,
-    required bool showHours,
-    required bool showPay,
-  }) {
-    String days(num n) => n == n.roundToDouble() ? '${n.toInt()}' : n.toStringAsFixed(1);
-    final left = balances?.fold<num>(0, (s, b) => s + b.balance);
-    final breakdown = balances == null || balances.isEmpty ? '—' : [for (final b in balances) '${_abbr(b.leaveTypeName)} ${days(b.balance)}'].join(' · ');
-
-    final pending = pendingLeave + pendingCorrections;
-    final pendingParts = [if (pendingLeave > 0) '$pendingLeave leave', if (pendingCorrections > 0) '$pendingCorrections correction'];
-
-    // Hours this week: worked vs what the week's day rows scheduled.
-    ({double worked, double target, double workedBefore, double targetBefore})? week;
-    if (monthDays != null) {
-      final t = DateTime.parse(todayDate);
-      final monday = DateTime.utc(t.year, t.month, t.day - (t.weekday - 1));
-      String iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-      final from = iso(monday), to = iso(monday.add(const Duration(days: 6)));
-      var worked = 0, target = 0, workedBefore = 0, targetBefore = 0;
-      for (final d in monthDays) {
-        if (d.attendanceDate.compareTo(from) < 0 || d.attendanceDate.compareTo(to) > 0) continue;
-        final w = d.workedMinutes ?? 0;
-        final s = (d.raw['scheduled_minutes'] as num?)?.toInt() ?? 0;
-        worked += w;
-        target += s;
-        if (d.attendanceDate.compareTo(todayDate) < 0) {
-          workedBefore += w;
-          targetBefore += s;
-        }
-      }
-      week = (worked: worked / 60, target: target / 60, workedBefore: workedBefore / 60, targetBefore: targetBefore / 60);
-    }
-    final pct = week == null || week.target == 0 ? null : (week.worked / week.target * 100).round();
-    final onTrack = week != null && week.workedBefore >= week.targetBefore;
-
-    final tiles = <Widget>[
-      if (showLeave)
-        DdStatTile(
-          icon: Icons.beach_access_outlined,
-          iconColor: Dd.navy,
-          iconBackground: const Color(0xFFE8EEF9),
-          badge: 'Paid',
-          badgeColor: Dd.ink,
-          badgeBackground: Colors.transparent,
-          value: left == null ? '—' : days(left),
-          unit: left == null ? null : 'days left',
-          caption: balancesFailed ? 'Couldn’t load · Tap to retry' : breakdown,
-          captionColor: balancesFailed ? Dd.red : Dd.muted,
-          onTap: balancesFailed ? onRetryBalances : () => context.push('/app/leave-balances'),
-        ),
-      if (showLeave || showHours)
-        DdStatTile(
-          icon: Icons.assignment_late_outlined,
-          iconColor: Dd.amberFg,
-          iconBackground: Dd.amberBg,
-          badge: 'Pending',
-          badgeColor: Dd.amberFg,
-          badgeBackground: Dd.amberBg,
-          value: known ? '$pending' : '—',
-          // Waiting on an approver, not on HR specifically, and not on the employee.
-          unit: known ? 'awaiting approval' : null,
-          caption: !known ? '—' : (pendingParts.isEmpty ? 'Nothing waiting' : pendingParts.join(' · ')),
-          captionColor: pendingParts.isEmpty ? Dd.muted : Dd.amberFg,
-          onTap: () => _openPending(context, hasLeave: pendingLeave > 0 || pendingCorrections == 0),
-        ),
-      if (showHours)
-        DdStatTile(
-          icon: Icons.schedule,
-          iconColor: Dd.navy,
-          iconBackground: const Color(0xFFE8EEF9),
-          badge: week == null ? 'This week' : (onTrack ? 'On track' : 'Behind'),
-          badgeColor: week == null ? Dd.muted : (onTrack ? Dd.green : Dd.red),
-          badgeBackground: Colors.transparent,
-          value: week == null ? '—' : week.worked.toStringAsFixed(1),
-          unit: week == null ? null : 'hrs',
-          caption: week == null || week.target == 0 ? 'No scheduled hours' : 'Target ${days(double.parse(week.target.toStringAsFixed(1)))}h · $pct% logged',
-          onTap: () => context.go('/app/attendance'),
-        ),
-      if (showPay)
-        DdStatTile(
-          icon: Icons.payments_outlined,
-          iconColor: Dd.green,
-          iconBackground: const Color(0xFFDCFCE7),
-          badge: payslip == null ? 'Payslip' : (payslip.status == 'PAID' ? 'Disbursed' : _title(payslip.status)),
-          badgeColor: Dd.green,
-          badgeBackground: Colors.transparent,
-          value: payslip == null ? '—' : formatInr(payslip.netMinor),
-          caption: payslip == null ? 'No payslip yet' : _payMonth(payslip.month),
-          action: payslip == null ? null : 'View',
-          onTap: payslip == null ? () => context.push('/app/me/payslips') : () => _openPayslip(payslip),
-        ),
-    ];
-    return _TwoColumnGrid(children: tiles);
-  }
-
-  // ---- attendance this month ------------------------------------------------------------------
-
-  Widget _monthCard(BuildContext context, List<AttendanceDay> days, String todayDate) {
-    final monthPrefix = todayDate.substring(0, 7);
-    final month = summariseMonth(days.where((d) => d.attendanceDate.startsWith(monthPrefix) && d.attendanceDate.compareTo(todayDate) <= 0), today: todayDate);
-    final total = month.total;
-    String pct(int n) => total == 0 ? '0%' : '${(n / total * 100).toStringAsFixed(n * 1000 % total == 0 ? 0 : 1)}%';
-    final presentPct = total == 0 ? 0 : (month.present / total * 100).round();
-    final segments = [
-      DdSegment('Present', month.present, Dd.navy),
-      DdSegment('On leave', month.onLeave, Dd.cyan),
-      DdSegment('Absent', month.absent, const Color(0xFFB91C1C)),
-      DdSegment('Other', month.other, const Color(0xFFE3E8F2)),
-    ];
-    final d = DateTime.parse(todayDate);
-    return DdCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Attendance this month', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Dd.ink)),
-              const SizedBox(height: 3),
-              Text('${_monthName(d.month)} ${d.year} · $total Working Days', style: const TextStyle(fontSize: 11.5, color: Dd.muted, fontWeight: FontWeight.w500)),
-            ]),
-          ),
-          DdPill(label: '$presentPct% Present', background: const Color(0xFFDCFCE7), foreground: Dd.green),
-        ]),
-        const SizedBox(height: 16),
-        Row(children: [
-          DdDonut(segments: segments, total: total),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Wrap(runSpacing: 12, spacing: 8, children: [
-              for (final s in segments) SizedBox(width: 118, child: _Legend(segment: s, percent: pct(s.count), singular: s.label == 'Present' || s.label == 'Absent' || s.label == 'Other')),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          decoration: BoxDecoration(color: const Color(0xFFEFF3FA), borderRadius: BorderRadius.circular(12)),
-          child: Row(children: [
-            const Icon(Icons.info_outline, size: 16, color: Dd.navy),
-            const SizedBox(width: 8),
-            Expanded(child: Text('${month.weeklyOffs} weekly offs · ${month.holidays} public ${month.holidays == 1 ? 'holiday' : 'holidays'}', style: const TextStyle(fontSize: 12, color: Dd.ink, fontWeight: FontWeight.w500))),
-            _HomeLink(label: 'View logs', onTap: () => context.go('/app/attendance')),
-          ]),
-        ),
-      ]),
-    );
-  }
-
-  // ---- needs attention ------------------------------------------------------------------------
-
-  Widget _attention(BuildContext context, List<LeaveApplication> leave, List<HomeCorrection> corrections, Map<String, String> typeNames, int count, String zone) {
-    final rows = <Widget>[
-      for (final a in leave)
-        DdAttentionRow(
-          icon: Icons.event_note_outlined,
-          iconColor: Dd.navy,
-          iconBackground: const Color(0xFFE8EEF9),
-          title: typeNames[a.leaveTypeId] ?? 'Leave',
-          badge: requestStatusLabel('SUBMITTED'),
-          badgeColor: Dd.amberFg,
-          badgeBackground: Dd.amberBg,
-          caption: [_range(a.startDate, a.endDate), if (a.totalDays != null) '${a.totalDays} ${a.totalDays == 1 ? 'day' : 'days'}', if (_ago(a.raw['submitted_at'] as String?) case final ago?) ago].join(' · '),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeThemeScope(child: LeaveApplicationDetailScreen(applicationId: a.id, initial: a)))),
-        ),
-      for (final c in corrections)
-        DdAttentionRow(
-          icon: Icons.edit_note,
-          iconColor: Dd.amberFg,
-          iconBackground: const Color(0xFFFFF4E0),
-          title: 'Attendance correction',
-          badge: requestStatusLabel('SUBMITTED'),
-          badgeColor: Dd.amberFg,
-          badgeBackground: Dd.amberBg,
-          caption: [c.title, if (c.caption != null) _shortDate(c.caption!), if (_ago(c.submittedAt) case final ago?) ago].join(' · '),
-          onTap: () => context.push('/app/regularizations/${c.id}'),
-        ),
-    ].take(3).toList();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        // These are the employee's own requests, waiting on an approver: nothing for them to do yet,
-        // so the heading says what they are waiting for (MOB-UX-006).
-        const Flexible(child: Text('Waiting for approval', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Dd.ink))),
-        const SizedBox(width: 8),
-        Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: Dd.amberBg, borderRadius: BorderRadius.circular(10)), child: Text('$count', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Dd.amberFg))),
-        const Spacer(),
-        Flexible(child: _HomeLink(label: 'View all ($count)', onTap: () => _openPending(context, hasLeave: leave.isNotEmpty))),
-      ]),
-      const SizedBox(height: 10),
-      for (final r in rows) Padding(padding: const EdgeInsets.only(bottom: 10), child: r),
-    ]);
-  }
-
   // ---- quick actions --------------------------------------------------------------------------
 
   /// Each shortcut does what its label says (MOB-UX-007): the leave and correction forms open
@@ -429,44 +198,41 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
   Widget _quickActions(BuildContext context, List<String> permissions, PayslipSummary? payslip, List<AttendanceDay>? monthDays, String todayDate, String employeeId) {
     final flagged = _lastFlaggedDay(monthDays, todayDate);
     final items = <Widget>[
-      if (permissions.contains(leaveApplicationSubmit))
-        DdQuickAction(
-          icon: Icons.flight_takeoff,
-          iconColor: const Color(0xFF0369A1),
-          iconBackground: const Color(0xFFE0F2FE),
-          title: 'Apply Leave',
-          subtitle: 'Pick dates and submit',
-          onTap: () => _applyLeave(employeeId),
-        ),
-      if (permissions.contains(attendanceRegularizationRequest))
-        DdQuickAction(
-          icon: Icons.history_toggle_off,
-          iconColor: Dd.navy,
-          iconBackground: const Color(0xFFE3E8FB),
-          title: 'Correction',
-          subtitle: flagged == null ? 'Fix a missed punch' : 'Fix ${_shortDate(flagged.attendanceDate)}',
-          onTap: () => _raiseCorrection(employeeId, flagged),
-        ),
-      if (widget.payroll && permissions.contains(payrollPayslipViewOwn))
-        DdQuickAction(
-          icon: Icons.receipt_long_outlined,
-          iconColor: Dd.green,
-          iconBackground: const Color(0xFFDCFCE7),
-          title: 'Payslips',
-          subtitle: payslip == null ? 'All your payslips' : 'View ${_payMonth(payslip.month, withYear: false)} slip',
-          onTap: () => payslip == null ? context.push('/app/me/payslips') : _openPayslip(payslip),
-        ),
-      if (permissions.contains(attendanceView))
-        DdQuickAction(
-          icon: Icons.calendar_month_outlined,
-          iconColor: Dd.navy,
-          iconBackground: const Color(0xFFE8EEF9),
-          title: 'My Calendar',
-          subtitle: 'Shifts, leave and holidays',
-          onTap: () => context.push('/app/me/calendar'),
-        ),
+      if (permissions.contains(leaveApplicationSubmit)) SpQuickAction(icon: Icons.event_available_outlined, label: 'Apply leave', onTap: () => _applyLeave(employeeId)),
+      if (widget.payroll && permissions.contains(payrollPayslipViewOwn)) SpQuickAction(icon: Icons.receipt_long_outlined, label: 'Payslips', onTap: () => context.go('/app/me/payslips')),
+      if (permissions.contains(attendanceView)) SpQuickAction(icon: Icons.calendar_month_outlined, label: 'Attendance calendar', onTap: () => context.push('/app/me/calendar')),
+      if (permissions.contains(attendanceRegularizationRequest)) SpQuickAction(icon: Icons.edit_calendar_outlined, label: 'Regularize', onTap: () => _raiseCorrection(employeeId, flagged)),
     ];
     return _TwoColumnGrid(children: items);
+  }
+
+  Widget _pendingCard(BuildContext context, List<LeaveApplication> leave, List<HomeCorrection> corrections, Map<String, String> typeNames, int count) {
+    final rows = <Widget>[
+      for (final a in leave)
+        SpPendingRow(
+          title: 'Leave request',
+          caption: '${typeNames[a.leaveTypeId] ?? 'Leave'} • ${_range(a.startDate, a.endDate)}',
+          status: 'Pending',
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeThemeScope(child: LeaveApplicationDetailScreen(applicationId: a.id, initial: a)))),
+        ),
+      for (final c in corrections)
+        SpPendingRow(
+          title: 'Attendance regularization',
+          caption: [c.title, if (c.caption != null) _shortDate(c.caption!)].join(' • '),
+          status: 'Pending',
+          onTap: () => context.push('/app/regularizations/${c.id}'),
+        ),
+    ].take(3).toList();
+    return SpCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('Pending for you', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Sp.ink)),
+          InkWell(onTap: () => _openPending(context, hasLeave: leave.isNotEmpty), child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('View all', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Sp.primary)))),
+        ]),
+        for (var i = 0; i < rows.length; i++) ...[if (i > 0) const Divider(height: 1, color: Sp.divider), rows[i]],
+      ]),
+    );
   }
 
   /// The latest past day this month that the server flagged as needing a correction (a missing
@@ -506,15 +272,6 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
     }
   }
 
-  void _openPayslip(PayslipSummary p) => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => EmployeeThemeScope(
-          child: PayslipScreen(
-            title: 'Payslip · ${formatPayMonth(p.month)}',
-            load: () => ref.read(payrollRepositoryProvider).getMyPayslip(p.payRunId),
-          ),
-        ),
-      ));
-
   /// "9:30 am – 6:30 pm" for the shift pill, or null when the profile has no shift hours.
   static String? _shiftLabel(HomeWorkProfile? profile) {
     final start = formatHhmm12(profile?.shiftStart), end = formatHhmm12(profile?.shiftEnd);
@@ -524,27 +281,7 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
   // ---- formatting helpers ---------------------------------------------------------------------
 
   static const _mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  static const _moFull = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  static String _monthName(int m) => _moFull[m - 1];
 
-  static String _abbr(String name) => name.trim().length <= 3 ? name.trim() : name.trim().substring(0, 3);
-  static String _title(String s) => s.isEmpty ? s : s[0] + s.substring(1).toLowerCase();
-
-  /// "2026-09" -> "Sept 2026" (or "Sept" without the year).
-  static String _payMonth(String month, {bool withYear = true}) {
-    final parts = month.split('-');
-    final m = int.tryParse(parts.length > 1 ? parts[1] : '');
-    if (m == null || m < 1 || m > 12) return month;
-    final full = _moFull[m - 1];
-    final name = m == 9 ? 'Sept' : (full.length <= 4 ? full : full.substring(0, 3));
-    return withYear ? '$name ${parts[0]}' : name;
-  }
-
-  static String _longDate(String iso) {
-    const wd = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    final d = DateTime.parse(iso);
-    return '${wd[d.weekday - 1]}, ${d.day} ${_mo[d.month - 1]} ${d.year}';
-  }
 
   static String _shortDate(String iso) {
     final d = DateTime.tryParse(iso);
@@ -560,15 +297,6 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
     return '${s.day} ${_mo[s.month - 1]} – ${e.day} ${_mo[e.month - 1]}';
   }
 
-  static String? _ago(String? iso) {
-    final t = DateTime.tryParse(iso ?? '');
-    if (t == null) return null;
-    final d = DateTime.now().toUtc().difference(t.toUtc());
-    if (d.isNegative || d.inMinutes < 1) return 'just now';
-    if (d.inHours < 1) return '${d.inMinutes}m ago';
-    if (d.inDays < 1) return '${d.inHours}h ago';
-    return '${d.inDays}d ago';
-  }
 }
 
 /// Two equal columns whose rows are exactly as tall as their content. Unlike a [GridView] with a
@@ -598,100 +326,59 @@ class _TwoColumnGrid extends StatelessWidget {
 class _Header extends StatelessWidget {
   const _Header({required this.onBell, required this.onProfile, this.name});
   final VoidCallback onBell;
-
-  /// Opens the Profile tab: the avatar looks like "me", so it goes to me (MOB-UX-004). Settings
-  /// and tools are behind the labelled More button beside it.
   final VoidCallback onProfile;
-
-  /// The signed-in employee's name, for the avatar's initials; a person glyph until it is known.
   final String? name;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Dd.navy, Color(0xFF123A8F)]),
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
-          boxShadow: [BoxShadow(color: Color(0x330A1F5C), blurRadius: 12, offset: Offset(0, 4))],
-        ),
-        // Own SafeArea so the dark bar paints behind the status bar instead of leaving a light strip.
+        decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x14000000), blurRadius: 3, offset: Offset(0, 1))]),
         child: SafeArea(
           bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-            child: Row(children: [
-              Container(
-                width: 40,
-                height: 40,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-                child: const Image(image: AssetImage('assets/brand/krewoxa-mark.png'), semanticLabel: 'Krewoxa'),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('Krewoxa', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white, height: 1.1))),
-              NotificationBell(onPressed: onBell, color: Colors.white),
-              const MoreAction(onDark: true),
-              // A 48 dp button with a name, not a bare tappable picture (MOB-UX-037).
-              IconButton(
-                onPressed: onProfile,
-                tooltip: 'My profile',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                icon: CircleAvatar(
-                  radius: 19,
-                  backgroundColor: Colors.white,
-                  child: name == null || name!.trim().isEmpty
-                      ? const Icon(Icons.person, size: 20, color: Dd.navy)
-                      : Text(initialsOf(name!), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Dd.navy)),
+          child: SizedBox(
+            height: 56,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(color: Colors.white, border: Border.all(color: const Color(0xFFDBEAFE)), borderRadius: BorderRadius.circular(8)),
+                  child: const Image(image: AssetImage('assets/brand/krewoxa-mark.png'), semanticLabel: 'Krewoxa'),
                 ),
-              ),
-            ]),
+                const SizedBox(width: 10),
+                const Expanded(child: Text('Krewoxa', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: Sp.ink))),
+                NotificationBell(onPressed: onBell, color: const Color(0xFF475569)),
+              ]),
+            ),
           ),
         ),
       );
 }
 
 class _Greeting extends StatelessWidget {
-  const _Greeting({this.name, this.code, this.designation, this.department});
+  const _Greeting({this.name, required this.date});
   final String? name;
-  final String? code;
-  final String? designation;
-  final String? department;
+  final String date;
+
+  static String _salutation() {
+    final h = DateTime.now().hour;
+    return h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
+  }
+
+  static String _dateLine(String iso) {
+    const wd = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final d = DateTime.parse(iso);
+    return '${wd[d.weekday - 1]}, ${mo[d.month - 1]} ${d.day}, ${d.year}';
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final sub = [code, designation, department].whereType<String>().where((e) => e.isNotEmpty).join(' · ');
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text.rich(TextSpan(children: [
-        const TextSpan(text: "Here's your workday, "),
-        if (name != null) TextSpan(text: name, style: const TextStyle(color: Dd.blue)),
-        const TextSpan(text: '.'),
-      ]), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: Dd.navy, height: 1.2)),
-      if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: const TextStyle(fontSize: 12.5, color: Dd.muted, fontWeight: FontWeight.w500))],
-    ]);
-  }
-}
-
-class _Legend extends StatelessWidget {
-  const _Legend({required this.segment, required this.percent, required this.singular});
-  final DdSegment segment;
-  final String percent;
-  final bool singular;
-
-  @override
-  Widget build(BuildContext context) {
-    final n = segment.count;
-    final label = segment.label == 'On leave' ? 'On leave' : segment.label;
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.only(top: 4), child: Container(width: 8, height: 8, decoration: BoxDecoration(color: segment.color, shape: BoxShape.circle))),
-      const SizedBox(width: 6),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$n ${n == 1 ? 'Day' : 'Days'}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Dd.ink)),
-          Text('$label ($percent)', style: const TextStyle(fontSize: 11, color: Dd.muted, fontWeight: FontWeight.w500)),
-        ]),
-      ),
-    ]);
-  }
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(name == null || name!.isEmpty ? _salutation() : '${_salutation()}, $name', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: Sp.ink, height: 1.25)),
+        const SizedBox(height: 2),
+        Text(_dateLine(date), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Sp.slate500)),
+      ]);
 }
 
 /// Rebuilds [builder] every second while [running]; otherwise builds once.
@@ -780,124 +467,105 @@ class _PunchCard extends StatelessWidget {
     return ins.isEmpty ? null : formatClock24(ins.first, zone);
   }
 
-  /// The clock, remaining time and progress bar. Only this part rebuilds each second, and only
-  /// while punched in; the rest of Home stays still (audit MOB-UX-023).
-  Widget _worked(BuildContext context) {
-    final loading = state.kind == TodayStateKind.loading;
-    final secs = _workedSeconds();
-    final scheduled = (state.day?.raw['scheduled_minutes'] as num?)?.toInt();
-    final remainingMin = scheduled == null ? null : (scheduled - secs ~/ 60).clamp(0, scheduled);
-    final progress = scheduled == null || scheduled == 0 ? 0.0 : (secs / 60 / scheduled).clamp(0.0, 1.0);
-    String two(int n) => n.toString().padLeft(2, '0');
-    final clock = '${two(secs ~/ 3600)}:${two(secs % 3600 ~/ 60)}:${two(secs % 60)}';
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('WORKED TODAY', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Dd.muted, letterSpacing: 0.6)),
-            const SizedBox(height: 4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                Text(loading ? '--:--:--' : clock, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Dd.navy, fontFeatures: [FontFeature.tabularFigures()])),
-                const SizedBox(width: 6),
-                const Text('hrs', style: TextStyle(fontSize: 13, color: Dd.blue, fontWeight: FontWeight.w600)),
-              ]),
-            ),
-          ]),
-        ),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          const Text('Remaining', style: TextStyle(fontSize: 11.5, color: Dd.muted, fontWeight: FontWeight.w500)),
-          Text(remainingMin == null ? '—' : '${remainingMin ~/ 60}h ${remainingMin % 60}m', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Dd.blue)),
-        ]),
-      ]),
-      const SizedBox(height: 14),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: LinearProgressIndicator(value: progress, minHeight: 6, backgroundColor: const Color(0xFFE3E8F2), valueColor: const AlwaysStoppedAnimation(Dd.navy)),
-      ),
-    ]);
-  }
-
   @override
   Widget build(BuildContext context) {
     final kind = state.kind;
     final loading = kind == TodayStateKind.loading;
 
-    final (Color dot, String status) = switch (kind) {
-      TodayStateKind.punchedIn => (Dd.green, 'Punched in${_since() == null ? '' : ' · Since ${_since()}'}'),
-      TodayStateKind.punchedOut => (Dd.muted, 'Punched out${state.lastPunch == null ? '' : ' · ${formatClock24(state.lastPunch!.punchTime, zone)}'}'),
-      TodayStateKind.notPunchedIn || TodayStateKind.noData => (Dd.amberFg, 'Not punched in'),
-      TodayStateKind.onLeave => (Dd.cyan, 'On leave today'),
-      TodayStateKind.notWorkingDay => (Dd.muted, 'Not a working day'),
-      TodayStateKind.loading => (Dd.muted, 'Checking today…'),
-      TodayStateKind.calculating => (Dd.amberFg, 'Updating your day…'),
-      _ => (Dd.muted, 'Status unavailable'),
+    final status = switch (kind) {
+      TodayStateKind.punchedIn => 'Punched in${_since() == null ? '' : ' · Since ${_since()}'}',
+      TodayStateKind.punchedOut => 'Punched out${state.lastPunch == null ? '' : ' · ${formatClock24(state.lastPunch!.punchTime, zone)}'}',
+      TodayStateKind.notPunchedIn || TodayStateKind.noData => 'Not punched in',
+      TodayStateKind.onLeave => 'On leave today',
+      TodayStateKind.notWorkingDay => 'Not a working day',
+      TodayStateKind.loading => 'Checking today…',
+      TodayStateKind.calculating => 'Updating your day…',
+      _ => 'Status unavailable',
     };
+    final dot = kind == TodayStateKind.punchedIn ? Sp.green : (kind == TodayStateKind.notPunchedIn || kind == TodayStateKind.noData || kind == TodayStateKind.calculating ? Sp.amber : Sp.slate400);
 
     final dir = state.likely == LikelyPunch.punchOut ? 'OUT' : 'IN';
     final other = dir == 'IN' ? 'OUT' : 'IN';
-    final caption = state.likely == LikelyPunch.punchOut ? 'Punch out when you finish your shift' : 'Punch in to start your shift';
 
-    return DdCard(
-      padding: const EdgeInsets.all(18),
-      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFEAF2FF), Colors.white], stops: [0, 0.6]),
+    final today = data?.today ?? businessToday(zone);
+    final ins = [for (final p in data?.punches ?? const <Punch>[]) if (p.direction == 'IN' && dateInZone(p.punchTime, zone) == today) p.punchTime]..sort();
+    final clockedIn = ins.isEmpty ? '—' : formatClockTime(ins.first, zone, withZone: false).toUpperCase();
+
+    return SpCard(
+      padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // A Wrap, not a fixed 3:2 split: the status and the shift each keep the width they need, and
-        // when both do not fit on one line the shift drops below instead of being cut off with "…".
-        // The dot belongs to the status, so it stays beside it when they wrap.
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 9, height: 9, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-              const SizedBox(width: 8),
-              Flexible(child: Text(status, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Dd.green).copyWith(color: dot == Dd.green ? Dd.green : Dd.ink))),
-            ]),
-            if (shift != null)
-              DdPill(label: 'Shift $shift', background: const Color(0xFFDCE8FB), foreground: Dd.navy, onTap: onShiftTap, tapHint: 'Shows your shift details'),
-          ],
-        ),
+        Builder(builder: (context) {
+          final label = Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            const Flexible(child: Text("TODAY'S SHIFT", maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: Sp.slate500))),
+          ]);
+          final pill = shift == null
+              ? null
+              : Semantics(
+                  button: onShiftTap != null,
+                  hint: 'Shows your shift details',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: onShiftTap,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(999)),
+                      child: Text(shift!.toUpperCase(), maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
+                    ),
+                  ),
+                );
+          // Large text: the label and the hours cannot share a line, so the hours drop below it
+          // rather than being cut off.
+          if (MediaQuery.textScalerOf(context).scale(12) > 15 || pill == null) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [label, if (pill != null) ...[const SizedBox(height: 6), FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: pill)]]);
+          }
+          return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Flexible(child: label), const SizedBox(width: 8), pill]);
+        }),
         if (kind == TodayStateKind.unavailable)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded, size: 18), label: const Text('Try again')),
-          ),
-        const SizedBox(height: 18),
-        _Ticking(running: kind == TodayStateKind.punchedIn, builder: _worked),
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded, size: 18), label: const Text('Try again'))),
         if (canPunch) ...[
           const SizedBox(height: 16),
           Consumer(builder: (context, ref, _) {
             final punch = ref.watch(punchControllerProvider);
             final busy = punch.plainBusy || punch.faceBusy;
             final enabled = faceKnown && !busy && !loading;
-            final label = '${punch.faceRequired && dir == 'IN' ? 'Face punch' : 'Punch'} ${dir == 'IN' ? 'in' : 'out'}';
+            final label = dir == 'IN' ? 'Mark Attendance' : 'Punch out';
             return Column(children: [
               SizedBox(
                 width: double.infinity,
-                height: 50,
+                height: 52,
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: Dd.navy, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  style: FilledButton.styleFrom(backgroundColor: Sp.primary, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   onPressed: enabled ? () => onPunch(dir) : null,
-                  icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Icon(dir == 'IN' ? Icons.login_rounded : Icons.logout_rounded, size: 20),
+                  icon: busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Icon(dir == 'IN' ? Icons.fingerprint : Icons.logout_rounded, size: 22),
                   label: Text(busy ? (punch.faceBusy ? 'Verifying…' : 'Recording punch…') : label),
                 ),
               ),
-              // The other direction stays one tap away, as on the Attendance tab: if today's state
-              // is wrong (a forgotten punch-out), Home must not offer only the wrong one
-              // (audit MOB-UX-020).
+              // The other direction stays one tap away: a forgotten punch-out must not leave Home
+              // offering only the wrong one (audit MOB-UX-020).
               if (!loading)
                 TextButton(
                   onPressed: enabled ? () => onPunch(other) : null,
-                  child: Text('${punch.faceRequired && other == 'IN' ? 'Face punch' : 'Punch'} ${other == 'IN' ? 'in' : 'out'} instead'),
+                  child: Text('${punch.faceRequired && other == 'IN' ? 'Face punch' : 'Punch'} ${other == 'IN' ? 'in' : 'out'} instead', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
-              Text(faceKnown ? caption : 'Checking your punch options…', style: const TextStyle(fontSize: 12, color: Dd.ink, fontWeight: FontWeight.w500)),
             ]);
           }),
         ],
+        const SizedBox(height: 4),
+        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: SpStat(icon: Icons.login, label: 'Clocked-in', value: loading ? '--' : clockedIn)),
+          const SizedBox(width: 12),
+          Expanded(child: _Ticking(running: kind == TodayStateKind.punchedIn, builder: (_) {
+            final secs = _workedSeconds();
+            String two(int n) => n.toString().padLeft(2, '0');
+            return SpStat(icon: Icons.timer_outlined, label: 'Working hours today', value: loading ? '--' : '${two(secs ~/ 3600)}h ${two(secs % 3600 ~/ 60)}m');
+          })),
+        ]),
+        const SizedBox(height: 10),
+        Text(status, style: const TextStyle(fontSize: 12, color: Sp.slate500, fontWeight: FontWeight.w500)),
       ]),
     );
   }
@@ -1080,22 +748,3 @@ class _ApprovalsCard extends StatelessWidget {
   }
 }
 
-/// A text link on Home ("View logs", "View all"): a real button with a 48 dp touch target, so it is
-/// easy to hit and is announced as a button (MOB-UX-037).
-class _HomeLink extends StatelessWidget {
-  const _HomeLink({required this.label, required this.onTap});
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(
-          foregroundColor: Dd.navy,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-        ),
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-      );
-}

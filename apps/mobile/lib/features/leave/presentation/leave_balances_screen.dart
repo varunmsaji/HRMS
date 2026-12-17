@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_error.dart';
 import '../../../core/auth/permissions.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/presentation/widgets/auth_form_field.dart';
 import '../../auth/state/auth_controller.dart';
@@ -194,7 +195,7 @@ class _LeaveBalancesScreenState extends ConsumerState<LeaveBalancesScreen> {
     final scheme = Theme.of(context).colorScheme;
     final canAdjust = (ref.watch(authControllerProvider).user?.permissions ?? const <String>[]).contains(leaveBalanceAdjust);
     return Scaffold(
-      appBar: AppBar(title: const Text('Leave Balances')),
+      appBar: AppBar(title: const Text('Leave balances', style: TextStyle(fontSize: 18))),
       body: Column(
               children: [
                 if (_canPick)
@@ -240,23 +241,51 @@ class _LeaveBalancesScreenState extends ConsumerState<LeaveBalancesScreen> {
                               height: 320,
                               child: StateMessage(icon: Icons.beach_access_outlined, title: 'No balances yet', message: 'No balance-backed leave types configured yet.'),
                             ),
+                          if (_balances.isNotEmpty) ...[
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
+                              child: Row(children: [
+                                Expanded(
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    const Text('TOTAL AVAILABLE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.8, color: Sp.slate500)),
+                                    const SizedBox(height: 4),
+                                    Text.rich(TextSpan(children: [
+                                      TextSpan(text: '${_balances.fold<num>(0, (a, b) => a + b.balance)}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Sp.ink)),
+                                      const TextSpan(text: '  days', style: TextStyle(fontSize: 14, color: Sp.slate500)),
+                                    ])),
+                                    Text('Across ${_balances.length} leave ${_balances.length == 1 ? 'category' : 'categories'}', style: const TextStyle(fontSize: 12, color: Sp.slate500)),
+                                  ]),
+                                ),
+                                Container(width: 40, height: 40, decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.event_available, color: Sp.primary)),
+                              ]),
+                            ),
+                            const SizedBox(height: 16),
+                            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                              const Text('LEAVE CATEGORIES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.8, color: Sp.slate500)),
+                              Text('${_balances.length} types', style: const TextStyle(fontSize: 12, color: Sp.slate500)),
+                            ]),
+                            const SizedBox(height: 8),
+                          ],
                           for (final balance in _balances)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: AppCard(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   Row(children: [
-                                    const IconBadge(icon: Icons.beach_access_rounded, size: 40),
+                                    Container(width: 36, height: 36, decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.beach_access_outlined, size: 20, color: Sp.primary)),
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                        Text(balance.leaveTypeName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                                        Text(balance.leaveTypeCode, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                                        Text(balance.leaveTypeName, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Sp.ink)),
+                                        Text(balance.leaveTypeCode, style: const TextStyle(fontSize: 12, color: Sp.slate500)),
                                       ]),
                                     ),
                                     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                                      Text('${balance.balance}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
-                                      if (balance.reservedBalance != 0) Text('${balance.reservedBalance} reserved', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                                      Text('${balance.balance}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 22, color: Sp.ink)),
+                                      Text(balance.reservedBalance != 0 ? '${balance.reservedBalance} reserved' : 'days left', style: const TextStyle(fontSize: 11, color: Sp.slate500)),
                                     ]),
                                   ]),
                                   if (canAdjust)

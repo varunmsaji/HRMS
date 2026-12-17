@@ -3,7 +3,7 @@ import 'package:printing/printing.dart';
 
 import '../../../core/api/api_error.dart';
 import '../../../core/format.dart';
-import '../../../core/theme/app_theme.dart' show AppBrand;
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../data/payroll_repository.dart';
 import 'payslip_pdf.dart';
@@ -68,12 +68,30 @@ class _PayslipScreenState extends State<PayslipScreen> {
     final p = _payslip;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: Text(p == null ? widget.title : '${widget.title} · ${formatPayMonth(p.month)}', style: const TextStyle(fontSize: 18)),
+        centerTitle: true,
         actions: [
-          if (p != null) IconButton(tooltip: 'Share / save as PDF', icon: const Icon(Icons.picture_as_pdf_outlined), onPressed: _share),
+          if (p != null) IconButton(tooltip: 'Share / save as PDF', icon: const Icon(Icons.download_outlined, color: Sp.primary), onPressed: _share),
           if (p != null) IconButton(tooltip: 'Print', icon: const Icon(Icons.print_outlined), onPressed: _print),
         ],
       ),
+      bottomNavigationBar: p == null
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Sp.border))),
+                child: SizedBox(
+                  height: 52,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: Sp.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                    onPressed: _share,
+                    icon: const Icon(Icons.download, size: 20),
+                    label: const Text('Download PDF', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ),
+            ),
       body: _loading
           ? const ListSkeleton(count: 4)
           : _error != null
@@ -95,49 +113,50 @@ class PayslipView extends StatelessWidget {
   final Payslip payslip;
 
   Widget _fact(BuildContext context, String label, String? value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(flex: 4, child: Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))),
+          Expanded(flex: 4, child: Text(label, style: const TextStyle(fontSize: 14, color: Sp.slate500))),
           Expanded(
             flex: 5,
-            child: Text((value == null || value.isEmpty) ? '—' : value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: Text((value == null || value.isEmpty) ? '—' : value, textAlign: TextAlign.end, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Sp.ink)),
           ),
         ]),
       );
 
-  Widget _lines(BuildContext context, String title, List<PayslipLine> rows, int total,
-      {bool showFull = false, Tone tone = Tone.neutral, IconData icon = Icons.list_alt_rounded}) {
-    final scheme = Theme.of(context).colorScheme;
+  Widget _card({required Widget child, EdgeInsets padding = const EdgeInsets.all(16)}) => Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
+        child: child,
+      );
+
+  Widget _lines(BuildContext context, String title, List<PayslipLine> rows, int total, {bool showFull = false}) {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: AppCard(
+      child: _card(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            IconBadge(icon: icon, tone: tone, size: 32),
-            const SizedBox(width: 10),
-            Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-          ]),
+          Text(title.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: Sp.slate500)),
           const SizedBox(height: 10),
-          if (rows.isEmpty) Text('None', style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (rows.isEmpty) const Text('None', style: TextStyle(color: Sp.slate500)),
           for (final r in rows)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
+              padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(r.componentName),
-                    if (r.note != null) Text(r.note!, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                    Text(r.componentName, style: const TextStyle(fontSize: 14, color: Color(0xFF334155))),
+                    if (r.note != null) Text(r.note!, style: const TextStyle(fontSize: 12, color: Sp.slate500)),
                     if (showFull && r.fullMonthlyMinor != null && r.fullMonthlyMinor != r.amountMinor)
-                      Text('Full month ${formatInr(r.fullMonthlyMinor!)}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                      Text('Full month ${formatInr(r.fullMonthlyMinor!)}', style: const TextStyle(fontSize: 12, color: Sp.slate500)),
                   ]),
                 ),
-                Text(formatInr(r.amountMinor), style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(formatInr(r.amountMinor), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Sp.ink)),
               ]),
             ),
-          Divider(color: scheme.outlineVariant),
+          const Divider(color: Sp.border),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Text('Total', style: TextStyle(fontWeight: FontWeight.w700)),
-            Text(formatInr(total), style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(title.startsWith('Employer') ? 'Total' : 'Total $title', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Sp.ink)),
+            Text(formatInr(total), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Sp.ink)),
           ]),
         ]),
       ),
@@ -147,7 +166,6 @@ class PayslipView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = payslip;
-    final scheme = Theme.of(context).colorScheme;
     final employerTotal = p.employerContributions.fold<int>(0, (s, l) => s + l.amountMinor);
     final paidBy = p.paymentMode == 'BANK' ? '${p.bankName ?? 'Bank'} ····${p.accountLast4 ?? ''}' : p.paymentMode;
     return ListView(
@@ -166,40 +184,35 @@ class PayslipView extends StatelessWidget {
               ]),
             ),
           ),
-        // Net-pay hero.
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [AppBrand.navy, Color(0xFF1E3A8A)]),
-          ),
+        _card(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p.legalEntityName ?? p.companyName ?? '', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            Text('Payslip for ${formatPayMonth(p.month)}${p.isFinal ? '' : ' (preview)'}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 14),
-            const Text('Net pay', style: TextStyle(color: Colors.white70, fontSize: 13)),
-            const SizedBox(height: 2),
-            Text(formatInr(p.netMinor), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
-            if (p.netInWords.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(p.netInWords, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            ],
-            const SizedBox(height: 14),
             Row(children: [
-              _heroStat('Gross', formatInr(p.grossMinor)),
-              const SizedBox(width: 24),
-              _heroStat('Deductions', formatInr(p.deductionsMinor)),
+              Expanded(child: Text(p.legalEntityName ?? p.companyName ?? 'Net pay', style: const TextStyle(fontSize: 14, color: Sp.slate500))),
+              SpChip(label: p.isFinal ? 'Paid' : 'Draft'),
             ]),
+            const SizedBox(height: 4),
+            const Text('Net pay', style: TextStyle(fontSize: 14, color: Sp.slate500)),
+            Text(formatInr(p.netMinor), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700, color: Sp.ink, letterSpacing: -0.5)),
+            if (p.netInWords.isNotEmpty) Text(p.netInWords, style: const TextStyle(fontSize: 12, color: Sp.slate500)),
+            const SizedBox(height: 6),
+            Text('Payslip for ${formatPayMonth(p.month)}${p.isFinal ? '' : ' (preview)'}', style: const TextStyle(fontSize: 12, color: Sp.slate500)),
+            Text('Paid on ${p.payDate}', style: const TextStyle(fontSize: 12, color: Sp.slate500)),
           ]),
         ),
-        if (p.legalEntityAddress != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(p.legalEntityAddress!, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-          ),
         const SizedBox(height: 12),
-        AppCard(
+        _card(
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+            Text.rich(TextSpan(children: [const TextSpan(text: 'Days Paid: ', style: TextStyle(color: Color(0xFF475569))), TextSpan(text: '${p.paidDays}', style: const TextStyle(fontWeight: FontWeight.w700, color: Sp.ink))]), style: const TextStyle(fontSize: 14)),
+            Container(width: 1, height: 20, color: Sp.border),
+            Text.rich(TextSpan(children: [const TextSpan(text: 'LOP: ', style: TextStyle(color: Color(0xFF475569))), TextSpan(text: '${p.lopDays} days', style: const TextStyle(fontWeight: FontWeight.w700, color: Sp.ink))]), style: const TextStyle(fontSize: 14)),
+          ]),
+        ),
+        _lines(context, 'Earnings', p.earnings, p.grossMinor, showFull: true),
+        _lines(context, 'Deductions', p.deductions, p.deductionsMinor),
+        if (p.employerContributions.isNotEmpty)
+          _lines(context, 'Employer contributions (not part of net pay)', p.employerContributions, employerTotal),
+        const SizedBox(height: 12),
+        _card(
           child: Column(children: [
             _fact(context, 'Employee', p.employeeName),
             _fact(context, 'Employee code', p.employeeCode),
@@ -211,20 +224,14 @@ class PayslipView extends StatelessWidget {
             if (p.esiIpNumber != null) _fact(context, 'ESI IP number', p.esiIpNumber),
             _fact(context, 'Paid by', paidBy),
             _fact(context, 'Days in month', '${p.daysInMonth}'),
-            _fact(context, 'Paid days', p.paidDays),
-            _fact(context, 'Loss of pay days', p.lopDays),
             _fact(context, 'Pay date', p.payDate),
           ]),
         ),
-        _lines(context, 'Earnings', p.earnings, p.grossMinor, showFull: true, tone: Tone.success, icon: Icons.south_west_rounded),
-        _lines(context, 'Deductions', p.deductions, p.deductionsMinor, tone: Tone.danger, icon: Icons.north_east_rounded),
-        if (p.employerContributions.isNotEmpty)
-          _lines(context, 'Employer contributions (not part of net pay)', p.employerContributions, employerTotal, tone: Tone.info, icon: Icons.account_balance_rounded),
         if (p.leaveBalances.isNotEmpty) ...[
           const SizedBox(height: 12),
-          AppCard(
+          _card(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Leave balance on ${p.periodEnd}', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text('Leave balance on ${p.periodEnd}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Sp.ink)),
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final b in p.leaveBalances) StatusChip(label: '${b.name}: ${b.balance}', tone: Tone.accent, dot: false),
@@ -233,13 +240,8 @@ class PayslipView extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 16),
-        Center(child: Text('This is a computer-generated payslip and does not need a signature.', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant), textAlign: TextAlign.center)),
+        Center(child: Text('This is a computer-generated payslip and does not need a signature.', style: TextStyle(fontSize: 11, color: Sp.slate500), textAlign: TextAlign.center)),
       ],
     );
   }
-
-  Widget _heroStat(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 11)),
-        Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-      ]);
 }

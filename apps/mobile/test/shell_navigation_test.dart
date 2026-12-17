@@ -23,7 +23,8 @@ GoRouter _router({String start = '/app/attendance'}) => GoRouter(
             ]),
             StatefulShellBranch(routes: [GoRoute(path: '/app/attendance', builder: (_, __) => const Text('ATTENDANCE PAGE'))]),
             StatefulShellBranch(routes: [GoRoute(path: '/app/leave-applications', builder: (_, __) => const Text('LEAVE PAGE'))]),
-            StatefulShellBranch(routes: [GoRoute(path: '/app/me', builder: (_, __) => const Text('PROFILE PAGE'))]),
+            StatefulShellBranch(routes: [GoRoute(path: '/app/me/payslips', builder: (_, __) => const Text('PAYSLIPS PAGE'))]),
+            StatefulShellBranch(routes: [GoRoute(path: '/app/more', builder: (_, __) => const Text('MORE PAGE'))]),
           ],
         ),
       ],
@@ -54,12 +55,12 @@ void main() {
   group('employee surface', () {
     const employee = [attendancePunch, attendanceView];
 
-    testWidgets('has the shared tab icons: home, fingerprint, event_available, account circle', (tester) async {
+    testWidgets('has the shared tab icons: home, schedule, event_available, receipt, more', (tester) async {
       await _pump(tester, employee);
       final icons = [for (final d in _bar(tester).destinations.cast<NavigationDestination>()) (d.icon as Icon).icon];
-      expect(icons, [Icons.home_outlined, Icons.fingerprint_rounded, Icons.event_available_outlined, Icons.account_circle_outlined]);
+      expect(icons, [Icons.home_outlined, Icons.schedule_outlined, Icons.event_available_outlined, Icons.receipt_long_outlined, Icons.more_horiz_rounded]);
       final selected = [for (final d in _bar(tester).destinations.cast<NavigationDestination>()) (d.selectedIcon as Icon).icon];
-      expect(selected, [Icons.home_rounded, Icons.fingerprint_rounded, Icons.event_available_rounded, Icons.account_circle_rounded]);
+      expect(selected, [Icons.home_rounded, Icons.schedule_rounded, Icons.event_available_rounded, Icons.receipt_long_rounded, Icons.more_horiz_rounded]);
     });
 
     testWidgets('selected tab follows the branch', (tester) async {
@@ -68,8 +69,10 @@ void main() {
       await _tapTab(tester, 'Leave');
       expect(_bar(tester).selectedIndex, 2);
       expect(find.text('LEAVE PAGE'), findsOneWidget);
-      await _tapTab(tester, 'Profile');
+      await _tapTab(tester, 'Payslips');
       expect(_bar(tester).selectedIndex, 3);
+      await _tapTab(tester, 'More');
+      expect(_bar(tester).selectedIndex, 4);
       await _tapTab(tester, 'Home');
       expect(_bar(tester).selectedIndex, 0);
     });

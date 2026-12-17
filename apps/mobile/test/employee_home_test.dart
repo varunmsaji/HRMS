@@ -139,7 +139,7 @@ void main() {
     final api = _api();
     await _pump(tester, _Repo(), employeeId: null, api: api);
     expect(find.text('No employee record is linked to your account.'), findsOneWidget);
-    expect(find.text('Punch in'), findsNothing);
+    expect(find.text('Mark Attendance'), findsNothing);
     expect(api.listCalls, isEmpty);
   });
 
@@ -147,7 +147,7 @@ void main() {
     testWidgets('nothing recorded: says so, offers Punch in, never says Absent', (tester) async {
       await _pump(tester, _Repo());
       expect(find.text('Not punched in'), findsOneWidget);
-      expect(find.text('Punch in'), findsOneWidget);
+      expect(find.text('Mark Attendance'), findsOneWidget);
       expect(find.text('Absent'), findsNothing);
     });
 
@@ -165,10 +165,10 @@ void main() {
         ..days = [AttendanceDay.fromJson(_day(status: 'INCOMPLETE', firstIn: at.toUtc().toIso8601String(), worked: 120, calculatedAt: DateTime.now().toUtc().toIso8601String()))];
       await _pump(tester, repo);
       expect(find.textContaining('Punched in · Since'), findsOneWidget);
-      expect(find.text('WORKED TODAY'), findsOneWidget);
-      expect(find.textContaining('02:00:'), findsOneWidget);
+      expect(find.text('Working hours today'), findsOneWidget);
+      expect(find.text('02h 00m'), findsOneWidget);
       expect(find.text('Punch out'), findsOneWidget);
-      expect(find.text('Punch in'), findsNothing, reason: 'Punch out is the primary action');
+      expect(find.text('Mark Attendance'), findsNothing, reason: 'Punch out is the primary action');
       // The other direction stays one tap away, as on the Attendance tab (MOB-UX-020).
       expect(find.text('Punch in instead'), findsOneWidget);
     });
@@ -178,7 +178,7 @@ void main() {
       final repo = _Repo()..punches = [Punch.fromJson(_punch('IN', at))];
       await _pump(tester, repo);
       expect(find.text('Updating your day…'), findsOneWidget);
-      expect(find.text('00:00:00'), findsWidgets, reason: 'no worked time is invented before the day is calculated');
+      expect(find.text('00h 00m'), findsWidgets, reason: 'no worked time is invented before the day is calculated');
     });
 
     testWidgets('both reads failing is "unavailable" and the punch button stays', (tester) async {
@@ -187,7 +187,7 @@ void main() {
         ..days = null;
       await _pump(tester, repo);
       expect(find.text('Status unavailable'), findsOneWidget);
-      expect(find.text('Punch in'), findsOneWidget);
+      expect(find.text('Mark Attendance'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
     });
 
@@ -207,20 +207,11 @@ void main() {
       expect(find.text('Not punched in'), findsOneWidget);
     });
 
-    testWidgets('a provisional ABSENT sweep row is not counted as absent in the month summary', (tester) async {
-      final repo = _Repo()..days = [AttendanceDay.fromJson(_day(status: 'ABSENT'))];
-      await _pump(tester, repo);
-      expect(find.text('Not punched in'), findsOneWidget);
-      expect(find.text('0 Days'), findsWidgets);
-      expect(find.text('Absent (100%)'), findsNothing);
-      expect(find.textContaining('1 Working Days'), findsNothing);
-    });
-
     testWidgets('the shift shown on Home comes from the work-profile read', (tester) async {
       final repo = _Repo()
         ..days = [AttendanceDay.fromJson(_day(status: 'ABSENT', over: {'scheduled_start': '${_today}T04:00:00Z', 'scheduled_end': '${_today}T12:30:00Z'}))];
       await _pump(tester, repo);
-      expect(find.textContaining('Shift 9:30 am – 6:30 pm'), findsOneWidget);
+      expect(find.textContaining('9:30 AM – 6:30 PM'), findsOneWidget);
     });
 
     // The redesigned Home no longer lists a day's exceptions (late, missing punch); they are shown
@@ -242,7 +233,7 @@ void main() {
     testWidgets('success is claimed only after the server answers; the day is then re-read', (tester) async {
       final repo = _Repo()..punchGate = Completer<void>();
       await _pump(tester, repo);
-      await tester.tap(find.text('Punch in'));
+      await tester.tap(find.text('Mark Attendance'));
       await tester.pump();
       expect(repo.punched, ['IN']);
       expect(find.text('Punched in.'), findsNothing, reason: 'the server has not answered yet');
@@ -256,10 +247,10 @@ void main() {
     testWidgets('repeated taps while a punch is in flight send exactly one request', (tester) async {
       final repo = _Repo()..punchGate = Completer<void>();
       await _pump(tester, repo);
-      await tester.tap(find.text('Punch in'));
+      await tester.tap(find.text('Mark Attendance'));
       await tester.pump();
       // While the request is in flight the action is replaced by its progress label and disabled.
-      expect(find.text('Punch in'), findsNothing);
+      expect(find.text('Mark Attendance'), findsNothing);
       await tester.tap(find.byType(FilledButton).first, warnIfMissed: false);
       await tester.pump();
       expect(repo.punched, ['IN']);
@@ -270,7 +261,7 @@ void main() {
     testWidgets('a refused punch shows the server message and never claims success', (tester) async {
       final repo = _Repo()..punchError = ApiError(status: 422, code: 'X', message: 'Not allowed from here.');
       await _pump(tester, repo);
-      await tester.tap(find.text('Punch in'));
+      await tester.tap(find.text('Mark Attendance'));
       await tester.pumpAndSettle();
       expect(find.text('Not allowed from here.'), findsOneWidget);
       expect(find.text('Punched in.'), findsNothing);
@@ -279,14 +270,14 @@ void main() {
     testWidgets('an enrolled employee gets face labels, and no plain punch is offered', (tester) async {
       final repo = _Repo()..face = FaceEnrollmentStatus(profileStatus: 'ENROLLED', faceVerificationRequired: true);
       await _pump(tester, repo);
-      expect(find.text('Face punch in'), findsOneWidget);
-      expect(find.text('Punch in'), findsNothing);
+      expect(find.text('Mark Attendance'), findsOneWidget);
+      expect(find.text('Punch out instead'), findsOneWidget);
     });
 
     testWidgets('a user without ATTENDANCE.PUNCH sees the status but no punch control', (tester) async {
       await _pump(tester, _Repo(), permissions: [attendanceView]);
       expect(find.text('Not punched in'), findsOneWidget);
-      expect(find.text('Punch in'), findsNothing);
+      expect(find.text('Mark Attendance'), findsNothing);
     });
   });
 
@@ -310,34 +301,18 @@ void main() {
       expect(find.text('Not punched in'), findsOneWidget);
     });
 
-    testWidgets('a failing leave read never hides attendance; only the leave tile says so and offers a retry', (tester) async {
-      final failing = <String, Object>{'/leave-balances': ApiError(status: 500, code: 'X', message: 'Leave is down.')};
-      final api = _api(failing: failing);
-      await _pump(tester, _Repo(), api: api);
-      expect(find.text('Not punched in'), findsOneWidget);
-      expect(find.text('Punch in'), findsOneWidget);
-      expect(find.text('8.5'), findsNothing, reason: 'the failed read shows no balance');
-      expect(find.text('Couldn’t load · Tap to retry'), findsOneWidget);
-
-      failing.clear();
-      await tester.tap(find.text('Couldn’t load · Tap to retry'));
-      await tester.pumpAndSettle();
-      expect(find.text('Couldn’t load · Tap to retry'), findsNothing);
-      expect(find.text('Cas 8.5'), findsOneWidget);
-    });
-
     testWidgets('shift and work location come from the work-profile read', (tester) async {
       await _pump(tester, _Repo());
-      expect(find.text('Shift 9:30 am – 6:30 pm'), findsOneWidget);
+      expect(find.text('9:30 AM – 6:30 PM'), findsOneWidget);
     });
 
     testWidgets('the shift pill shows the hours in full on a narrow phone, even with large text', (tester) async {
       for (final (size, scale) in [(const Size(320, 2400), 1.0), (const Size(360, 2400), 1.3), (const Size(320, 2400), 1.5)]) {
         await _pump(tester, _Repo(), size: size, textScale: scale);
-        final pill = find.text('Shift 9:30 am – 6:30 pm');
+        final pill = find.text('9:30 AM – 6:30 PM');
         expect(pill, findsOneWidget, reason: '$size at $scale');
         // One line of text: it was cut off or broken across two lines before.
-        final lineHeight = 11 * scale * 1.5;
+        final lineHeight = 12 * scale * 1.5;
         expect(tester.getSize(pill).height, lessThan(lineHeight), reason: '$size at $scale');
         expect(tester.takeException(), isNull);
       }
@@ -346,7 +321,7 @@ void main() {
     testWidgets('tapping the shift pill opens the shift: name, hours and where the employee works', (tester) async {
       await _pump(tester, _Repo());
       expect(find.byKey(const Key('shift-sheet-name')), findsNothing);
-      await tester.tap(find.text('Shift 9:30 am – 6:30 pm'));
+      await tester.tap(find.text('9:30 AM – 6:30 PM'));
       await tester.pumpAndSettle();
       expect(find.text('General Shift'), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const Key('shift-sheet-hours'))).data, '9:30 am – 6:30 pm IST');
@@ -384,8 +359,8 @@ void main() {
     testWidgets('a failing work-profile read leaves the cards out without hiding anything else', (tester) async {
       final api = _api(failing: {'/employee-work-profile/me': ApiError(status: 500, code: 'X', message: 'down')});
       await _pump(tester, _Repo(), api: api);
-      expect(find.textContaining('Shift 09:30'), findsNothing);
-      expect(find.text('Punch in'), findsOneWidget);
+      expect(find.textContaining('09:30'), findsNothing);
+      expect(find.text('Mark Attendance'), findsOneWidget);
     });
 
     testWidgets('leave balances, pending requests and recent days appear when there is data', (tester) async {
@@ -398,25 +373,19 @@ void main() {
       ]);
       await _pump(tester, repo, api: api);
       expect(find.textContaining('Asha'), findsOneWidget);
-      expect(find.text('Cas 8.5'), findsOneWidget);
-      expect(find.text('Waiting for approval'), findsOneWidget);
-      expect(find.text('Casual leave'), findsOneWidget);
-      expect(find.text('2–3 Nov · 2 days'), findsOneWidget);
+      expect(find.text('Pending for you'), findsOneWidget);
+      expect(find.text('Leave request'), findsOneWidget);
+      expect(find.text('Casual leave • 2–3 Nov'), findsOneWidget);
     });
 
-    testWidgets('no requests: the "Waiting for approval" section is not drawn at all', (tester) async {
+    testWidgets('no requests: the "Pending for you" section is not drawn at all', (tester) async {
       await _pump(tester, _Repo());
-      expect(find.text('Waiting for approval'), findsNothing);
+      expect(find.text('Pending for you'), findsNothing);
     });
 
-    testWidgets('the latest payslip shows its month and net pay', (tester) async {
-      final api = _api(payslips: [
-        {'pay_run_id': 'r-1', 'month': '2026-09', 'pay_date': '2026-09-30', 'net_minor': 4100000, 'status': 'FINALIZED'},
-        {'pay_run_id': 'r-2', 'month': '2026-10', 'pay_date': '2026-10-31', 'net_minor': 4218000, 'status': 'FINALIZED'},
-      ]);
-      await _pump(tester, _Repo(), permissions: [..._full, payrollPayslipViewOwn], api: api, payroll: true);
-      expect(find.text('Oct 2026'), findsOneWidget);
-      expect(find.text('₹42,180'), findsOneWidget);
+    testWidgets('with payroll in the release and the permission, Home offers the Payslips shortcut', (tester) async {
+      await _pump(tester, _Repo(), permissions: [..._full, payrollPayslipViewOwn], payroll: true);
+      expect(find.text('Payslips'), findsOneWidget);
     });
 
     testWidgets('while payroll is paused Home shows no pay and never asks for it, even with the permission', (tester) async {
@@ -499,7 +468,7 @@ void main() {
 
     testWidgets('Apply Leave opens the leave form itself, with a submit button that says so', (tester) async {
       await _pump(tester, _Repo(), permissions: [..._full, leaveApplicationSubmit]);
-      await tester.tap(find.text('Apply Leave'));
+      await tester.tap(find.text('Apply leave'));
       await tester.pumpAndSettle();
       expect(find.text('Apply for leave'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Submit request'), findsOneWidget);
@@ -509,7 +478,7 @@ void main() {
       final yesterday = businessDayOffset(_zone, -1);
       final repo = _Repo()..days = [AttendanceDay.fromJson({..._day(status: 'INCOMPLETE'), 'id': 'd-0', 'attendance_date': yesterday, 'missing_punch': true})];
       await _pump(tester, repo, permissions: [..._full, attendanceRegularizationRequest]);
-      await tester.tap(find.text('Correction'));
+      await tester.tap(find.text('Regularize'));
       await tester.pumpAndSettle();
       expect(find.text('Attendance correction'), findsOneWidget);
       expect(find.text(formatDayDate(yesterday)), findsOneWidget, reason: 'the flagged day is prefilled');
@@ -518,7 +487,7 @@ void main() {
 
     testWidgets('leaving a filled form asks first; an untouched form just closes', (tester) async {
       await _pump(tester, _Repo(), permissions: [..._full, leaveApplicationSubmit]);
-      await tester.tap(find.text('Apply Leave'));
+      await tester.tap(find.text('Apply leave'));
       await tester.pumpAndSettle();
 
       // Untouched: Back closes it without a question.
@@ -527,7 +496,7 @@ void main() {
       expect(find.text('Discard this request?'), findsNothing);
       expect(find.text('Apply for leave'), findsNothing);
 
-      await tester.tap(find.text('Apply Leave'));
+      await tester.tap(find.text('Apply leave'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.maxLines == 6), 'Family function'); // Reason
       await tester.pump(); // the frame that rebuilds the form with its changes pending

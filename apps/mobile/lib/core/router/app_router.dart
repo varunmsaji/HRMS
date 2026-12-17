@@ -15,7 +15,6 @@ import '../../features/auth/presentation/reset_password_screen.dart';
 import '../../features/auth/presentation/verify_email_screen.dart';
 import '../../features/attendance/presentation/attendance_periods_screen.dart';
 import '../../features/attendance/presentation/attendance_insights_screen.dart';
-import '../../features/attendance/presentation/attendance_self_screen.dart';
 import '../../features/attendance/presentation/face_setup_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/attendance/presentation/policy_assignments_screen.dart';
@@ -47,6 +46,7 @@ import '../../features/onboarding/presentation/onboarding_cases_screen.dart';
 import '../../features/onboarding/presentation/setup_screen.dart';
 import '../../features/onboarding/presentation/users_screen.dart';
 import '../../features/payroll/presentation/my_payslips_screen.dart';
+import '../../features/attendance/presentation/my_attendance_screen.dart';
 import '../../features/onboarding/presentation/onboarding_case_route_screen.dart';
 import '../../features/payroll/presentation/pay_runs_screen.dart';
 import '../../features/payroll/presentation/payslip_screen.dart';
@@ -204,7 +204,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/app/me/calendar', builder: (context, state) => const EmployeeThemeScope(child: MyCalendarScreen())),
       GoRoute(path: '/app/attendance/face-setup', builder: (context, state) => const EmployeeThemeScope(child: FaceSetupScreen())),
-      GoRoute(path: '/app/more', builder: (context, state) => const SettingsHubScreen()),
       GoRoute(path: '/app/company', builder: (context, state) => const CompanyProfileScreen()),
       GoRoute(path: '/app/branches', builder: (context, state) => ResourceListScreen(config: branchResource())),
       GoRoute(path: '/app/departments', builder: (context, state) => ResourceListScreen(config: departmentResource)),
@@ -252,11 +251,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/app/payroll/salary-components', builder: (context, state) => ResourceListScreen(config: salaryComponentResource)),
       GoRoute(path: '/app/payroll/salary-structures', builder: (context, state) => ResourceListScreen(config: salaryStructureResource)),
       GoRoute(path: '/app/payroll/statutory-rates', builder: (context, state) => const StatutoryRatesScreen()),
-      GoRoute(path: '/app/me/payslips', builder: (context, state) => const MyPayslipsScreen()),
       GoRoute(path: '/app/employees', builder: (context, state) => const EmployeesScreen()),
       GoRoute(path: '/app/onboarding', builder: (context, state) => const OnboardingCasesScreen()),
       GoRoute(path: '/app/setup', builder: (context, state) => const SetupScreen()),
       GoRoute(path: '/app/users', builder: (context, state) => const UsersScreen()),
+      GoRoute(path: '/app/me', builder: (context, state) => const EmployeeThemeScope(child: ProfileScreen())),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => AppShell(navigationShell: navigationShell),
         branches: [
@@ -265,13 +264,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             GoRoute(path: '/app/home', builder: (context, state) => const EmployeeHomeScreen()),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/app/attendance', builder: (context, state) => const EmployeeThemeScope(child: AttendanceSelfScreen())),
+            GoRoute(path: '/app/attendance', builder: (context, state) => const EmployeeThemeScope(child: MyAttendanceScreen())),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(path: '/app/leave-applications', builder: (context, state) => const EmployeeThemeScope(child: LeaveApplicationsScreen(decisionCenter: LeaveDecisionCenterPanel()))),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/app/me', builder: (context, state) => const EmployeeThemeScope(child: ProfileScreen())),
+            GoRoute(path: '/app/me/payslips', builder: (context, state) => const EmployeeThemeScope(child: MyPayslipsScreen())),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/app/more', builder: (context, state) => const SettingsHubScreen()),
           ]),
         ],
       ),

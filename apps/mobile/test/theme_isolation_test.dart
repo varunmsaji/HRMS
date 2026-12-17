@@ -63,7 +63,7 @@ void main() {
         final s = themeSelectionFor(entry.value);
         expect(s.themeMode, ThemeMode.light);
         expect(s.theme.extension<EmployeeTokens>(), isNotNull);
-        expect(s.theme.scaffoldBackgroundColor, const Color(0xFFF4F6F8));
+        expect(s.theme.scaffoldBackgroundColor, const Color(0xFFF6F6F8));
         expect(themeFingerprint(s.darkTheme), baselineDark, reason: 'dark theme stays untouched');
       });
     }

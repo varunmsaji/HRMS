@@ -152,7 +152,7 @@ void main() {
       await _pump(tester, repo, [leaveApplicationApprove], const LeaveApplicationsScreen());
       expect(repo.calls.first, startsWith('list:*:'));
       expect(find.text('Ravi Iyer (E-2)'), findsOneWidget, reason: 'the row is titled by who');
-      expect(find.textContaining('Casual Leave · '), findsOneWidget, reason: 'with the leave type under it');
+      expect(find.textContaining('Casual Leave • '), findsOneWidget, reason: 'with the leave type under it');
       await tester.tap(find.text('Mine'));
       await tester.pumpAndSettle();
       expect(repo.calls.last, startsWith('list:emp-1:'));
@@ -169,7 +169,7 @@ void main() {
       final repo = _FakeLeave([_app()]);
       await _pump(tester, repo, [leaveApplicationSubmit], const LeaveApplicationsScreen());
       final lists = repo.calls.where((c) => c.startsWith('list:')).length;
-      await tester.tap(find.text('Awaiting approval'));
+      await tester.tap(find.text('Casual Leave'));
       await tester.pumpAndSettle();
       repo.apps[0] = {...repo.apps[0], 'status': 'CANCELLED'};
       final gets = repo.gets.length;
@@ -177,13 +177,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.calls.where((c) => c.startsWith('list:')).length, lists, reason: 'the list is not reloaded from page 1');
       expect(repo.gets.length, gets + 1);
-      expect(find.text('Cancelled'), findsOneWidget);
+      await tester.tap(find.text('Past'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancelled'), findsOneWidget, reason: 'a cancelled request moves to the Past tab');
     });
 
     testWidgets('the status filter is sent as application_status', (tester) async {
       final repo = _FakeLeave([_app()]);
       await _pump(tester, repo, [leaveApplicationSubmit], const LeaveApplicationsScreen());
-      await tester.tap(find.text('Filter'));
+      await tester.tap(find.byTooltip('Filter leave applications'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'Approved'));
       await tester.tap(find.text('Show results'));
@@ -194,7 +196,7 @@ void main() {
     testWidgets('applying sends the filled fields, with no employee_id for self-service', (tester) async {
       final repo = _FakeLeave([_app(employeeId: 'emp-1')]);
       await _pump(tester, repo, [leaveApplicationSubmit], const LeaveApplicationsScreen());
-      expect(find.byType(FloatingActionButton), findsNothing, reason: 'S16: Apply lives in the app bar');
+      expect(find.byType(FloatingActionButton), findsOneWidget, reason: 'the Stitch Leave screen has an Apply leave button');
       await tester.tap(find.byTooltip('Apply for leave'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Submit request'));
@@ -212,7 +214,7 @@ void main() {
       expect(find.text('Family function'), findsOneWidget);
       expect(find.text('Manager then hr'), findsOneWidget);
       expect(find.text('2099-01-10'), findsWidgets);
-      expect(find.text('History'), findsOneWidget);
+      expect(find.text('HISTORY'), findsOneWidget);
       expect(find.text('1 Oct 2026, 9:00 am IST'), findsWidgets);
     });
 

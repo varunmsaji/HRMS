@@ -368,18 +368,19 @@ class AppTheme {
       textTheme: text,
       primaryTextTheme: text,
       extensions: [AppStatusColors.light, t],
-      // A dark navy bar with light text and status-bar icons, so the top of every employee screen
-      // reads as a bar instead of blending into the pale page.
+      // The Stitch bar: white, dark title and status-bar icons, a hairline shadow.
       appBarTheme: AppBarTheme(
-        backgroundColor: const Color(0xFF0A1F5C),
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF0F172A),
         elevation: 0,
-        scrolledUnderElevation: 0,
+        scrolledUnderElevation: 1,
+        shadowColor: const Color(0x14000000),
         surfaceTintColor: Colors.transparent,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         centerTitle: false,
         titleSpacing: 16,
-        titleTextStyle: text.headlineSmall?.copyWith(color: Colors.white),
+        toolbarHeight: 56,
+        titleTextStyle: text.titleLarge?.copyWith(color: const Color(0xFF0F172A), fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3),
       ),
       cardTheme: CardThemeData(
         color: t.sheet,
@@ -457,7 +458,7 @@ class AppTheme {
         backgroundColor: t.sheet,
         surfaceTintColor: Colors.transparent,
         indicatorColor: t.actionSubtle,
-        indicatorShape: const StadiumBorder(),
+        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return text.labelSmall?.copyWith(

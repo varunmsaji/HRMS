@@ -27,6 +27,10 @@ Future<_Auth> _pump(WidgetTester tester, List<String> permissions, {String? empl
     status: AuthStatus.authenticated,
     user: UserProfile(id: 'u', email: 'a@b.c', companyId: 'c', employeeId: employeeId, permissions: permissions, companyTimezone: 'Asia/Kolkata'),
   ));
+  // Tall enough for the Account group and the daily groups to be built together.
+  tester.view.physicalSize = const Size(800, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     overrides: [authControllerProvider.overrideWith((ref) => auth)],
     child: const MaterialApp(home: SettingsHubScreen()),

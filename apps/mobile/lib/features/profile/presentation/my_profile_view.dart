@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/employee_tokens.dart';
-import '../../../core/widgets/employee/employee_status_chip.dart';
 import '../../../core/widgets/employee/layout.dart';
 import '../../../core/widgets/employee/status_map.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart' show humanize, initialsOf;
 import '../../attendance/domain/employee_analytics.dart' show tenureLabel;
 import '../data/employee_repository.dart';
@@ -131,48 +131,44 @@ class _MyProfileViewState extends ConsumerState<MyProfileView> {
 
     return ListView(
       key: const Key('my-profile'),
-      padding: const EdgeInsets.only(top: 16, bottom: 32),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
         _IdentityCard(employee: _e, name: shownName, role: [work?.designation, work?.department].where(_has).join(' · ')),
         if (_workLoading) ...[
-          const EmployeeSectionHeader('Work'),
-          const _GroupSkeleton(rows: 3),
+          const SizedBox(height: 16),
+          const _SectionCard(title: 'Job details', children: [_RowSkeleton(), _RowSkeleton(), _RowSkeleton()]),
         ] else if (workFacts.any((f) => _has(f.$2))) ...[
-          const EmployeeSectionHeader('Work'),
-          _facts(const Key('my-profile-work'), workFacts),
+          const SizedBox(height: 16),
+          _SectionCard(key: const Key('my-profile-work'), title: 'Job details', children: [for (final f in workFacts) if (_has(f.$2)) _fact(f.$1, f.$2!.trim())]),
         ],
         if (personal.any((f) => _has(f.$2))) ...[
-          const EmployeeSectionHeader('Personal'),
-          _facts(const Key('my-profile-personal'), personal),
+          const SizedBox(height: 16),
+          _SectionCard(key: const Key('my-profile-personal'), title: 'Personal details', children: [for (final f in personal) if (_has(f.$2)) _fact(f.$1, f.$2!.trim())]),
         ],
         if (contact.any((f) => _has(f.$2)) || address.isNotEmpty) ...[
-          const EmployeeSectionHeader('Contact'),
-          EmployeeListGroup(key: const Key('my-profile-contact'), children: [
+          const SizedBox(height: 16),
+          _SectionCard(key: const Key('my-profile-contact'), title: 'Contact', children: [
             for (final f in contact)
               if (_has(f.$2)) _fact(f.$1, f.$2!.trim()),
             if (address.isNotEmpty) _AddressRow(lines: address),
           ]),
         ],
         if (hasEmergency) ...[
-          const EmployeeSectionHeader('Emergency contact'),
-          EmployeeListGroup(key: const Key('my-profile-emergency'), children: [
-            EmployeeListRow(
-              leading: const _RowIcon(Icons.emergency_outlined),
-              title: _has(_e.emergencyContactName) ? _e.emergencyContactName!.trim() : _e.emergencyContactPhone!.trim(),
-              caption: emergencyCaption.isEmpty ? null : emergencyCaption,
-            ),
+          const SizedBox(height: 16),
+          _SectionCard(key: const Key('my-profile-emergency'), title: 'Emergency contact', children: [
+            _fact(_has(_e.emergencyContactName) ? _e.emergencyContactName!.trim() : 'Phone', emergencyCaption.isEmpty ? (_has(_e.emergencyContactName) ? '' : _e.emergencyContactPhone!.trim()) : emergencyCaption),
           ]),
         ],
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
           child: Text(
             'Something missing or out of date? Ask HR to update your record.',
             key: const Key('my-profile-hr-note'),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: EmployeeTokens.of(context).inkSecondary),
+            style: const TextStyle(fontSize: 12, color: Sp.slate500),
           ),
         ),
-        const EmployeeSectionHeader('Records'),
-        EmployeeListGroup(children: [
+        const SizedBox(height: 16),
+        _SectionCard(title: 'Records', children: [
           EmployeeListRow(
             key: const Key('my-profile-records'),
             leading: const _RowIcon(Icons.folder_open_outlined),
@@ -189,14 +185,9 @@ class _MyProfileViewState extends ConsumerState<MyProfileView> {
     );
   }
 
-  Widget _facts(Key key, List<(String, String?)> facts) => EmployeeListGroup(key: key, children: [
-        for (final f in facts)
-          if (_has(f.$2)) _fact(f.$1, f.$2!.trim()),
-      ]);
-
   /// Full width, so that at large text the stacked label and value sit at the left edge instead of
   /// being centred in the group.
-  Widget _fact(String label, String value) => SizedBox(width: double.infinity, child: EmployeeFactRow(label: label, value: _readable(value)));
+  Widget _fact(String label, String value) => _FactRow(label: label, value: _readable(value));
 }
 
 /// Avatar, name, role line and status: a white sheet, no gradient (design system §6).
@@ -209,26 +200,20 @@ class _IdentityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    final theme = Theme.of(context);
     final photoUrl = employee.raw['photo_url'] as String?;
     final avatar = Container(
       width: 64,
       height: 64,
       alignment: Alignment.center,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: t.actionSubtle),
-      child: Text(initialsOf(name), style: theme.textTheme.headlineSmall?.copyWith(color: t.action, fontWeight: FontWeight.w700)),
+      decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x1A2563EB)),
+      child: Text(initialsOf(name), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Sp.primary, letterSpacing: -0.3)),
     );
+    final status = employeeLifecycleStatus(employee.status);
     return Container(
       key: const Key('my-profile-identity'),
-      margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: t.sheet,
-        borderRadius: BorderRadius.circular(EmployeeTokens.radiusSurface),
-        border: Border.all(color: t.line),
-      ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
+      child: Row(children: [
         ExcludeSemantics(
           child: (photoUrl != null && photoUrl.isNotEmpty)
               ? ClipOval(child: Image.network(photoUrl, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => avatar))
@@ -237,23 +222,79 @@ class _IdentityCard extends StatelessWidget {
         const SizedBox(width: 16),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: theme.textTheme.headlineMedium?.copyWith(color: t.ink)),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Sp.ink))),
+              const SizedBox(width: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                SpChip(label: status.label),
+                if (!employee.isActive) const SpChip(label: 'Inactive'),
+              ]),
+            ]),
             if (role.isNotEmpty) ...[
               const SizedBox(height: 2),
-              Text(role, style: theme.textTheme.bodyMedium?.copyWith(color: t.ink, fontWeight: FontWeight.w500)),
+              Text(role, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Color(0xFF475569))),
             ],
-            const SizedBox(height: 2),
-            Text('Employee ID ${employee.employeeCode}', style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
-            const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              EmployeeStatusChip(status: employeeLifecycleStatus(employee.status)),
-              if (!employee.isActive) EmployeeStatusChip(status: (kind: StatusKind.neutral, label: 'Inactive', glyph: glyphFor(StatusKind.neutral))),
-            ]),
+            const SizedBox(height: 4),
+            Text(employee.employeeCode, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Sp.slate500)),
           ]),
         ),
       ]),
     );
   }
+}
+
+/// A white card with an uppercase band title and rows separated by hairlines (Stitch "My profile").
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({super.key, required this.title, required this.children});
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: const BoxDecoration(color: Color(0xB3F8FAFC), border: Border(bottom: BorderSide(color: Sp.border))),
+            child: Text(title.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: Color(0xFF334155))),
+          ),
+          for (var i = 0; i < children.length; i++) ...[if (i > 0) const Divider(height: 1, color: Sp.divider), children[i]],
+        ]),
+      );
+}
+
+class _FactRow extends StatelessWidget {
+  const _FactRow({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        label: '$label, $value',
+        excludeSemantics: true,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Flexible(flex: 2, child: Text(label, style: const TextStyle(fontSize: 14, color: Sp.slate500))),
+              const SizedBox(width: 16),
+              Expanded(flex: 3, child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Sp.ink))),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _RowSkeleton extends StatelessWidget {
+  const _RowSkeleton();
+  @override
+  Widget build(BuildContext context) => const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+        child: Row(children: [SkeletonBlock(width: 110), Spacer(), SkeletonBlock(width: 90)]),
+      );
 }
 
 /// The address as one paragraph under its label, not six one-word fields.
@@ -263,8 +304,6 @@ class _AddressRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    final theme = Theme.of(context);
     return Semantics(
       container: true,
       label: 'Address, ${lines.join(', ')}',
@@ -274,9 +313,9 @@ class _AddressRow extends StatelessWidget {
         key: const Key('my-profile-address'),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Address', style: theme.textTheme.bodyMedium?.copyWith(color: t.inkSecondary)),
+          const Text('Address', style: TextStyle(fontSize: 14, color: Sp.slate500)),
           const SizedBox(height: 4),
-          Text(lines.join('\n'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.45)),
+          Text(lines.join('\n'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Sp.ink, height: 1.45)),
         ]),
       ),
     );
@@ -320,17 +359,3 @@ class _SignOutRow extends StatelessWidget {
   }
 }
 
-/// Grey rows in a group while the work facts load.
-class _GroupSkeleton extends StatelessWidget {
-  const _GroupSkeleton({required this.rows});
-  final int rows;
-
-  @override
-  Widget build(BuildContext context) => EmployeeListGroup(children: [
-        for (var i = 0; i < rows; i++)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 17),
-            child: Row(children: [SkeletonBlock(width: 110), Spacer(), SkeletonBlock(width: 90)]),
-          ),
-      ]);
-}

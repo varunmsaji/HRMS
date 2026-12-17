@@ -6,14 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_error.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../../../core/providers.dart';
-import '../../../features/shell/more_action.dart';
 import '../../auth/presentation/confirm_sign_out.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../employees/presentation/employees_screen.dart' show EmployeeDetailScreen;
 import '../data/employee_repository.dart';
 import 'my_profile_view.dart';
 import '../../../core/theme/employee_theme_scope.dart';
-import '../../../core/theme/employee_tokens.dart';
 
 final employeeRepositoryProvider = Provider<EmployeeRepository>(
   (ref) => EmployeeRepository(ref.watch(apiClientProvider)),
@@ -98,14 +96,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       );
     }
 
-    // The employee theme's app bar is navy; the More pill needs its on-dark colours there.
-    final navyBar = Theme.of(context).extension<EmployeeTokens>() != null;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Profile'),
-        automaticallyImplyLeading: false,
+        title: const Text('My profile'),
         actions: [
-          MoreAction(onDark: navyBar),
           // A support tool, not an everyday action, so it lives here and not beside Sign out.
           PopupMenuButton<String>(
             tooltip: 'Help',

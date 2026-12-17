@@ -70,7 +70,7 @@ void main() {
     await _pumpView(tester, _Employees(_full()));
     expect(find.text('Asha Rao'), findsOneWidget);
     expect(find.text('Accountant · Finance'), findsOneWidget);
-    expect(find.text('Employee ID EMP001'), findsOneWidget);
+    expect(find.text('EMP001'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
     for (final v in ['Meera Shah', 'General', 'Pune', 'Work from home', '1 Apr 2024', '2 yrs 7 mos', 'Monthly salaried']) {
       expect(find.text(v), findsOneWidget, reason: v);
