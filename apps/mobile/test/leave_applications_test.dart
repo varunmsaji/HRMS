@@ -151,7 +151,8 @@ void main() {
       final repo = _FakeLeave([_app()]);
       await _pump(tester, repo, [leaveApplicationApprove], const LeaveApplicationsScreen());
       expect(repo.calls.first, startsWith('list:*:'));
-      expect(find.text('Ravi Iyer (E-2) · Casual Leave'), findsOneWidget);
+      expect(find.text('Ravi Iyer (E-2)'), findsOneWidget, reason: 'the row is titled by who');
+      expect(find.textContaining('Casual Leave · '), findsOneWidget, reason: 'with the leave type under it');
       await tester.tap(find.text('Mine'));
       await tester.pumpAndSettle();
       expect(repo.calls.last, startsWith('list:emp-1:'));
@@ -193,7 +194,8 @@ void main() {
     testWidgets('applying sends the filled fields, with no employee_id for self-service', (tester) async {
       final repo = _FakeLeave([_app(employeeId: 'emp-1')]);
       await _pump(tester, repo, [leaveApplicationSubmit], const LeaveApplicationsScreen());
-      await tester.tap(find.text('Apply for leave'));
+      expect(find.byType(FloatingActionButton), findsNothing, reason: 'S16: Apply lives in the app bar');
+      await tester.tap(find.byTooltip('Apply for leave'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Submit request'));
       await tester.pumpAndSettle();

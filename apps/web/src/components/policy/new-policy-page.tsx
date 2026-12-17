@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
+import { addDays } from "@/lib/attendance/dashboard";
 import { businessToday } from "@/lib/attendance/format";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useLeaveTypes } from "@/lib/leave-type/use-leave-types";
@@ -232,7 +233,10 @@ export function NewPolicyPage<
           policyKind={config.kind}
           leaveTypeId={config.leaveTyped ? leaveTypeId : null}
           today={today}
-          initialDate={today}
+          // Corrections look backwards, so a first policy that starts today would miss recent days.
+          initialDate={
+            config.quickSetup ? addDays(today, -config.quickSetup.startDaysBeforeToday) : today
+          }
           notBefore={null}
           saving={saving}
           error={publishError}

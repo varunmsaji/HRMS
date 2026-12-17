@@ -27,6 +27,17 @@ export interface PolicyVersionBase {
   effective_to: string | null;
 }
 
+/** A one-click way to get a first policy live: the template is created, published and given to
+ * the whole company, after the user has seen what it does and chosen when it starts. */
+export interface PolicyQuickSetup {
+  templateKey: string;
+  buttonLabel: string;
+  /** What the policy does, one short line each, shown before the user confirms. */
+  summary: string[];
+  /** The rules start this many days before today, so corrections for recent days still match. */
+  startDaysBeforeToday: number;
+}
+
 export interface PolicyTemplate<F> {
   key: string;
   label: string;
@@ -62,6 +73,8 @@ export interface PolicyKindConfig<
   ListExtras?: ComponentType;
 
   templates: PolicyTemplate<F>[];
+  /** Only set for kinds that offer a recommended, one-click first policy. */
+  quickSetup?: PolicyQuickSetup;
   emptyValues: F;
   Form: ComponentType<{
     values: F;

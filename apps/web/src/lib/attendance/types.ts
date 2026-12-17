@@ -296,3 +296,29 @@ export const FACE_ENROLLMENT_STATE_LABEL: Record<FaceEnrollmentState, string> = 
 export interface FaceEnrollmentPolicy {
   require_enrollment_on_onboarding: boolean;
 }
+
+/** `GET /v1/attendance/punch-changes` — one punch a person added, replaced or dismissed by hand.
+ * Read-only history: who did it (`changed_by_name`), when (`changed_at`) and the reason given. */
+export type PunchChangeKind = "ADDED" | "REPLACED" | "DISMISSED";
+
+export interface PunchChange {
+  id: string;
+  kind: PunchChangeKind;
+  employee_id: string;
+  employee_name: string | null;
+  punch_id: string;
+  direction: PunchDirection;
+  /** The punch that was added / the replacement / the one dismissed. */
+  punch_time: string;
+  source: "ADMIN" | "REGULARIZATION";
+  reason: string | null;
+  /** `REPLACED` only — the wrong punch that no longer counts. */
+  replaced_punch_time: string | null;
+  replaced_direction: PunchDirection | null;
+  regularization_request_id: string | null;
+  /** Regularization only: who raised the request (`changed_by_name` approved it). */
+  requested_by_name: string | null;
+  changed_by_user_id: string | null;
+  changed_by_name: string | null;
+  changed_at: string;
+}

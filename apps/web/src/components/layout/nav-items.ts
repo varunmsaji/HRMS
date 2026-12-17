@@ -20,6 +20,7 @@ import {
   FileClock,
   FileText,
   GitMerge,
+  History,
   Landmark,
   Layers,
   LayoutDashboard,
@@ -91,6 +92,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
       { href: "/app/attendance", label: "Attendance", icon: CalendarClock },
       { href: "/app/rosters", label: "Shift Rosters", icon: CalendarCheck, matchPrefix: "/app/rosters" },
       { href: "/app/regularizations", label: "Regularizations", icon: ClipboardEdit },
+      { href: "/app/attendance/changes", label: "Attendance Changes", icon: History },
       { href: "/app/overtime", label: "Overtime", icon: AlarmClock },
     ],
   },
@@ -119,6 +121,7 @@ export const EMPLOYEE_NAV_ITEMS: NavItem[] = [
   { href: "/app/leave-applications", label: "Leave", icon: Palmtree },
   { href: "/app/leave-balances", label: "Leave Balances", icon: Wallet },
   { href: "/app/regularizations", label: "Corrections", icon: ClipboardEdit },
+  { href: "/app/attendance/changes", label: "Attendance Changes", icon: History },
   { href: "/app/overtime", label: "Overtime", icon: AlarmClock },
   // Request a swap, agree to or withdraw one: the schedule page holds the swap queue.
   { href: "/app/rosters/coverage", label: "Shift Swaps", icon: ArrowLeftRight },

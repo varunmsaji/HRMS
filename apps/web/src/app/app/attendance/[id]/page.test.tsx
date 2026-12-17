@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "day-1" }),
@@ -21,7 +21,7 @@ vi.mock("@/components/common/toast", () => ({
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  apiClient: { get: vi.fn(), post: vi.fn() },
+  apiClient: { get: vi.fn(), getList: vi.fn(), post: vi.fn() },
 }));
 
 import AttendanceDayDetailPage from "@/app/app/attendance/[id]/page";
@@ -32,6 +32,7 @@ import type { LeaveDayProjection } from "@/lib/leave-projection/types";
 
 const mockedGet = vi.mocked(apiClient.get);
 const mockedPost = vi.mocked(apiClient.post);
+const mockedGetList = vi.mocked(apiClient.getList);
 
 const sampleDay: AttendanceDay = {
   id: "day-1",
@@ -101,6 +102,11 @@ const sampleDay: AttendanceDay = {
   updated_at: "2026-08-10T18:05:00Z",
 };
 
+// The change history card asks for the day's manual punch changes; none unless a test says so.
+beforeEach(() => {
+  mockedGetList.mockResolvedValue({ data: [], pagination: null, meta: {} } as never);
+});
+
 function mockDayAndProjections(
   day: AttendanceDay,
   projections: LeaveDayProjection[] = [],
@@ -165,6 +171,54 @@ describe("AttendanceDayDetailPage — context", () => {
     expect(await screen.findByText("Missing punch")).toBeInTheDocument();
     expect(screen.queryByText("Wrong punch time")).not.toBeInTheDocument();
     expect(await screen.findByText("Asha Rao")).toBeInTheDocument();
+  });
+});
+
+describe("AttendanceDayDetailPage — change history", () => {
+  afterEach(() => {
+    mockedGet.mockReset();
+    mockedGetList.mockReset();
+  });
+
+  it("shows who changed this day's punches, when and why — and only this day's", async () => {
+    const day = {
+      ...sampleDay,
+      computation_snapshot: { inputs: { punch_ids: ["p-mine"] } },
+    } as unknown as AttendanceDay;
+    mockedGet.mockImplementation((url: string) => (url.startsWith("/attendance/days/") ? Promise.resolve(day) : Promise.resolve([])));
+    const change = (id: string, punchId: string, reason: string) => ({
+      id,
+      kind: "ADDED",
+      employee_id: "emp-1",
+      employee_name: "Asha Rao",
+      punch_id: punchId,
+      direction: "OUT",
+      punch_time: "2026-08-10T18:00:00Z",
+      source: "ADMIN",
+      reason,
+      replaced_punch_time: null,
+      replaced_direction: null,
+      regularization_request_id: null,
+      requested_by_name: null,
+      changed_by_user_id: "u-1",
+      changed_by_name: "Meera Iyer",
+      changed_at: "2026-08-11T05:00:00Z",
+    });
+    mockedGetList.mockResolvedValue({
+      data: [change("c1", "p-mine", "Device was offline"), change("c2", "p-next-day", "Some other day")],
+      pagination: null,
+      meta: {},
+    } as never);
+    render(<AttendanceDayDetailPage />);
+
+    expect(await screen.findByText("Change history")).toBeInTheDocument();
+    expect(await screen.findByText(/Meera Iyer added a punch-out at/)).toBeInTheDocument();
+    expect(screen.getByText(/Reason: Device was offline/)).toBeInTheDocument();
+    expect(screen.queryByText(/Some other day/)).not.toBeInTheDocument();
+    expect(mockedGetList).toHaveBeenCalledWith(
+      "/attendance/punch-changes",
+      expect.objectContaining({ employee_id: "emp-1", date_from: "2026-08-10", date_to: "2026-08-11" }),
+    );
   });
 });
 

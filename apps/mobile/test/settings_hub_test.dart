@@ -38,6 +38,9 @@ Future<_Auth> _pump(WidgetTester tester, List<String> permissions, {String? empl
 /// A `Text` with this label (the search box's own text is not a `Text` widget).
 Finder _t(String label) => find.byWidgetPredicate((w) => w is Text && w.data == label);
 
+/// Sign out is the last row, below the fold on a short test screen.
+Future<void> _toSignOut(WidgetTester tester) => tester.scrollUntilVisible(_t('Sign out'), 200, scrollable: find.byType(Scrollable).first);
+
 Future<void> _search(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField), text);
   await tester.pumpAndSettle();
@@ -49,13 +52,17 @@ void main() {
   group('employee', () {
     testWidgets('sees exactly their destinations, in employee wording, with My Payslips and Sign out', (tester) async {
       await _pump(tester, _employeeGrants);
+      expect(_t('Employee account'), findsOneWidget, reason: 'the account card says who is signed in');
+      await _toSignOut(tester);
       for (final label in ['Leave Balances', 'Corrections', 'Overtime', 'My Payslips', 'Sign out']) {
         expect(_t(label), findsOneWidget, reason: label);
       }
       for (final label in _adminOnlyLabels) {
         expect(_t(label), findsNothing, reason: '$label must not be offered to an employee');
       }
-      expect(_t('Quick links'), findsNothing);
+      expect(_t('QUICK LINKS'), findsNothing);
+      expect(_t('PEOPLE & APPROVALS'), findsNothing);
+      expect(_t('Administrator account'), findsNothing);
     });
 
     testWidgets('search can not reveal a hidden entry', (tester) async {
@@ -94,7 +101,11 @@ void main() {
         dashboardCompanyView, employeeViewAll, attendanceViewAll, attendanceView, leaveBalanceView, payrollPayslipViewOwn,
         orgCompanyManage, orgDepartmentManage, settingsUserManage, payrollRunView, //
       ]);
-      expect(_t('Quick links'), findsOneWidget);
+      // The quick links are split by subject instead of one long grid.
+      for (final section in ['PEOPLE & APPROVALS', 'ATTENDANCE', 'LEAVE & PAY']) {
+        expect(_t(section), findsOneWidget, reason: section);
+      }
+      expect(_t('Administrator account'), findsOneWidget);
       expect(_t('Employees'), findsOneWidget);
       // Configuration is folded under one row until opened (MOB-UX-009).
       expect(_t('Departments'), findsNothing);
@@ -109,7 +120,7 @@ void main() {
 
     testWidgets('a branch manager (employee surface with team permissions) keeps Employees and Team attendance', (tester) async {
       await _pump(tester, [..._employeeGrants, employeeViewAll]);
-      expect(_t('Your work'), findsOneWidget);
+      expect(_t('YOUR WORK'), findsOneWidget);
       expect(_t('My Payslips'), findsOneWidget);
       await _search(tester, 'Employees');
       expect(_t('Employees'), findsOneWidget);
@@ -131,6 +142,7 @@ void main() {
   group('Sign out (the existing confirmation, unchanged)', () {
     testWidgets('Cancel keeps the session', (tester) async {
       final auth = await _pump(tester, _employeeGrants);
+      await _toSignOut(tester);
       await tester.tap(_t('Sign out'));
       await tester.pumpAndSettle();
       expect(_t('Sign out?'), findsOneWidget);
@@ -142,6 +154,7 @@ void main() {
 
     testWidgets('Confirm signs out', (tester) async {
       final auth = await _pump(tester, _employeeGrants);
+      await _toSignOut(tester);
       await tester.tap(_t('Sign out'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));

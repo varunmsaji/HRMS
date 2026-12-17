@@ -17,9 +17,13 @@ vi.mock("@/lib/api/client", () => ({
   apiClient: { get: vi.fn(), getList: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
+import AttendanceListPage from "@/app/app/attendance-policies/page";
+import ListPage from "@/app/app/regularization-policies/page";
 import NewPage from "@/app/app/regularization-policies/new/page";
 import DetailPage from "@/app/app/regularization-policies/[id]/page";
 import { apiClient } from "@/lib/api/client";
+import { addDays } from "@/lib/attendance/dashboard";
+import { businessToday } from "@/lib/attendance/format";
 
 const mockedGet = vi.mocked(apiClient.get);
 const mockedGetList = vi.mocked(apiClient.getList);
@@ -46,6 +50,15 @@ const liveVersion = {
     { id: "t2", regularization_type: "WFH", sort_order: 1 },
   ],
 };
+
+const RECOMMENDED_TYPES = [
+  "MISSING_PUNCH",
+  "WRONG_PUNCH",
+  "WRONG_SHIFT",
+  "WFH",
+  "ON_DUTY",
+  "FULL_DAY",
+];
 
 describe("regularization policy pages", () => {
   beforeEach(() => {
@@ -84,6 +97,7 @@ describe("regularization policy pages", () => {
   it("starts from a template that allows every kind of correction", async () => {
     const user = userEvent.setup();
     render(<NewPage />);
+    await user.click(screen.getByRole("radio", { name: /^Manager approves/ }));
     expect(screen.getAllByRole("checkbox", { checked: true }).length).toBeGreaterThanOrEqual(8);
     await user.click(screen.getByRole("button", { name: /Save & publish/ }));
     const dialog = await screen.findByRole("dialog");
@@ -118,5 +132,125 @@ describe("regularization policy pages", () => {
     await user.click(screen.getByRole("button", { name: "Save as draft" }));
     await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
     expect(mockedPost.mock.calls[0][1]).toMatchObject({ publish: false, assign: null });
+  });
+
+  it("starts the new-policy page on the Recommended template", () => {
+    render(<NewPage />);
+    expect(screen.getByRole("radio", { name: /^Recommended/ })).toBeChecked();
+    expect(screen.getByLabelText(/Policy name/)).toHaveValue("Standard correction policy");
+    expect(screen.getByLabelText(/How many days back/)).toHaveValue(7);
+    expect(screen.getByLabelText("Missing punch")).toBeChecked();
+    expect(screen.getByLabelText("Work from home")).toBeChecked();
+    expect(screen.getByLabelText("Treat the whole day as worked")).toBeChecked();
+    expect(screen.getByLabelText("Wrong day result")).not.toBeChecked();
+    expect(screen.getByLabelText("Disputed long break")).not.toBeChecked();
+  });
+
+  it("starts the publish dialog a week back so recent days are covered", async () => {
+    const user = userEvent.setup();
+    render(<NewPage />);
+    await user.click(screen.getByRole("button", { name: /Save & publish/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
+    const [, body] = mockedPost.mock.calls[0] as [string, Record<string, unknown>];
+    expect((body.rules as { effective_from: string }).effective_from).toBe(
+      addDays(businessToday("Asia/Kolkata"), -7),
+    );
+  });
+
+  it("lets the user edit the recommended values before saving", async () => {
+    const user = userEvent.setup();
+    render(<NewPage />);
+    await user.click(screen.getByLabelText("Wrong day result"));
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+    await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
+    const [, body] = mockedPost.mock.calls[0] as [string, Record<string, unknown>];
+    const rules = body.rules as { allowed_types: { regularization_type: string }[] };
+    expect(rules.allowed_types.map((t) => t.regularization_type)).toContain("WRONG_STATUS");
+  });
+
+  it("offers the one-click setup on an empty list", async () => {
+    mockedGet.mockImplementation((() => Promise.resolve([])) as never);
+    render(<ListPage />);
+    expect(await screen.findByRole("button", { name: "Use recommended setup" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add Policy" })).toBeInTheDocument();
+  });
+
+  it("does not offer it once a policy exists", async () => {
+    mockedGet.mockImplementation(((path: string) =>
+      Promise.resolve(
+        path === "/regularization-policies"
+          ? [{ id: "p1", name: "Mine", code: "RP1", is_active: true, version: 1, live_from: "2026-01-01", assigned_company_wide: true, assigned_group_count: 0 }]
+          : [],
+      )) as never);
+    render(<ListPage />);
+    expect(await screen.findByText("Mine")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use recommended setup" })).toBeNull();
+  });
+
+  it("does not add the button to other policy kinds", async () => {
+    mockedGet.mockImplementation((() => Promise.resolve([])) as never);
+    render(<AttendanceListPage />);
+    expect(await screen.findByRole("link", { name: "Add Policy" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use recommended setup" })).toBeNull();
+  });
+
+  it("saves nothing until the user confirms", async () => {
+    mockedGet.mockImplementation((() => Promise.resolve([])) as never);
+    const user = userEvent.setup();
+    render(<ListPage />);
+    await user.click(await screen.findByRole("button", { name: "Use recommended setup" }));
+    expect(screen.getByText(/Up to 7 days back/)).toBeInTheDocument();
+    expect(screen.getByText("The manager approves.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mockedPost).not.toHaveBeenCalled();
+  });
+
+  it("publishes the recommended rules company-wide, a week back, in one call", async () => {
+    mockedGet.mockImplementation((() => Promise.resolve([])) as never);
+    const user = userEvent.setup();
+    render(<ListPage />);
+    await user.click(await screen.findByRole("button", { name: "Use recommended setup" }));
+    await user.click(screen.getByRole("button", { name: "Publish for the whole company" }));
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
+    const [path, body] = mockedPost.mock.calls[0] as [string, Record<string, unknown>];
+    expect(path).toBe("/regularization-policies/setup");
+    expect(body).toMatchObject({
+      name: "Standard correction policy",
+      publish: true,
+      assign: { scope_type: "COMPANY", scope_id: null, expected_version: null },
+    });
+    const rules = body.rules as Record<string, unknown> & {
+      allowed_types: { regularization_type: string }[];
+    };
+    expect(rules).toMatchObject({
+      effective_from: addDays(businessToday("Asia/Kolkata"), -7),
+      allow_employee_request: true,
+      allow_manager_request: true,
+      allow_hr_request: true,
+      max_backdated_days: 7,
+      max_requests_per_month: null,
+      reason_required: true,
+      attachment_required: false,
+      approval_chain: "MANAGER",
+      auto_approve_within_minutes: null,
+      blocked_when_locked: true,
+    });
+    expect(rules.allowed_types.map((t) => t.regularization_type)).toEqual(RECOMMENDED_TYPES);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/app/regularization-policies/new-1"));
+  });
+
+  it("stays on the page and says nothing was saved when publishing fails", async () => {
+    mockedGet.mockImplementation((() => Promise.resolve([])) as never);
+    mockedPost.mockRejectedValue(new Error("boom"));
+    const user = userEvent.setup();
+    render(<ListPage />);
+    await user.click(await screen.findByRole("button", { name: "Use recommended setup" }));
+    await user.click(screen.getByRole("button", { name: "Publish for the whole company" }));
+    expect(await screen.findByText(/Nothing was saved\./)).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Publish for the whole company" })).toBeEnabled();
   });
 });

@@ -11,18 +11,16 @@ import '../../auth/presentation/confirm_sign_out.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../employees/presentation/employees_screen.dart' show EmployeeDetailScreen;
 import '../data/employee_repository.dart';
-import 'employee_overview.dart';
+import 'my_profile_view.dart';
 import '../../../core/theme/employee_theme_scope.dart';
+import '../../../core/theme/employee_tokens.dart';
 
 final employeeRepositoryProvider = Provider<EmployeeRepository>(
   (ref) => EmployeeRepository(ref.watch(apiClientProvider)),
 );
 
-/// Basic personal-record view — the mobile counterpart of `apps/web/src/app/app/me/page.tsx`'s
-/// "Overview" tab only (identity, personal contact, present address, emergency
-/// contact). The web page's other tabs (Employment, Assignment, Compensation,
-/// Statutory, Banking, Attendance) each call separate, join-heavy endpoints
-/// and are a follow-up, not a partial/half-built copy of this one.
+/// My Profile (spec S21): the employee's own read-only record, laid out by [MyProfileView].
+/// The full record (statutory, bank, documents, history) opens from its "Employment records" row.
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
@@ -90,30 +88,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     } else if (_error != null) {
       body = StateMessage(icon: Icons.cloud_off_rounded, tone: Tone.danger, title: 'Couldn\'t load profile', message: describeApiError(_error!), actionLabel: 'Try again', onAction: _load);
     } else {
-      body = RefreshIndicator(onRefresh: _load, child: EmployeeOverview(
+      body = RefreshIndicator(
+        onRefresh: _load,
+        child: MyProfileView(
           employee: _employee!,
-          actions: [
-            OutlinedButton.icon(
-              icon: const Icon(Icons.folder_open_outlined),
-              label: const Text('Employment & records'),
-              onPressed: () => pushKeepingTheme<void>(context, (_) => EmployeeDetailScreen(employee: _employee!)),
-            ),
-            TextButton.icon(
-              icon: const Icon(Icons.logout_rounded),
-              label: const Text('Sign out'),
-              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
-              onPressed: () => confirmSignOut(context, ref),
-            ),
-          ],
-        ));
+          onOpenRecords: () => pushKeepingTheme<void>(context, (_) => EmployeeDetailScreen(employee: _employee!)),
+          onSignOut: () => confirmSignOut(context, ref),
+        ),
+      );
     }
 
+    // The employee theme's app bar is navy; the More pill needs its on-dark colours there.
+    final navyBar = Theme.of(context).extension<EmployeeTokens>() != null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Profile'),
         automaticallyImplyLeading: false,
         actions: [
-          const MoreAction(),
+          MoreAction(onDark: navyBar),
           // A support tool, not an everyday action, so it lives here and not beside Sign out.
           PopupMenuButton<String>(
             tooltip: 'Help',

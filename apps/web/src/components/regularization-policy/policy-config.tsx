@@ -50,6 +50,18 @@ export const regularizationPolicyConfig: PolicyKindConfig<
   emptyListTitle: "No correction policies have been set up yet.",
   icon: FileClock,
   templates: REGULARIZATION_POLICY_TEMPLATES,
+  quickSetup: {
+    templateKey: "recommended",
+    buttonLabel: "Use recommended setup",
+    summary: [
+      "Employees can ask for corrections for themselves; managers and HR can ask for others.",
+      "Missing punch, wrong punch, wrong shift, work from home, on-duty and full-day corrections.",
+      "Up to 7 days back, with a reason. No limit on requests per month.",
+      "The manager approves.",
+      "Days in a closed attendance period stay locked.",
+    ],
+    startDaysBeforeToday: 7,
+  },
   emptyValues: EMPTY_REGULARIZATION_POLICY_VERSION_FORM_VALUES,
   Form: RegularizationRulesForm,
   Summary: RegularizationPolicySummary,

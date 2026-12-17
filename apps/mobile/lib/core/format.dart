@@ -98,5 +98,9 @@ String formatDayDateFull(String iso) {
   return '${_weekdays[d.weekday - 1]}, ${d.day} ${_shortMonths[d.month - 1]} ${d.year}';
 }
 
-/// A leave day count: whole numbers without decimals ("4"), halves as written ("8.5").
-String formatLeaveDays(num days) => days == days.roundToDouble() ? '${days.toInt()}' : days.toStringAsFixed(1);
+/// A leave day count as the ledger holds it (two decimal places), without trailing zeros: "4",
+/// "8.5", "3.25". Never rounded to one place: a 3.25-day balance must not read as 3.3.
+String formatLeaveDays(num days) {
+  final fixed = days.toStringAsFixed(2);
+  return fixed.contains('.') ? fixed.replaceFirst(RegExp(r'\.?0+$'), '') : fixed;
+}

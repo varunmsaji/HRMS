@@ -1,8 +1,26 @@
 "use client";
 
-import { ArrowRight, Briefcase, Pencil, ScrollText, UserRound } from "lucide-react";
+import {
+  ArrowRight,
+  AlertTriangle,
+  Banknote,
+  Briefcase,
+  Building2,
+  CalendarCheck,
+  CalendarClock,
+  Clock3,
+  Laptop,
+  MapPin,
+  Network,
+  Pencil,
+  ScrollText,
+  UserRound,
+} from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { computeInitials } from "@/components/employee/employee-identity";
+import { tenureLabel } from "@/components/employee/employee-profile-hero";
 import { EmployeeSideCards } from "@/components/employee/employee-side-cards";
 import type { EmployeeSectionKey } from "@/components/employee/employee-section-nav";
 import { Button } from "@/components/ui/button";
@@ -39,6 +57,8 @@ const WORK_LOCATION_LABELS: Record<string, string> = {
   HYBRID: "Hybrid",
   FIELD: "Field",
 };
+
+const NEEDS_EMPLOYMENT_HINT = "Add an employment record first: an assignment can only start from a joining date.";
 
 /** What the Overview lets you change from where you are. Left out entirely on the employee's own
  * profile, which is read-only; each action is also hidden when the user may not do it. */
@@ -99,15 +119,32 @@ function Section({
   );
 }
 
-/** One labelled value on its own line, with an optional edit button at the end of the row. */
-function Row({
+/** The pencil that sits in the corner of a field; shown only when the user may change it. */
+function EditPencil({ label, onEdit }: { label: string; onEdit: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onEdit}
+      aria-label={`Edit ${label.toLowerCase()}`}
+      title={`Edit ${label.toLowerCase()}`}
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-primary-subtle hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+    >
+      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** One labelled value as a small card: icon, label, value, and an edit pencil on hover. */
+function Tile({
   label,
+  icon,
   value,
   hint,
   mono = false,
   onEdit,
 }: {
   label: string;
+  icon: ReactNode;
   value: string | null | undefined;
   hint?: string | null;
   mono?: boolean;
@@ -115,27 +152,103 @@ function Row({
 }) {
   const hasValue = Boolean(value && value.trim());
   return (
-    <div className="group flex min-h-[3rem] items-center gap-4 border-b border-border-subtle py-2.5 last:border-b-0">
-      <dt className="w-36 shrink-0 text-sm text-foreground-muted sm:w-44">{label}</dt>
-      <dd className="min-w-0 flex-1 text-sm">
-        {hasValue ? (
-          <span className={`break-words font-medium text-foreground ${mono ? "font-mono" : ""}`}>{value}</span>
-        ) : (
-          <span className="text-foreground-disabled">Not set</span>
-        )}
-        {hasValue && hint ? <span className="ml-1.5 text-foreground-muted">{hint}</span> : null}
-      </dd>
-      {onEdit ? (
-        <button
-          type="button"
-          onClick={onEdit}
-          aria-label={`Edit ${label.toLowerCase()}`}
-          title={`Edit ${label.toLowerCase()}`}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-foreground-muted transition-colors hover:bg-primary-subtle hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:opacity-60 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-        >
-          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      ) : null}
+    <div className="group flex min-w-0 items-start gap-3 rounded-xl border border-border-strong bg-surface px-3.5 py-3 shadow-elevation-1 transition-colors hover:border-primary-border hover:bg-primary-subtle/20">
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-subtle text-primary ring-1 ring-primary-border">
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <dt className="text-xs text-foreground-muted">{label}</dt>
+        <dd className="mt-0.5 text-sm">
+          {hasValue ? (
+            <span className={`break-words font-semibold text-foreground ${mono ? "font-mono" : ""}`}>{value}</span>
+          ) : (
+            <span className="text-foreground-disabled">Not set</span>
+          )}
+        </dd>
+        {hasValue && hint ? <p className="mt-0.5 text-xs text-foreground-muted">{hint}</p> : null}
+      </div>
+      {onEdit ? <EditPencil label={label} onEdit={onEdit} /> : null}
+    </div>
+  );
+}
+
+/** The headline of the Work card: what they do, in which team, and who they answer to. */
+function RoleBanner({
+  designation,
+  department,
+  manager,
+  onEditDesignation,
+  onEditDepartment,
+  onEditManager,
+}: {
+  designation: string | null;
+  department: string | null;
+  manager: { id: string; name: string } | null;
+  onEditDesignation?: () => void;
+  onEditDepartment?: () => void;
+  onEditManager?: () => void;
+}) {
+  return (
+    <div role="group" aria-label="Role" className="my-3 grid gap-px overflow-hidden rounded-xl border border-border-strong bg-border-strong shadow-elevation-1 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="bg-gradient-to-br from-primary-subtle/70 to-surface px-4 py-4">
+        <div className="group flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-2xs font-semibold uppercase tracking-wider text-foreground-muted">Designation</p>
+            <div className="mt-1 break-words text-lg font-semibold leading-snug text-foreground">
+              {designation ?? <span className="text-base font-normal text-foreground-disabled">Not set</span>}
+            </div>
+          </div>
+          {onEditDesignation ? <EditPencil label="Designation" onEdit={onEditDesignation} /> : null}
+        </div>
+        <div className="group mt-3 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 text-sm">
+            <Network className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="sr-only">Department</span>
+            <div className="min-w-0 break-words">
+              {department ? (
+                <span className="font-medium text-foreground">{department}</span>
+              ) : (
+                <span className="text-foreground-disabled">No department</span>
+              )}
+            </div>
+          </div>
+          {onEditDepartment ? <EditPencil label="Department" onEdit={onEditDepartment} /> : null}
+        </div>
+      </div>
+      <div className="group flex items-center justify-between gap-3 bg-surface px-4 py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          {manager ? (
+            <span
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full bg-info-subtle text-sm font-semibold text-info ring-1 ring-info-border"
+            >
+              {computeInitials(manager.name, "")}
+            </span>
+          ) : (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-foreground-disabled ring-1 ring-border-subtle">
+              <UserRound className="h-4 w-4" aria-hidden="true" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <p className="text-2xs font-semibold uppercase tracking-wider text-foreground-muted">
+              Reporting manager
+            </p>
+            <div className="mt-0.5 text-sm">
+              {manager ? (
+                <Link
+                  href={`/app/employees/${manager.id}`}
+                  className="break-words font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {manager.name}
+                </Link>
+              ) : (
+                <span className="text-foreground-disabled">Not set</span>
+              )}
+            </div>
+          </div>
+        </div>
+        {onEditManager ? <EditPencil label="Reporting manager" onEdit={onEditManager} /> : null}
+      </div>
     </div>
   );
 }
@@ -188,8 +301,10 @@ export function EmployeeOverview({
   const legalName = [employee.first_name, employee.middle_name, employee.last_name].filter(Boolean).join(" ");
 
   const editDetails = actions?.canEditDetails ? actions.onEditDetails : undefined;
+  // An assignment can only sit inside an employment period, so none can be recorded before one exists.
+  const needsEmployment = !workLoading && !workError && work !== null && work.employment === null;
   const changeWork = (type: AssignmentChangeType | "") =>
-    actions?.canChangeWork ? () => actions.onChangeWork(type) : undefined;
+    actions?.canChangeWork && !needsEmployment ? () => actions.onChangeWork(type) : undefined;
   const openEmployment = actions ? () => actions.onOpenSection("employment") : undefined;
 
   const personal: Array<{ label: string; value: string | null | undefined; hint?: string | null }> = [
@@ -266,10 +381,23 @@ export function EmployeeOverview({
           action={
             actions?.canChangeWork ? (
               <>
-                <Button type="button" variant="outline" size="sm" onClick={() => actions.onChangeWork("SHIFT_CHANGE")}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={needsEmployment}
+                  title={needsEmployment ? NEEDS_EMPLOYMENT_HINT : undefined}
+                  onClick={() => actions.onChangeWork("SHIFT_CHANGE")}
+                >
                   Change shift
                 </Button>
-                <Button type="button" size="sm" onClick={() => actions.onChangeWork("")}>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={needsEmployment}
+                  title={needsEmployment ? NEEDS_EMPLOYMENT_HINT : undefined}
+                  onClick={() => actions.onChangeWork("")}
+                >
                   Change assignment
                 </Button>
               </>
@@ -289,18 +417,46 @@ export function EmployeeOverview({
 
           {!workLoading && !workError && work ? (
             <>
-              <SubHeading>Role</SubHeading>
-              <dl>
-                <Row label="Designation" value={work.designation} onEdit={changeWork("PROMOTION")} />
-                <Row label="Department" value={work.department} onEdit={changeWork("TRANSFER")} />
-                <Row label="Reporting manager" value={work.manager?.name} onEdit={changeWork("MANAGER_CHANGE")} />
-              </dl>
+              {needsEmployment ? (
+                <div
+                  role="alert"
+                  className="my-3 flex flex-wrap items-start gap-3 rounded-xl border border-warning-border bg-warning-subtle px-4 py-3"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="font-semibold text-foreground">No employment record yet</p>
+                    <p className="mt-0.5 text-foreground-secondary">
+                      Shift, branch, department, designation and manager can&apos;t be assigned until this
+                      employee has an employment record (company and joining date). Add it first, then assign.
+                    </p>
+                  </div>
+                  {openEmployment ? (
+                    <Button type="button" size="sm" variant="outline" onClick={openEmployment}>
+                      Add employment
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+              <RoleBanner
+                  designation={work.designation}
+                  department={work.department}
+                  manager={work.manager}
+                  onEditDesignation={changeWork("PROMOTION")}
+                  onEditDepartment={changeWork("TRANSFER")}
+                  onEditManager={changeWork("MANAGER_CHANGE")}
+                />
 
               <SubHeading>Place and time</SubHeading>
-              <dl>
-                <Row label="Branch" value={work.branch} onEdit={changeWork("TRANSFER")} />
-                <Row
+              <dl className="grid gap-2.5 pb-3 sm:grid-cols-2 2xl:grid-cols-3">
+                <Tile
+                  label="Branch"
+                  icon={<MapPin className="h-4 w-4" aria-hidden="true" />}
+                  value={work.branch}
+                  onEdit={changeWork("TRANSFER")}
+                />
+                <Tile
                   label="Work location"
+                  icon={<Laptop className="h-4 w-4" aria-hidden="true" />}
                   value={
                     work.assignment?.work_location_type
                       ? (WORK_LOCATION_LABELS[work.assignment.work_location_type] ??
@@ -309,27 +465,46 @@ export function EmployeeOverview({
                   }
                   onEdit={changeWork("TRANSFER")}
                 />
-                <Row label="Shift" value={work.shift} onEdit={changeWork("SHIFT_CHANGE")} />
+                <Tile
+                  label="Shift"
+                  icon={<Clock3 className="h-4 w-4" aria-hidden="true" />}
+                  value={work.shift}
+                  onEdit={changeWork("SHIFT_CHANGE")}
+                />
               </dl>
 
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle">
                 <SubHeading>Employment</SubHeading>
                 {openEmployment ? (
-                  <Button type="button" variant="ghost" size="sm" onClick={openEmployment}>
+                  <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={openEmployment}>
                     <ScrollText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     Edit employment
                   </Button>
                 ) : null}
               </div>
-              <dl>
-                <Row label="Company" value={work.company} />
-                <Row
+              <dl className="grid gap-2.5 pb-3 sm:grid-cols-2">
+                <Tile
+                  label="Company"
+                  icon={<Building2 className="h-4 w-4" aria-hidden="true" />}
+                  value={work.company}
+                />
+                <Tile
                   label="Joining date"
+                  icon={<CalendarCheck className="h-4 w-4" aria-hidden="true" />}
                   value={work.employment ? formatCompanyDate(work.employment.joining_date, datePattern) : null}
+                  hint={
+                    work.employment
+                      ? (() => {
+                          const tenure = tenureLabel(work.employment.joining_date);
+                          return tenure ? `${tenure} with the company` : null;
+                        })()
+                      : null
+                  }
                   onEdit={openEmployment}
                 />
-                <Row
+                <Tile
                   label="Probation ends"
+                  icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
                   value={
                     work.employment?.probation_end_date
                       ? formatCompanyDate(work.employment.probation_end_date, datePattern)
@@ -337,8 +512,9 @@ export function EmployeeOverview({
                   }
                   onEdit={openEmployment}
                 />
-                <Row
+                <Tile
                   label="Pay basis"
+                  icon={<Banknote className="h-4 w-4" aria-hidden="true" />}
                   value={
                     work.employment
                       ? (PAY_BASIS_LABELS[work.employment.pay_basis as PayBasis] ?? work.employment.pay_basis)
@@ -348,11 +524,6 @@ export function EmployeeOverview({
                 />
               </dl>
 
-              {!work.employment ? (
-                <p className="my-3 rounded-xl border border-dashed border-border bg-surface-secondary/50 px-3.5 py-2.5 text-xs text-foreground-secondary">
-                  This employee has no employment record yet. Add one from the Employment section.
-                </p>
-              ) : null}
             </>
           ) : null}
         </Section>

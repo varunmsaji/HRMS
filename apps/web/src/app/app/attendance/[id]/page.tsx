@@ -8,6 +8,7 @@ import { DayExplanationCard } from "@/components/attendance/day/day-explanation"
 import { DayRegularization } from "@/components/attendance/day/day-regularization";
 import { DaySummaryCard } from "@/components/attendance/day/day-summary";
 import { DayTimeline } from "@/components/attendance/day/day-timeline";
+import { PunchChangeLog } from "@/components/attendance/punch-change-log";
 import { KeepLeaveDialog } from "@/components/attendance/keep-leave-dialog";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
@@ -26,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError } from "@/lib/api/errors";
-import { buildTimeline, payEffect, type BreakEventLite } from "@/lib/attendance/day-detail";
+import { buildTimeline, ownedPunchIds, payEffect, type BreakEventLite } from "@/lib/attendance/day-detail";
 import { employeeName as nameOf, type EmployeeLite } from "@/lib/attendance/dashboard";
 import type { AttendanceDay, Punch } from "@/lib/attendance/types";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -37,6 +38,13 @@ import { useCompanyDatePattern } from "@/lib/dates/use-company-date";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import type { LeaveDayProjection } from "@/lib/leave-projection/types";
 import { reportHandledError } from "@/lib/observability/report-client-error";
+
+/** `date` (YYYY-MM-DD) moved by `days` whole calendar days. */
+function shiftIso(date: string, days: number): string {
+  const t = new Date(`${date}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+}
 
 function Field({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -160,6 +168,8 @@ export default function AttendanceDayDetailPage() {
     };
   }, [dayId, dayEmployee, dayDate, dayShift]);
 
+  // The punches the engine assigned to this day, so the change log shows this day's changes only.
+  const changeLogPunchIds = useMemo(() => (day ? ownedPunchIds(day) : null), [day]);
   const timeline = useMemo(
     () => (day && punches !== null ? buildTimeline(day, punches, breakEvents) : null),
     [day, punches, breakEvents],
@@ -294,6 +304,22 @@ export default function AttendanceDayDetailPage() {
               </Card>
             </div>
           </div>
+
+          <Card>
+            <CardContent className="pt-6">
+              <h2 className="mb-1 text-base font-semibold text-foreground">Change history</h2>
+              <p className="mb-4 text-xs text-foreground-secondary">
+                Punches added, corrected or dismissed by hand for this day — who did it, when, and why.
+              </p>
+              <PunchChangeLog
+                timezone={day.timezone}
+                employeeId={day.employee_id}
+                dateFrom={day.attendance_date}
+                dateTo={shiftIso(day.attendance_date, 1)}
+                onlyPunchIds={changeLogPunchIds}
+              />
+            </CardContent>
+          </Card>
 
           {day.breaks.length > 0 ? (
             <Card>
