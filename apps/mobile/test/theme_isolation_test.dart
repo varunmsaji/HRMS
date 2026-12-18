@@ -19,7 +19,9 @@ import 'support/fake_auth.dart';
 import 'support/test_themes.dart';
 import 'support/theme_fingerprint.dart';
 
-/// T0-07: the employee theme must never leak into administrator (or signed-out) sessions.
+/// The Stitch redesign gives every session (administrator, employee, signed out) the light
+/// employee theme. `AppTheme.light` / `AppTheme.dark` themselves are untouched, and the baselines
+/// below still prove it.
 /// `test/fixtures/admin_theme_*.txt` were generated from `AppTheme.light` / `AppTheme.dark`
 /// BEFORE any employee-theme code existed; they must keep matching byte for byte.
 UserProfile _user(List<String> permissions, {String? employeeId}) => UserProfile(
@@ -48,17 +50,7 @@ void main() {
     final employee = _user([leaveBalanceView, attendancePunch], employeeId: 'e');
     final manager = _user([leaveApplicationApprove, leaveBalanceViewAll], employeeId: 'e');
 
-    for (final entry in {'administrator': admin, 'no employee record': noRecord, 'signed out': null}.entries) {
-      test('${entry.key} gets exactly the original arguments', () {
-        final s = themeSelectionFor(entry.value);
-        expect(themeFingerprint(s.theme), baselineLight);
-        expect(themeFingerprint(s.darkTheme), baselineDark);
-        expect(s.themeMode, ThemeMode.system);
-        expect(s.theme.extension<EmployeeTokens>(), isNull);
-      });
-    }
-
-    for (final entry in {'employee': employee, 'manager': manager}.entries) {
+    for (final entry in {'employee': employee, 'manager': manager, 'administrator': admin, 'no employee record': noRecord, 'signed out': null}.entries) {
       test('${entry.key} gets the light employee theme', () {
         final s = themeSelectionFor(entry.value);
         expect(s.themeMode, ThemeMode.light);
@@ -79,10 +71,10 @@ void main() {
       return tester.widget<MaterialApp>(find.byType(MaterialApp));
     }
 
-    testWidgets('administrator session: system mode, original themes', (tester) async {
+    testWidgets('administrator session: light Stitch theme', (tester) async {
       final app = await pumpApp(tester, [dashboardCompanyView], employeeId: 'e');
-      expect(app.themeMode, ThemeMode.system);
-      expect(themeFingerprint(app.theme!), baselineLight);
+      expect(app.themeMode, ThemeMode.light);
+      expect(app.theme!.extension<EmployeeTokens>(), isNotNull);
       expect(themeFingerprint(app.darkTheme!), baselineDark);
     });
 
@@ -96,11 +88,11 @@ void main() {
       expect(Theme.of(ctx).brightness, Brightness.light);
     });
 
-    testWidgets('administrator on a dark device still gets dark', (tester) async {
+    testWidgets('administrator on a dark device gets the light Stitch theme', (tester) async {
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
       await pumpApp(tester, [dashboardCompanyView], employeeId: 'e');
-      expect(Theme.of(tester.element(find.text('x'))).brightness, Brightness.dark);
+      expect(Theme.of(tester.element(find.text('x'))).brightness, Brightness.light);
     });
   });
 

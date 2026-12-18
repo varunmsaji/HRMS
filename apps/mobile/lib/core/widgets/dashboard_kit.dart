@@ -9,7 +9,7 @@ import '../theme/employee_tokens.dart';
 /// product: navy header, stat tiles, white panels and two compact charts. Colours come from
 /// [EmployeeTokens] (which falls back to the active scheme) except the brand accents below.
 const dashNavy = Color(0xFF0B1D4D);
-const dashBlue = Color(0xFF1E3A8A);
+const dashBlue = Color(0xFF2563EB);
 const dashCyan = Color(0xFF00C2FF);
 
 /// Gradient header with a title, a subtitle line and an optional trailing widget.
@@ -28,23 +28,20 @@ class DashHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: SystemUiOverlayStyle.dark,
       child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [dashNavy, dashBlue]),
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-        ),
+        decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0)))),
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 12, 20),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
               if (leading != null) Padding(padding: const EdgeInsets.only(right: 12), child: leading!),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
-                  if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9)))),
-                  if (detail != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail!, style: theme.textTheme.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.7)))),
+                  Text(title, style: theme.textTheme.titleLarge?.copyWith(color: const Color(0xFF0F172A), fontWeight: FontWeight.w700)),
+                  if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B)))),
+                  if (detail != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail!, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF94A3B8)))),
                 ]),
               ),
               if (trailing != null) trailing!,
@@ -121,21 +118,17 @@ class StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = EmployeeTokens.of(context);
     final theme = Theme.of(context);
-    final radius = BorderRadius.circular(16);
+    final radius = BorderRadius.circular(8);
     final content = Padding(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(color: accent.withValues(alpha: 0.12), shape: BoxShape.circle),
-          child: Icon(icon, size: 18, color: accent),
-        ),
-        const SizedBox(height: 10),
-        Text(label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelSmall?.copyWith(color: t.inkSecondary, letterSpacing: 0.6, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 2),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: theme.textTheme.headlineSmall?.copyWith(color: t.ink, fontWeight: FontWeight.w800))),
-        if (hint != null) Text(hint!, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
+        Row(children: [
+          Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF64748B), fontWeight: FontWeight.w500))),
+          Icon(icon, size: 16, color: accent),
+        ]),
+        const SizedBox(height: 4),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: theme.textTheme.headlineSmall?.copyWith(color: const Color(0xFF0F172A), fontWeight: FontWeight.w700))),
+        if (hint != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(hint!, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF64748B), fontSize: 11))),
       ]),
     );
     return Material(
@@ -188,12 +181,12 @@ class DashPanel extends StatelessWidget {
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: t.sheet, borderRadius: BorderRadius.circular(16), border: Border.all(color: t.line)),
+        decoration: BoxDecoration(color: t.sheet, borderRadius: BorderRadius.circular(8), border: Border.all(color: t.line)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Semantics(header: true, child: Text(title, style: theme.textTheme.titleMedium?.copyWith(color: t.ink, fontWeight: FontWeight.w700))),
+                Semantics(header: true, child: Text(title, style: theme.textTheme.titleSmall?.copyWith(color: t.ink, fontWeight: FontWeight.w700))),
                 if (caption != null) Text(caption!, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
               ]),
             ),
@@ -360,7 +353,7 @@ class DashListRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(children: [
-            Container(width: 36, height: 36, decoration: BoxDecoration(color: t.actionSubtle, shape: BoxShape.circle), child: Icon(icon, size: 18, color: t.action)),
+            Container(width: 36, height: 36, decoration: BoxDecoration(color: t.actionSubtle, borderRadius: BorderRadius.circular(8)), child: Icon(icon, size: 18, color: t.action)),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -1,3 +1,4 @@
+import '../widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -127,7 +128,8 @@ class _ResourceListScreenState extends ConsumerState<ResourceListScreen> {
     final inactiveCount = _rows.where((r) => r['is_active'] == false).length;
     return Scaffold(
       appBar: AppBar(title: Text(_c.title), actions: [if (canManage && _c.listActions != null) ..._c.listActions!(context, _rows, _load), const MoreAction()]),
-      floatingActionButton: canManage ? FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add), label: Text('New ${_c.singular.toLowerCase()}')) : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: canManage ? StitchFab(onPressed: _create, icon: const Icon(Icons.add), label: Text('New ${_c.singular.toLowerCase()}')) : null,
       body: _loading
           ? const ListSkeleton()
           : _error != null

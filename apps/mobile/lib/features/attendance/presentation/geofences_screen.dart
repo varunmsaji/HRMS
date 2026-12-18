@@ -236,6 +236,20 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
     }
   }
 
+  Future<void> _setActive(GeofenceWorkplace w, bool active) async {
+    setState(() => _saving = true);
+    try {
+      await _repo.setWorkplaceActive(branchId: w.branchId, active: active);
+      if (!mounted) return;
+      _toast(active ? '${w.name} is active.' : '${w.name} is switched off.');
+      await _loadConfig();
+    } catch (e) {
+      if (mounted) _toast(_describe(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _openMap(double latitude, double longitude) async {
     final ok = await launchUrl(workplaceMapLink(latitude, longitude), mode: LaunchMode.externalApplication);
     if (!ok && mounted) _toast('Could not open the map.');
@@ -286,6 +300,7 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
                 Row(children: [
                   Expanded(child: Text(w.name, style: const TextStyle(fontWeight: FontWeight.w700))),
                   StatusChip(label: w.statusLabel, tone: !w.configured ? Tone.warning : (w.isActive ? Tone.success : Tone.neutral)),
+                  if (canEditBranch) Switch(key: ValueKey('workplace_active:${w.branchId}'), value: w.isActive, onChanged: _saving ? null : (v) => _setActive(w, v)),
                 ]),
                 const SizedBox(height: 6),
                 if (w.latitude != null && w.longitude != null)

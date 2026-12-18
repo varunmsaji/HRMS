@@ -1,3 +1,4 @@
+import 'stitch_widgets.dart';
 import 'package:flutter/material.dart';
 
 import '../api/api_error.dart';
@@ -122,9 +123,10 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
           Expanded(child: RefreshIndicator(onRefresh: reload, child: body)),
         ],
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: widget.onCreate == null
           ? null
-          : FloatingActionButton.extended(
+          : StitchFab(
               onPressed: widget.onCreate,
               icon: const Icon(Icons.add_rounded),
               label: Text(widget.createLabel ?? 'New'),

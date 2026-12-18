@@ -184,6 +184,25 @@ void main() {
       expect(api.asked.last, '$_leavePath?tab=approved');
     });
 
+    testWidgets('ticking requests offers one Approve (N) action, and clearing hides it', (tester) async {
+      await _pump(tester, _Api(objects: {_leavePath: _leaveData()}), panel());
+      expect(find.byKey(const ValueKey('approve_selected')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('select:l-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.text('Approve (1)'), findsOneWidget);
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('approve_selected')), findsNothing);
+    });
+
+    testWidgets('your own and already-decided requests cannot be ticked', (tester) async {
+      await _pump(tester, _Api(objects: {_leavePath: _leaveData(items: [_leaveItem(employeeId: 'me')])}), panel());
+      expect(find.byKey(const ValueKey('select:l-1')), findsNothing);
+      await _pump(tester, _Api(objects: {_leavePath: _leaveData(items: [_leaveItem(status: 'APPROVED')])}), panel());
+      expect(find.byKey(const ValueKey('select:l-1')), findsNothing);
+    });
+
     testWidgets('your own request cannot be decided from here', (tester) async {
       await _pump(tester, _Api(objects: {_leavePath: _leaveData(items: [_leaveItem(employeeId: 'me')])}), panel());
       expect(find.text('Approve leave'), findsNothing);

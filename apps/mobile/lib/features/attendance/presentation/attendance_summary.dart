@@ -176,6 +176,33 @@ class AttendanceSummaryCard extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.zero,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text("Today's overview", style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                Text('${summary.employed} team members', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
+              ]),
+            ),
+            if (summary.employed > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(999)),
+                child: Text('${(summary.present * 100 / summary.employed).round()}% present', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF15803D))),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: SizedBox(
+              height: 8,
+              child: Row(children: [
+                for (final e in entries)
+                  if (e.key != 'WEEKLY_OFF' && e.key != 'HOLIDAY') Expanded(flex: summary.count(e.key), child: ColoredBox(color: _barColors[e.key] ?? scheme.outline)),
+                if (entries.isEmpty) Expanded(child: ColoredBox(color: scheme.surfaceContainerHighest)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final t in tiles)
               Container(

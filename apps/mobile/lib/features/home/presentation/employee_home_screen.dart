@@ -681,10 +681,10 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
                 width: double.infinity,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: Dd.navy,
-                    minimumSize: const Size(0, 40),
+                    backgroundColor: Sp.primary,
+                    minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: _busy ? null : _start,
                   child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(rejected ? 'Enroll again' : (available ? 'Continue Enrollment' : 'Start Enrollment')),

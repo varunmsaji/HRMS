@@ -30,6 +30,7 @@ class ApprovalsScreen extends ConsumerStatefulWidget {
 class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
   List<ApprovalQueue>? _queues;
   bool _loading = true;
+  ApprovalKind? _kind;
 
   @override
   void initState() {
@@ -81,10 +82,25 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
                 padding: EdgeInsets.only(top: 48),
                 child: StateMessage(icon: Icons.task_alt_rounded, tone: Tone.success, title: 'You\'re all caught up', message: 'Nothing is waiting for your decision.'),
               )
-            else
-              for (final q in queues) ...[
-                if (q.failed || q.total > 0) _Section(queue: q, onOpen: _open, onRetry: _load),
-              ],
+            else ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(children: [
+                  for (final q in queues.where((q) => q.failed || q.total > 0))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text('${_kindTitle(q.kind)}${q.failed ? '' : ' (${q.total})'}'),
+                        selected: (_kind ?? queues.firstWhere((x) => x.failed || x.total > 0).kind) == q.kind,
+                        onSelected: (_) => setState(() => _kind = q.kind),
+                      ),
+                    ),
+                ]),
+              ),
+              for (final q in queues.where((q) => (q.failed || q.total > 0) && q.kind == (_kind ?? queues.firstWhere((x) => x.failed || x.total > 0).kind)))
+                _Section(queue: q, onOpen: _open, onRetry: _load),
+            ],
           ],
         ),
       );

@@ -155,3 +155,19 @@ class SpChip extends StatelessWidget {
     );
   }
 }
+
+/// The full-width blue primary action Stitch docks at the bottom of list screens (Invite user,
+/// New roster, Add geofence). Still a [FloatingActionButton], placed with
+/// `FloatingActionButtonLocation.centerFloat`.
+class StitchFab extends StatelessWidget {
+  const StitchFab({super.key, required this.onPressed, required this.icon, required this.label});
+  final VoidCallback? onPressed;
+  final Widget icon;
+  final Widget label;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: BoxConstraints.tightFor(width: MediaQuery.sizeOf(context).width - 32, height: 52),
+        child: FloatingActionButton.extended(onPressed: onPressed, icon: icon, label: label, elevation: 0, focusElevation: 0, hoverElevation: 0, highlightElevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+      );
+}

@@ -9,11 +9,14 @@ import '../../../core/providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/employee_tokens.dart';
-import '../../../core/time.dart' show relativeTime;
+import '../../../core/time.dart' show businessToday, relativeTime;
 import '../../../core/widgets/dashboard_kit.dart';
 import '../../../core/widgets/ui.dart';
-import '../../../features/shell/more_action.dart';
+import '../../notifications/presentation/notification_bell.dart';
 import '../../auth/state/auth_controller.dart';
+import '../../attendance/data/attendance_repository.dart' show attendanceRepositoryProvider;
+import '../../attendance/domain/attendance_insights.dart' show addDaysIso;
+import '../../attendance/domain/attendance_totals.dart';
 import '../data/dashboard_repository.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 
@@ -24,13 +27,6 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>(
 const _leaveApprove = 'LEAVE.APPLICATION_APPROVE';
 const _regularizationApprove = 'ATTENDANCE.REGULARIZATION_APPROVE';
 const _overtimeApprove = 'ATTENDANCE.OVERTIME_APPROVE';
-
-String _longDate() {
-  const wd = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  final d = DateTime.now();
-  return '${wd[d.weekday - 1]}, ${d.day} ${mo[d.month - 1]} ${d.year}';
-}
 
 /// Onboarding cases waiting on HR's review (web `ONBOARDING_HR_STATUSES`). Cases waiting on the
 /// candidate (invited, in progress, changes requested) are not a decision for HR, so unlike web they
@@ -330,11 +326,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             DashHeader(
-              title: 'Dashboard',
-              subtitle: "Here's what's happening in $companyName today.",
-              detail: _longDate(),
-              leading: CompanyBadge(name: companyName, logoUrl: _profile?.logoUrl),
-              trailing: const MoreAction(onDark: true),
+              title: companyName,
+              leading: CompanyBadge(name: companyName, logoUrl: _profile?.logoUrl, size: 36),
+              trailing: NotificationBell(onPressed: () => context.push('/app/notifications')),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                const Text('Dashboard', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
+                Flexible(child: Text('Today, ${overview?.total ?? dashboard.employeeCount ?? '—'} total staff', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)))),
+              ]),
             ),
             const SizedBox(height: 16),
             if (_branches.length > 1)
@@ -361,6 +362,50 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             if (!dashboard.setupProgress.isComplete)
               Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: _SetupProgressCard(progress: dashboard.setupProgress, companyName: companyName)),
+            const SizedBox(height: 12),
+            StatGrid(tiles: [
+              if (overview != null)
+                StatTile(
+                  icon: Icons.check_circle_outline,
+                  label: 'Present today',
+                  value: '${overview.present}',
+                  hint: _hint(trendOf(overview.present, insights?.yesterdayPresent, 'vs yesterday'), overview.halfDay > 0 ? '${overview.halfDay} half-day, counted separately' : (overview.late > 0 ? '${overview.late} late arrivals' : null)),
+                  accent: const Color(0xFF16A34A),
+                  onTap: () => context.push('/app/team-attendance'),
+                ),
+              if (overview != null)
+                StatTile(
+                  icon: Icons.person_off_outlined,
+                  label: 'Absent',
+                  value: '${overview.absent}',
+                  accent: const Color(0xFFDC2626),
+                  onTap: () => context.push('/app/team-attendance'),
+                ),
+              if (overview != null)
+                StatTile(
+                  icon: Icons.beach_access_outlined,
+                  label: 'On leave',
+                  value: '${overview.onLeave}',
+                  hint: _hint(trendOf(overview.onLeave, insights?.yesterdayOnLeave, 'vs yesterday'), overview.halfDayLeave > 0 ? '${overview.halfDayLeave} half-day' : null),
+                  accent: const Color(0xFF8B5CF6),
+                  onTap: () => context.push('/app/team-attendance'),
+                ),
+              if (_pending.any)
+                StatTile(
+                  icon: Icons.inbox_outlined,
+                  label: 'Pending approvals',
+                  value: '${_pending.total}${_pending.failed ? '+' : ''}',
+                  accent: const Color(0xFFD97706),
+                  onTap: () => context.push('/app/approvals'),
+                ),
+              StatTile(
+                icon: Icons.groups_outlined,
+                label: 'Total Employees',
+                // Web counts from today's attendance overview; without attendance access, the company count.
+                value: '${overview?.total ?? dashboard.employeeCount ?? '—'}',
+                hint: _hint(trendOf(overview?.total, insights?.headcountPrevMonthEnd, 'vs last month'), overview == null ? null : '${overview.expectedEmployees} expected to work today'),
+              ),
+            ]),
             // What needs a decision comes first, then today's figures, then the charts (audit
             // MOB-UX-008).
             if (_pending.any)
@@ -386,33 +431,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ]),
               ),
             if (_pending.any) const SizedBox(height: 16),
-            StatGrid(tiles: [
-              StatTile(
-                icon: Icons.groups_outlined,
-                label: 'Total Employees',
-                // Web counts from today's attendance overview; without attendance access, the company count.
-                value: '${overview?.total ?? dashboard.employeeCount ?? '—'}',
-                hint: _hint(trendOf(overview?.total, insights?.headcountPrevMonthEnd, 'vs last month'), overview == null ? null : '${overview.expectedEmployees} expected to work today'),
-              ),
-              if (overview != null)
-                StatTile(
-                  icon: Icons.check_circle_outline,
-                  label: 'Present Today',
-                  value: '${overview.present}',
-                  hint: _hint(trendOf(overview.present, insights?.yesterdayPresent, 'vs yesterday'), overview.halfDay > 0 ? '${overview.halfDay} half-day, counted separately' : (overview.late > 0 ? '${overview.late} late arrivals' : null)),
-                  accent: const Color(0xFF16A34A),
-                  onTap: () => context.push('/app/team-attendance'),
-                ),
-              if (overview != null)
-                StatTile(
-                  icon: Icons.beach_access_outlined,
-                  label: 'On Leave Today',
-                  value: '${overview.onLeave}',
-                  hint: _hint(trendOf(overview.onLeave, insights?.yesterdayOnLeave, 'vs yesterday'), overview.halfDayLeave > 0 ? '${overview.halfDayLeave} half-day' : null),
-                  accent: const Color(0xFF8B5CF6),
-                  onTap: () => context.push('/app/team-attendance'),
-                ),
-            ]),
             if (overview != null)
               DashPanel(
                 title: 'Attendance Overview',
@@ -432,6 +450,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             if (_failed.contains('attendance'))
               DashPanel(title: 'Attendance Overview', child: _PanelRetry(onRetry: _load)),
+            if (permissions.contains(attendanceViewAll)) _WeeklyAttendance(key: ValueKey('weekly:${_branchId ?? ''}'), zone: ref.read(authControllerProvider).user?.companyTimezone ?? 'Asia/Kolkata'),
             if (insights == null && _failed.contains('insights'))
               DashPanel(title: 'Leave Statistics', child: _PanelRetry(onRetry: _load)),
             if (insights != null)
@@ -469,6 +488,84 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
       ),
     );
+  }
+}
+
+/// Stitch's "Weekly attendance" bars and "Headcount by department", from `/attendance/summary`
+/// (its per-day series and department breakdown). Hidden when the summary can't be read.
+class _WeeklyAttendance extends ConsumerStatefulWidget {
+  const _WeeklyAttendance({super.key, required this.zone});
+  final String zone;
+
+  @override
+  ConsumerState<_WeeklyAttendance> createState() => _WeeklyAttendanceState();
+}
+
+class _WeeklyAttendanceState extends ConsumerState<_WeeklyAttendance> {
+  AttendanceTotals? _totals;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  Future<void> _fetch() async {
+    try {
+      final to = businessToday(widget.zone);
+      final totals = await ref.read(attendanceRepositoryProvider).attendanceSummary(dateFrom: addDaysIso(to, -6), dateTo: to);
+      if (mounted) setState(() => _totals = totals);
+    } catch (e, st) {
+      AppDiagnostics.instance.recordHandled(e, st); // the panel is simply left out
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _totals;
+    if (t == null) return const SizedBox.shrink();
+    final groups = t.byDepartment.where((g) => g.headcount > 0).toList()..sort((a, b) => b.headcount.compareTo(a.headcount));
+    final maxHead = groups.isEmpty ? 1 : groups.first.headcount;
+    return Column(children: [
+      DashPanel(
+        title: 'Weekly Attendance',
+        caption: 'Present rate, last 7 days',
+        child: SizedBox(
+          height: 130,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (final d in t.daily)
+              Expanded(
+                child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  Text(d.rate == null ? '–' : '${d.rate!.round()}%', style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+                  const SizedBox(height: 4),
+                  Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 5),
+                    height: d.rate == null ? 2 : (d.rate! / 100 * 80).clamp(2, 80).toDouble(),
+                    decoration: BoxDecoration(color: d.date == t.focusDate ? const Color(0xFF2563EB) : const Color(0xFFBFDBFE), borderRadius: BorderRadius.circular(3)),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][DateTime.parse(d.date).weekday - 1], style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+      if (groups.isNotEmpty)
+        DashPanel(
+          title: 'Headcount by Department',
+          child: Column(children: [
+            for (final g in groups.take(6))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(children: [
+                  SizedBox(width: 96, child: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13))),
+                  Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: g.headcount / maxHead, minHeight: 8, backgroundColor: const Color(0xFFE2E8F0), color: const Color(0xFF2563EB)))),
+                  SizedBox(width: 36, child: Text('${g.headcount}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                ]),
+              ),
+          ]),
+        ),
+    ]);
   }
 }
 
@@ -530,7 +627,6 @@ class _DashboardScaffold extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Dashboard'),
         automaticallyImplyLeading: false,
-        actions: const [MoreAction()],
       ),
       body: body,
     );

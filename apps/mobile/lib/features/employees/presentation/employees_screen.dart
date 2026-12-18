@@ -283,36 +283,63 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
         message: searching ? 'Nothing matches "${_search.text.trim()}".' : (canCreate ? 'Tap "New employee" to add the first one.' : null),
       );
     } else {
-      // Item 0 is the summary and filters; then the rows; then "Load more" when there is a next page.
-      final rowCount = shown.isEmpty ? 1 : shown.length;
-      body = ListView.separated(
+      // The summary and filters, then the people grouped by first letter in one white card each
+      // (Stitch), then "Load more" when there is a next page.
+      final groups = <String, List<Employee>>{};
+      for (final e in shown) {
+        final n = employeeDisplayName(e).trim();
+        final k = n.isEmpty ? '#' : n[0].toUpperCase();
+        (groups[k] ??= []).add(e);
+      }
+      final keys = groups.keys.toList()..sort();
+      body = ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-        itemCount: 1 + rowCount + (_hasNext ? 1 : 0),
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          if (index == 0) return _header(context);
-          if (index == rowCount + 1) {
-            return Center(child: _loadingMore ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator()) : TextButton(onPressed: _loadMore, child: const Text('Load more')));
-          }
-          if (shown.isEmpty) {
-            return const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Text('No employees match these filters.', textAlign: TextAlign.center));
-          }
-          final employee = shown[index - 1];
-          final name = employeeDisplayName(employee);
-          return ListRowCard(
-            title: name,
-            subtitle: _subtitle(employee),
-            leading: InitialsAvatar(name: name),
-            trailing: employee.isActive ? StatusChip.status(employee.status) : const StatusChip(label: 'Inactive'),
-            onTap: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: employee)));
-              // Only the person opened is re-read, in place: the loaded pages and the scroll
-              // position stay (audit MOB-UX-010).
-              _refreshRow(employee.id);
-              _loadSummary();
-            },
-          );
-        },
+        children: [
+          _header(context),
+          if (shown.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Text('No employees match these filters.', textAlign: TextAlign.center)),
+          for (final k in keys) ...[
+            Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 6), child: Text(k, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF64748B)))),
+            Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFE2E8F0))),
+              child: Column(children: [
+                for (var i = 0; i < groups[k]!.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  Builder(builder: (context) {
+                    final employee = groups[k]![i];
+                    final name = employeeDisplayName(employee);
+                    return InkWell(
+                      onTap: () async {
+                        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => EmployeeDetailScreen(employee: employee)));
+                        // Only the person opened is re-read, in place: the loaded pages and the scroll
+                        // position stay (audit MOB-UX-010).
+                        _refreshRow(employee.id);
+                        _loadSummary();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        child: Row(children: [
+                          InitialsAvatar(name: name),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A))),
+                              Text(_subtitle(employee), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                            ]),
+                          ),
+                          const SizedBox(width: 8),
+                          employee.isActive ? StatusChip.status(employee.status) : const StatusChip(label: 'Inactive'),
+                          const Icon(Icons.chevron_right, size: 20, color: Color(0xFF94A3B8)),
+                        ]),
+                      ),
+                    );
+                  }),
+                ],
+              ]),
+            ),
+          ],
+          if (_hasNext) Center(child: _loadingMore ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator()) : TextButton(onPressed: _loadMore, child: const Text('Load more'))),
+        ],
       );
     }
     return Scaffold(

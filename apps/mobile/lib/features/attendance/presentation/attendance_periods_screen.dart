@@ -1,3 +1,4 @@
+import '../../../core/widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -132,7 +133,8 @@ class _AttendancePeriodsScreenState extends ConsumerState<AttendancePeriodsScree
       ..sort((a, b) => (b['period_start'] as String).compareTo(a['period_start'] as String));
     return Scaffold(
       appBar: AppBar(title: const Text('Attendance Periods'), actions: const [MoreAction()]),
-      floatingActionButton: canManage ? FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add), label: const Text('Open period')) : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: canManage ? StitchFab(onPressed: _create, icon: const Icon(Icons.add), label: const Text('Open period')) : null,
       body: _loading
           ? const ListSkeleton()
           : _error != null
@@ -152,6 +154,15 @@ class _AttendancePeriodsScreenState extends ConsumerState<AttendancePeriodsScree
                             items: [const DropdownMenuItem(value: '', child: Text('All legal entities')), for (final e in _entities) DropdownMenuItem(value: e.value, child: Text(e.label))],
                             onChanged: (v) => setState(() => _entity = v ?? ''),
                           ),
+                        ),
+                      if (visible.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                          child: Row(children: [
+                            Expanded(child: SpStat(icon: Icons.lock_open_rounded, label: 'Open periods', value: '${visible.where((p) => p['status'] != 'CLOSED').length}')),
+                            const SizedBox(width: 12),
+                            Expanded(child: SpStat(icon: Icons.lock_outline_rounded, label: 'Locked periods', value: '${visible.where((p) => p['status'] == 'CLOSED').length}')),
+                          ]),
                         ),
                       if (visible.isEmpty) const SizedBox(height: 300, child: StateMessage(icon: Icons.event_busy_outlined, title: 'No attendance periods yet')),
                       // The monthly summary, as on web (it left the attendance page when periods moved under Payroll).

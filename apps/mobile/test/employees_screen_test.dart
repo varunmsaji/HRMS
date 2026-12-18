@@ -205,19 +205,19 @@ void main() {
 
   testWidgets('shows the directory summary cards from the API, as on web', (tester) async {
     await _pump(tester, _DirectoryApi(people));
-    expect(find.text('TOTAL EMPLOYEES'), findsOneWidget);
+    expect(find.text('Total employees'), findsOneWidget);
     expect(find.text('42'), findsOneWidget);
     expect(find.text('40 active'), findsOneWidget);
-    expect(find.text('ON PROBATION'), findsOneWidget);
+    expect(find.text('On probation'), findsOneWidget);
     expect(find.text('5'), findsOneWidget);
-    expect(find.text('ON NOTICE'), findsOneWidget);
+    expect(find.text('On notice'), findsOneWidget);
     expect(find.text('Sales, Ops, Finance'), findsOneWidget);
   });
 
   testWidgets('a failed summary leaves the directory working, without cards', (tester) async {
     final api = _DirectoryApi(people)..summaryError = ApiError(status: 500, code: 'X', message: 'boom');
     await _pump(tester, api);
-    expect(find.text('TOTAL EMPLOYEES'), findsNothing);
+    expect(find.text('Total employees'), findsNothing);
     expect(find.text('Asha Test'), findsOneWidget);
   });
 

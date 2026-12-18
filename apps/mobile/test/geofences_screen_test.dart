@@ -186,6 +186,22 @@ void main() {
     expect(find.text('Plant location saved.'), findsOneWidget);
   });
 
+  testWidgets('the switch turns a workplace off on the branch against its current version', (tester) async {
+    final api = await _pump(tester);
+    await tester.tap(find.byKey(const ValueKey('workplace_active:b-2')));
+    await tester.pumpAndSettle();
+    final call = api.calls.single;
+    expect(call.method, 'PATCH');
+    expect(call.path, '/branches/b-2');
+    expect(call.ifMatch, '5');
+    expect(call.body, {'is_active': false});
+  });
+
+  testWidgets('without branch permission there is no switch', (tester) async {
+    await _pump(tester, permissions: const [attendancePolicyManage]);
+    expect(find.byKey(const ValueKey('workplace_active:b-2')), findsNothing);
+  });
+
   testWidgets('a nonsense radius is refused before anything is sent', (tester) async {
     final api = await _pump(tester);
     await tester.tap(find.text('Use my current location').last);

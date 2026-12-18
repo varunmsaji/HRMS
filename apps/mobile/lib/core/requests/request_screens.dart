@@ -1,3 +1,4 @@
+import '../widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -215,7 +216,8 @@ class _RequestListScreenState extends ConsumerState<RequestListScreen> {
     ];
     return Scaffold(
       appBar: AppBar(title: Text(_c.title), actions: const [MoreAction()]),
-      floatingActionButton: canCreate ? FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add), label: Text(notMine ? '${_c.singular} on behalf' : _c.singular)) : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: canCreate ? StitchFab(onPressed: _create, icon: const Icon(Icons.add), label: Text(notMine ? '${_c.singular} on behalf' : _c.singular)) : null,
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

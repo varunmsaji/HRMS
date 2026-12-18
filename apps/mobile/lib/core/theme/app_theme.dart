@@ -471,6 +471,16 @@ class AppTheme {
           return IconThemeData(size: 24, color: selected ? t.action : t.inkSecondary);
         }),
       ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        elevation: 2,
+        focusElevation: 2,
+        hoverElevation: 3,
+        highlightElevation: 3,
+        backgroundColor: t.action,
+        foregroundColor: Colors.white,
+        extendedTextStyle: text.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
       chipTheme: ChipThemeData(
         backgroundColor: t.sheet,
         selectedColor: t.actionSubtle,
