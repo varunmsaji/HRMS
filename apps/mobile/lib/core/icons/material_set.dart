@@ -1,0 +1,84 @@
+import 'package:flutter/material.dart';
+
+import 'app_icon.dart';
+import 'app_icon_set.dart';
+
+/// Material-backed [AppIconSet] and the only file that names `Icons.*`. Every glyph is a `const`
+/// literal in a `switch`, so Flutter's icon tree-shaker keeps working (no lookup by string or
+/// computed code point). The switch is exhaustive: a new [AppIcon] without a case does not compile.
+///
+/// Material has no duotone: [AppIconStyle.duotone] draws the regular glyph. Icons with no selected
+/// look draw the same glyph for [AppIconStyle.fill].
+class MaterialIconSet implements AppIconSet {
+  const MaterialIconSet();
+
+  @override
+  IconData resolve(AppIcon icon, AppIconStyle style) {
+    final fill = style == AppIconStyle.fill;
+    return switch (icon) {
+      AppIcon.home => fill ? Icons.home_rounded : Icons.home_outlined,
+      AppIcon.attendance => fill ? Icons.schedule_rounded : Icons.schedule_outlined,
+      AppIcon.leave => fill ? Icons.event_available_rounded : Icons.event_available_outlined,
+      AppIcon.payslips => fill ? Icons.receipt_long_rounded : Icons.receipt_long_outlined,
+      AppIcon.more => Icons.more_horiz_rounded,
+
+      AppIcon.approvals => Icons.inbox_outlined,
+      AppIcon.myCalendar => Icons.calendar_month_outlined,
+      AppIcon.employees => Icons.people_outline,
+      AppIcon.onboarding => Icons.person_add_alt,
+      AppIcon.teamAttendance => Icons.groups_outlined,
+      AppIcon.attendanceCalendar => Icons.calendar_view_month_outlined,
+      AppIcon.attendanceInsights => Icons.insights_outlined,
+      // Was Icons.event_available, the Leave tab's glyph.
+      AppIcon.shiftRosters => Icons.calendar_view_week_outlined,
+      AppIcon.rosterCalendar => Icons.event_note_outlined,
+      AppIcon.shiftSwaps => Icons.swap_horiz_rounded,
+      AppIcon.corrections => Icons.edit_note,
+      AppIcon.overtime => Icons.alarm_on_outlined,
+      AppIcon.leaveBalances => Icons.account_balance_wallet_outlined,
+      AppIcon.payroll => Icons.payments_outlined,
+      AppIcon.attendancePeriods => Icons.lock_clock_outlined,
+
+      AppIcon.companyProfile => Icons.apartment_outlined,
+      AppIcon.legalEntities => Icons.gavel_outlined,
+      AppIcon.branches => Icons.business_outlined,
+      AppIcon.departments => Icons.account_tree_outlined,
+      AppIcon.designations => Icons.work_outline,
+      AppIcon.grades => Icons.layers_outlined,
+      // Was Icons.schedule_outlined, the Attendance tab's glyph.
+      AppIcon.shifts => Icons.work_history_outlined,
+      AppIcon.workCalendars => Icons.date_range_outlined,
+      // Was Icons.calendar_month_outlined, My Calendar's glyph.
+      AppIcon.holidayCalendars => Icons.celebration_outlined,
+      AppIcon.weeklyOffPatterns => Icons.event_busy_outlined,
+      AppIcon.geofences => Icons.location_on_outlined,
+      AppIcon.attendancePolicies => Icons.assignment_outlined,
+      AppIcon.overtimePolicies => Icons.timer_outlined,
+      AppIcon.correctionPolicies => Icons.history_edu_outlined,
+      AppIcon.leaveTypes => Icons.sell_outlined,
+      AppIcon.leavePolicies => Icons.assignment_turned_in_outlined,
+      AppIcon.leaveYear => Icons.event_repeat_outlined,
+      AppIcon.leaveCombinationRules => Icons.merge_type_outlined,
+      AppIcon.statutoryMinimums => Icons.balance_outlined,
+      AppIcon.salaryComponents => Icons.attach_money_outlined,
+      AppIcon.salaryStructures => Icons.view_list_outlined,
+      AppIcon.statutoryRates => Icons.account_balance_outlined,
+      AppIcon.users => Icons.manage_accounts_outlined,
+      AppIcon.setup => Icons.checklist_outlined,
+      AppIcon.rulesByGroup => Icons.link_outlined,
+      AppIcon.checkPersonRules => Icons.search_outlined,
+
+      AppIcon.statusSuccess => Icons.check_rounded,
+      AppIcon.statusWarning => Icons.schedule_rounded,
+      AppIcon.statusDanger => Icons.close_rounded,
+      AppIcon.statusInfo => Icons.work_outline_rounded,
+      AppIcon.statusOnLeave => Icons.event_busy_outlined,
+      AppIcon.statusHoliday => Icons.circle,
+      AppIcon.statusWfh => Icons.home_outlined,
+      // Was Icons.circle, shared with Holiday.
+      AppIcon.statusNeutral => Icons.remove_rounded,
+
+      AppIcon.chevronRight => Icons.chevron_right_rounded,
+    };
+  }
+}

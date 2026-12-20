@@ -286,6 +286,7 @@ class _SpecFormState extends State<SpecForm> {
               hintText: 'Choose a date',
               suffixIcon: (!f.required && !_disabled(f) && (widget.values[f.key] ?? '').toString().isNotEmpty)
                   ? IconButton(
+                      tooltip: 'Clear date',
                       icon: const Icon(Icons.clear, size: 18),
                       onPressed: () {
                         _controller(f).clear();

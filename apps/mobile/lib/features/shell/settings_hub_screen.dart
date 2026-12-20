@@ -46,7 +46,7 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen> {
             ? [
               NavGroup('Your work', [
                 for (final e in visibleEmployeeEntries(permissions))
-                  NavEntry(e.employeeLabel ?? e.label, e.icon, e.route),
+                  NavEntry(e.employeeLabel ?? e.label, e.appIcon, e.route),
               ]),
               for (final g in visibleNavGroups(permissions))
                 if (g.items.any((e) => e.guarded))

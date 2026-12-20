@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../icons/app_icon.dart';
+import '../../icons/app_icon_widget.dart';
 import '../../theme/employee_tokens.dart';
 import 'employee_status_chip.dart';
 import 'status_map.dart';
@@ -124,7 +126,7 @@ class EmployeeListRow extends StatelessWidget {
                     Row(children: [
                       if (leading != null) ...[leading!, const SizedBox(width: 12)],
                       Expanded(child: _text(theme, t)),
-                      if (showChevron) ExcludeSemantics(child: Icon(Icons.chevron_right_rounded, color: t.inkTertiary)),
+                      if (showChevron) AppIconView(AppIcon.chevronRight, color: t.inkTertiary),
                     ]),
                     if (trailing != null) ...[const SizedBox(height: 8), trailing!],
                   ],
@@ -138,7 +140,7 @@ class EmployeeListRow extends StatelessWidget {
                     if (trailing != null) ...[const SizedBox(width: 12), Flexible(child: trailing!)],
                     if (showChevron) ...[
                       const SizedBox(width: 4),
-                      ExcludeSemantics(child: Icon(Icons.chevron_right_rounded, color: t.inkTertiary)),
+                      AppIconView(AppIcon.chevronRight, color: t.inkTertiary),
                     ],
                   ],
                 ),
