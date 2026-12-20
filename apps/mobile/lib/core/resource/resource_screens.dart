@@ -1,5 +1,8 @@
 import '../widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
+import '../icons/app_icon.dart';
+import '../icons/app_icon_set.dart';
+import '../icons/app_icon_widget.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
@@ -134,7 +137,7 @@ class _ResourceListScreenState extends ConsumerState<ResourceListScreen> {
           ? const ListSkeleton()
           : _error != null
               ? StateMessage(
-                  icon: _error!.status == 403 ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
+                  icon: _error!.status == 403 ? AppIcon.accessDenied.data() : AppIcon.loadError.data(),
                   tone: _error!.status == 403 ? Tone.warning : Tone.danger,
                   title: _error!.status == 403 ? 'No access' : 'Couldn\'t load this',
                   message: _error!.status == 403 ? 'You do not have permission to view ${_c.title.toLowerCase()}.' : describeApiError(_error!),
@@ -149,7 +152,7 @@ class _ResourceListScreenState extends ConsumerState<ResourceListScreen> {
                           SizedBox(
                             height: MediaQuery.sizeOf(context).height * 0.6,
                             child: StateMessage(
-                              icon: Icons.inbox_outlined,
+                              icon: AppIcon.emptyList.data(),
                               title: _c.emptyLabel ?? 'No ${_c.title.toLowerCase()} yet',
                               message: canManage ? 'Tap "New ${_c.singular.toLowerCase()}" to add the first one.' : null,
                             ),
@@ -180,7 +183,7 @@ class _ResourceListScreenState extends ConsumerState<ResourceListScreen> {
                                   title: _c.rowTitle(row),
                                   subtitle: _c.rowSubtitle == null ? null : _c.rowSubtitle!(row),
                                   leading: IconBadge(
-                                    icon: Icons.folder_outlined,
+                                    icon: AppIcon.folder.data(),
                                     tone: _c.hasActive && row['is_active'] == false ? Tone.neutral : Tone.accent,
                                   ),
                                   trailing: _c.hasActive && row['is_active'] == false ? const StatusChip(label: 'Inactive') : null,
@@ -367,7 +370,7 @@ class _ResourceDetailScreenState extends ConsumerState<ResourceDetailScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 8, bottom: 8),
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
-                  if (_c.editable) FilledButton.icon(icon: const Icon(Icons.edit_outlined), label: const Text('Edit'), onPressed: _busy ? null : _edit),
+                  if (_c.editable) FilledButton.icon(icon: const AppIconView(AppIcon.edit), label: const Text('Edit'), onPressed: _busy ? null : _edit),
                   if (_c.hardDelete) OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error), onPressed: _busy ? null : _hardDelete, child: const Text('Delete')),
                   if (_c.hasActive && _c.canDeactivate) OutlinedButton(onPressed: _busy ? null : _toggleActive, child: Text(active ? 'Deactivate' : 'Reactivate')),
                   if (_c.guardedDelete != null) OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error), onPressed: _busy ? null : _guardedDelete, child: const Text('Delete')),

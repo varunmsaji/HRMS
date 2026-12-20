@@ -2,15 +2,12 @@
 lib/core/forms/spec_form.dart 8
 lib/core/requests/decision_center_view.dart 5
 lib/core/requests/request_screens.dart 5
-lib/core/resource/resource_screens.dart 6
+lib/core/resource/resource_screens.dart 1
 lib/core/resource/sub_resource_section.dart 1
 lib/core/resource/versions_section.dart 1
-lib/core/widgets/async_list_screen.dart 5
-lib/core/widgets/choice_picker.dart 3
 lib/core/widgets/dashboard_kit.dart 1
 lib/core/widgets/employee/attendance_history.dart 1
 lib/core/widgets/employee/check_in_action.dart 4
-lib/core/widgets/list_filter.dart 3
 lib/core/widgets/ui.dart 2
 lib/features/approvals/presentation/approvals_screen.dart 6
 lib/features/attendance/presentation/active_liveness_panel.dart 6

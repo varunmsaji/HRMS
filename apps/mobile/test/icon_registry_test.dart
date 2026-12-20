@@ -34,7 +34,12 @@ void main() {
 
   group('sizes and styles', () {
     test('standard sizes are fixed and increasing', () {
-      expect([for (final s in AppIconSize.values) s.px], [12, 16, 20, 24, 32, 40]);
+      expect([for (final s in AppIconSize.values) s.px], [12, 16, 18, 20, 24, 32, 40]);
+    });
+    test('18 dp exists, sits between sm and md, and keeps the others', () {
+      expect(AppIconSize.smPlus.px, 18);
+      expect(AppIconSize.values.indexOf(AppIconSize.smPlus), AppIconSize.values.indexOf(AppIconSize.sm) + 1);
+      expect([AppIconSize.xs.px, AppIconSize.sm.px, AppIconSize.md.px, AppIconSize.lg.px, AppIconSize.xl.px, AppIconSize.hero.px], [12, 16, 20, 24, 32, 40]);
     });
     test('supported styles', () {
       expect(AppIconStyle.values, [AppIconStyle.regular, AppIconStyle.fill, AppIconStyle.duotone]);
@@ -63,6 +68,99 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: Center(child: AppIconView(AppIcon.statusDanger, label: 'Absent'))));
       expect(find.bySemanticsLabel('Absent'), findsOneWidget);
       handle.dispose();
+    });
+  });
+
+  group('AppIconView sizing', () {
+    double sizeOf(WidgetTester t) => t.widget<Icon>(find.byType(Icon)).size ?? -1;
+
+    testWidgets('no size: the Icon gets null, so it inherits (default theme is 24)', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Center(child: AppIconView(AppIcon.add))));
+      expect(tester.widget<Icon>(find.byType(Icon)).size, isNull);
+      expect(tester.getSize(find.byType(Icon)), const Size(24, 24));
+    });
+    testWidgets('an IconTheme ancestor is respected', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Center(child: IconTheme(data: IconThemeData(size: 30), child: AppIconView(AppIcon.add)))));
+      expect(tester.getSize(find.byType(Icon)), const Size(30, 30));
+    });
+    testWidgets('an explicit size beats the theme, for every size', (tester) async {
+      for (final s in AppIconSize.values) {
+        await tester.pumpWidget(MaterialApp(home: Center(child: IconTheme(data: const IconThemeData(size: 30), child: AppIconView(AppIcon.add, size: s)))));
+        expect(sizeOf(tester), s.px, reason: '$s');
+        expect(tester.getSize(find.byType(Icon)), Size(s.px, s.px), reason: '$s');
+      }
+    });
+    testWidgets('chevronRight with no size still draws at 24 in the default theme (existing callers)', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Center(child: AppIconView(AppIcon.chevronRight))));
+      expect(tester.getSize(find.byType(Icon)), const Size(24, 24));
+    });
+    testWidgets('button theme: icon sizes of FilledButton.icon / OutlinedButton.icon are inherited', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Material(
+          child: Column(children: [
+            FilledButton.icon(onPressed: () {}, icon: const AppIconView(AppIcon.add), label: const Text('A')),
+            OutlinedButton.icon(
+              onPressed: () {},
+              style: OutlinedButton.styleFrom(iconSize: 18),
+              icon: const AppIconView(AppIcon.filter),
+              label: const Text('B'),
+            ),
+          ]),
+        ),
+      ));
+      final sizes = [for (final e in find.byType(Icon).evaluate()) IconTheme.of(e).size];
+      expect(sizes, [18, 18]);
+      // A bare Icon in the same button resolves to the same size (no behaviour change versus Icon).
+      expect(tester.getSize(find.byType(Icon).first), const Size(18, 18));
+      expect(tester.getSize(find.byType(Icon).last), const Size(18, 18));
+    });
+    testWidgets('list tile: leading/trailing use the tile theme size', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(listTileTheme: const ListTileThemeData(iconColor: Colors.green)),
+        home: const Material(
+          child: ListTile(leading: AppIconView(AppIcon.folder), title: Text('x'), trailing: AppIconView(AppIcon.selected)),
+        ),
+      ));
+      for (final e in find.byType(Icon).evaluate()) {
+        expect(tester.getSize(find.byWidget(e.widget)), const Size(24, 24));
+      }
+      expect(tester.widget<Icon>(find.byType(Icon).first).size, isNull);
+    });
+    testWidgets('inherited size and explicit size draw the same glyph as a bare Icon', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Column(children: [AppIconView(AppIcon.search), Icon(Icons.search_rounded)])));
+      final icons = tester.widgetList<Icon>(find.byType(Icon)).toList();
+      expect(icons[0].icon, icons[1].icon);
+      expect(icons[0].size, icons[1].size);
+    });
+    testWidgets('decorative stays hidden and labelled is announced, with and without a size', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(const MaterialApp(home: Column(children: [
+        AppIconView(AppIcon.add),
+        AppIconView(AppIcon.edit, size: AppIconSize.smPlus),
+        AppIconView(AppIcon.loadError, label: 'Load failed'),
+        AppIconView(AppIcon.noResults, size: AppIconSize.lg, label: 'No results'),
+      ])));
+      expect(find.bySemanticsLabel('Load failed'), findsOneWidget);
+      expect(find.bySemanticsLabel('No results'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^(?!Load failed|No results).+')), findsNothing);
+      handle.dispose();
+    });
+  });
+
+  group('Batch 1a glyphs are the ones the screens drew before', () {
+    test('exact Material glyphs preserved', () {
+      expect(AppIcon.selected.data(), Icons.check_rounded);
+      expect(AppIcon.search.data(), Icons.search_rounded);
+      expect(AppIcon.pickerExpand.data(), Icons.unfold_more_rounded);
+      expect(AppIcon.filter.data(), Icons.tune_rounded);
+      expect(AppIcon.dateRange.data(), Icons.date_range_rounded);
+      expect(AppIcon.add.data(), Icons.add_rounded);
+      expect(AppIcon.edit.data(), Icons.edit_outlined);
+      expect(AppIcon.accessDenied.data(), Icons.lock_outline_rounded);
+      expect(AppIcon.loadError.data(), Icons.cloud_off_rounded);
+      expect(AppIcon.emptyList.data(), Icons.inbox_outlined);
+      expect(AppIcon.noResults.data(), Icons.search_off_rounded);
+      expect(AppIcon.folder.data(), Icons.folder_outlined);
     });
   });
 

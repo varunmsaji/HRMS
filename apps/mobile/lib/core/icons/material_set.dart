@@ -79,6 +79,21 @@ class MaterialIconSet implements AppIconSet {
       AppIcon.statusNeutral => Icons.remove_rounded,
 
       AppIcon.chevronRight => Icons.chevron_right_rounded,
+
+      // Same glyph as statusSuccess / approvals in two places, kept separate on purpose: a picker
+      // tick and an empty-list illustration are not a status or a destination.
+      AppIcon.selected => Icons.check_rounded,
+      AppIcon.search => Icons.search_rounded,
+      AppIcon.pickerExpand => Icons.unfold_more_rounded,
+      AppIcon.filter => Icons.tune_rounded,
+      AppIcon.dateRange => Icons.date_range_rounded,
+      AppIcon.add => Icons.add_rounded,
+      AppIcon.edit => Icons.edit_outlined,
+      AppIcon.accessDenied => Icons.lock_outline_rounded,
+      AppIcon.loadError => Icons.cloud_off_rounded,
+      AppIcon.emptyList => Icons.inbox_outlined,
+      AppIcon.noResults => Icons.search_off_rounded,
+      AppIcon.folder => Icons.folder_outlined,
     };
   }
 }

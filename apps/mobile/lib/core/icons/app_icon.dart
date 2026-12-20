@@ -69,12 +69,28 @@ enum AppIcon {
 
   // Shared chrome.
   chevronRight,
+
+  // List and picker chrome (Batch 1a).
+  selected,
+  search,
+  pickerExpand,
+  filter,
+  dateRange,
+  add,
+  edit,
+  accessDenied,
+  loadError,
+  emptyList,
+  noResults,
+  folder,
 }
 
 /// Standard icon sizes in logical pixels. Use these instead of inline numbers in migrated code.
 enum AppIconSize {
   xs(12),
   sm(16),
+  // Between sm and md: the leading glyph of tonal/outlined `.icon` buttons.
+  smPlus(18),
   md(20),
   lg(24),
   xl(32),

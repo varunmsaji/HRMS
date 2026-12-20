@@ -1,5 +1,8 @@
 import 'stitch_widgets.dart';
 import 'package:flutter/material.dart';
+import '../icons/app_icon.dart';
+import '../icons/app_icon_set.dart';
+import '../icons/app_icon_widget.dart';
 
 import '../api/api_error.dart';
 import 'ui.dart';
@@ -86,7 +89,7 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
     } else if (_error != null) {
       final forbidden = _error!.status == 403;
       body = StateMessage(
-        icon: forbidden ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
+        icon: forbidden ? AppIcon.accessDenied.data() : AppIcon.loadError.data(),
         tone: forbidden ? Tone.warning : Tone.danger,
         title: forbidden ? 'No access' : 'Couldn\'t load this',
         message: forbidden ? 'You do not have permission to view this.' : describeApiError(_error!),
@@ -95,7 +98,7 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
       );
     } else if (visible.isEmpty) {
       body = StateMessage(
-        icon: query.isEmpty ? Icons.inbox_outlined : Icons.search_off_rounded,
+        icon: query.isEmpty ? AppIcon.emptyList.data() : AppIcon.noResults.data(),
         title: query.isEmpty ? widget.emptyLabel : 'No matches',
         message: query.isEmpty
             ? (widget.onCreate != null ? 'Tap "${widget.createLabel ?? 'New'}" to add the first one.' : null)
@@ -128,7 +131,7 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
           ? null
           : StitchFab(
               onPressed: widget.onCreate,
-              icon: const Icon(Icons.add_rounded),
+              icon: const AppIconView(AppIcon.add),
               label: Text(widget.createLabel ?? 'New'),
             ),
     );

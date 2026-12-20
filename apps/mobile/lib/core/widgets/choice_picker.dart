@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../icons/app_icon.dart';
+import '../icons/app_icon_widget.dart';
 
 import '../forms/form_spec.dart' show Choice;
 
@@ -51,7 +53,7 @@ class _ChoicePickerSheetState extends State<_ChoicePickerSheet> {
       final on = value == (widget.selected ?? '');
       return ListTile(
         title: Text(label),
-        trailing: on ? Icon(Icons.check_rounded, color: theme.colorScheme.primary) : null,
+        trailing: on ? AppIconView(AppIcon.selected, color: theme.colorScheme.primary) : null,
         selected: on,
         onTap: () => Navigator.pop(context, value),
       );
@@ -72,7 +74,7 @@ class _ChoicePickerSheetState extends State<_ChoicePickerSheet> {
               child: TextField(
                 controller: _search,
                 textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(hintText: 'Search', prefixIcon: Icon(Icons.search_rounded)),
+                decoration: const InputDecoration(hintText: 'Search', prefixIcon: AppIconView(AppIcon.search)),
                 onChanged: (_) => setState(() {}),
               ),
             ),
@@ -147,7 +149,7 @@ class SearchableChoiceField extends StatelessWidget {
             labelText: label,
             hintText: hint,
             enabled: enabled,
-            suffixIcon: const Icon(Icons.unfold_more_rounded),
+            suffixIcon: const AppIconView(AppIcon.pickerExpand),
             contentPadding: label == null ? null : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           ),
           child: shown == null ? null : Text(shown, maxLines: 1, overflow: TextOverflow.ellipsis),
