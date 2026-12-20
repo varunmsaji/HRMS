@@ -31,6 +31,7 @@ import '../state/home_stats.dart';
 import '../../notifications/presentation/notification_bell.dart';
 import '../../notifications/state/unread_count.dart';
 import 'dashboard_design.dart';
+import 'home_section_state.dart';
 import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../../attendance/domain/face_reject_reasons.dart';
@@ -94,7 +95,7 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
     if (employeeId == null) {
       return Scaffold(
         backgroundColor: Sp.canvas,
-        body: SafeArea(child: Column(children: [_Header(onBell: () => context.push('/app/notifications'), onProfile: () => context.go('/app/me')), const Expanded(child: Center(child: Text('No employee record is linked to your account.')))])),
+        body: SafeArea(child: Column(children: [_Header(onBell: () => context.push('/app/notifications'), onProfile: () => context.push('/app/me')), const Expanded(child: Center(child: Text('No employee record is linked to your account.')))])),
       );
     }
 
@@ -114,13 +115,21 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
     final monthDays = canViewAttendance ? ref.watch(homeMonthDaysProvider(key)).valueOrNull : null;
     final balancesAsync = canSeeLeave ? ref.watch(homeBalancesProvider(employeeId)) : null;
     final balances = balancesAsync?.valueOrNull;
-    final leaveApps = canSeeLeave ? ref.watch(homeLeaveProvider(employeeId)).valueOrNull : null;
-    final corrections = canViewAttendance ? ref.watch(homeSubmittedCorrectionsProvider(employeeId)).valueOrNull : null;
+    final leaveAsync = canSeeLeave ? ref.watch(homeLeaveProvider(employeeId)) : null;
+    final correctionsAsync = canViewAttendance ? ref.watch(homeSubmittedCorrectionsProvider(employeeId)) : null;
+    final leaveApps = leaveAsync?.valueOrNull;
+    final corrections = correctionsAsync?.valueOrNull;
+    // A failed read is not an empty one: each is told apart below and gets its own retry.
+    final leaveFailed = homeReadFailed(leaveAsync), correctionsFailed = homeReadFailed(correctionsAsync);
     final payslip = canSeePayslip ? ref.watch(homeLatestPayslipProvider(employeeId)).valueOrNull : null;
     final face = canPunch ? ref.watch(homeFaceStatusProvider(employeeId)) : null;
     final typeNames = {for (final b in balances ?? const <LeaveBalance>[]) b.leaveTypeId: b.leaveTypeName};
     // A manager's own queue: requests waiting for *their* decision (MOB-UX-001).
-    final approvalsWaiting = canApproveAnything(permissions) ? ref.watch(pendingApprovalsCountProvider).valueOrNull : null;
+    final approvalsAsync = canApproveAnything(permissions) ? ref.watch(pendingApprovalsCountProvider) : null;
+    final approvalsWaiting = approvalsAsync?.valueOrNull;
+    final approvalsFailed = homeReadFailed(approvalsAsync);
+    // A refresh that failed over a value already on screen: the old figures stay, marked as stale.
+    final staleLeave = homeRefreshFailed(leaveAsync), staleCorrections = homeRefreshFailed(correctionsAsync), staleApprovals = homeRefreshFailed(approvalsAsync);
 
     final pendingLeave = [for (final a in leaveApps ?? const <LeaveApplication>[]) if (a.status == 'SUBMITTED') a];
     final pendingCorrections = corrections ?? const <HomeCorrection>[];
@@ -135,7 +144,8 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
           top: false,
           bottom: false,
           child: Column(children: [
-            _Header(onBell: () => context.push('/app/notifications'), onProfile: () => context.go('/app/me'), name: employee?.fullName),
+            _Header(onBell: () => context.push('/app/notifications'), onProfile: () => context.push('/app/me'), name: employee?.fullName),
+            HomeConnectionNotice(zone: zone, reconnecting: todayAsync?.isLoading ?? false, onRetry: () => _refreshAll(employeeId, key)),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: () async {
@@ -151,6 +161,17 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
                   children: [
                     _Greeting(name: employee?.firstName, date: todayDate),
                     const SizedBox(height: 20),
+                    if (staleLeave || staleCorrections || staleApprovals) ...[
+                      HomeSectionError(
+                        message: "Couldn't refresh. Showing earlier data.",
+                        onRetry: () {
+                          if (staleLeave) ref.invalidate(homeLeaveProvider(employeeId));
+                          if (staleCorrections) ref.invalidate(homeSubmittedCorrectionsProvider(employeeId));
+                          if (staleApprovals) ref.invalidate(pendingApprovalsCountProvider);
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                    ],
                     if (canViewAttendance && state != null)
                       _PunchCard(
                         state: state,
@@ -176,11 +197,24 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
                         if (mounted) ref.invalidate(pendingApprovalsCountProvider);
                       }),
                     ],
+                    if (approvalsFailed) ...[
+                      const SizedBox(height: 20),
+                      HomeSectionError(message: "Couldn't load your approvals.", onRetry: () => ref.invalidate(pendingApprovalsCountProvider)),
+                    ],
                     const SizedBox(height: 20),
                     const Text('Quick Actions', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
                     const SizedBox(height: 10),
                     _quickActions(context, permissions, payslip, monthDays, todayDate, employeeId),
                     if (attentionCount > 0) ...[const SizedBox(height: 20), _pendingCard(context, pendingLeave, pendingCorrections, typeNames, attentionCount)],
+                    // Shown beside whatever did load, so one failure hides neither the other read nor itself.
+                    if (leaveFailed) ...[
+                      const SizedBox(height: 20),
+                      HomeSectionError(message: "Couldn't load your leave requests.", onRetry: () => ref.invalidate(homeLeaveProvider(employeeId))),
+                    ],
+                    if (correctionsFailed) ...[
+                      const SizedBox(height: 20),
+                      HomeSectionError(message: "Couldn't load your attendance corrections.", onRetry: () => ref.invalidate(homeSubmittedCorrectionsProvider(employeeId))),
+                    ],
                   ],
                 ),
               ),
@@ -348,12 +382,58 @@ class _Header extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 const Expanded(child: Text('Krewoxa', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: Sp.ink))),
+                _ProfileButton(name: name, onPressed: onProfile),
                 NotificationBell(onPressed: onBell, color: const Color(0xFF475569)),
               ]),
             ),
           ),
         ),
       );
+}
+
+/// The way to the signed-in user's own profile (`/app/me`, the existing profile screen) from Home.
+/// A 48 dp target around a 36 dp avatar; the initial is the employee's, and "Me" shows until the
+/// name has loaded (or when this account may not read it) so nothing is made up.
+class _ProfileButton extends StatelessWidget {
+  const _ProfileButton({required this.onPressed, this.name});
+  final VoidCallback onPressed;
+  final String? name;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = name?.trim() ?? '';
+    final initial = trimmed.isEmpty ? null : String.fromCharCode(trimmed.runes.first).toUpperCase();
+    return Tooltip(
+      message: 'Your profile',
+      child: Semantics(
+        button: true,
+        label: 'Your profile',
+        onTap: onPressed,
+        excludeSemantics: true,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkResponse(
+            onTap: onPressed,
+            radius: 24,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: Color(0xFFDBEAFE), shape: BoxShape.circle),
+                  // Not scaled with text size: the avatar is a fixed-size mark inside a fixed 48 dp target.
+                  child: Text(initial ?? 'Me', maxLines: 1, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: initial == null ? 12 : 15, fontWeight: FontWeight.w700, color: Dd.navy)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Greeting extends StatelessWidget {
@@ -464,7 +544,7 @@ class _PunchCard extends StatelessWidget {
   String? _since() {
     final today = data?.today ?? businessToday(zone);
     final ins = [for (final p in data?.punches ?? const <Punch>[]) if (p.direction == 'IN' && dateInZone(p.punchTime, zone) == today) p.punchTime]..sort();
-    return ins.isEmpty ? null : formatClock24(ins.first, zone);
+    return ins.isEmpty ? null : formatClockTime(ins.first, zone, withZone: false);
   }
 
   @override
@@ -474,7 +554,7 @@ class _PunchCard extends StatelessWidget {
 
     final status = switch (kind) {
       TodayStateKind.punchedIn => 'Punched in${_since() == null ? '' : ' · Since ${_since()}'}',
-      TodayStateKind.punchedOut => 'Punched out${state.lastPunch == null ? '' : ' · ${formatClock24(state.lastPunch!.punchTime, zone)}'}',
+      TodayStateKind.punchedOut => 'Punched out${state.lastPunch == null ? '' : ' · ${formatClockTime(state.lastPunch!.punchTime, zone, withZone: false)}'}',
       TodayStateKind.notPunchedIn || TodayStateKind.noData => 'Not punched in',
       TodayStateKind.onLeave => 'On leave today',
       TodayStateKind.notWorkingDay => 'Not a working day',

@@ -15,6 +15,7 @@ import '../diagnostics/app_diagnostics.dart';
 import 'api_error.dart';
 import 'cookie_storage.dart';
 import 'envelope.dart';
+import 'server_reachability.dart';
 
 /// The mobile equivalent of `NEXT_PUBLIC_API_URL` — pass with
 /// `--dart-define=API_BASE_URL=http://10.0.2.2:8000` for the Android emulator
@@ -167,6 +168,7 @@ class ApiClient {
             NetworkError.timeout(isWrite: method != 'GET', requestId: sentRequestId),
           _ => NetworkError(requestId: sentRequestId),
         };
+        ServerReachabilityTracker.instance.recordNoResponse();
         AppDiagnostics.instance.recordFailedRequest(error);
         throw error;
       }
@@ -174,6 +176,7 @@ class ApiClient {
     }
 
     final ok = response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300;
+    ServerReachabilityTracker.instance.recordResponse(success: ok);
 
     if (responseType == ResponseType.bytes && ok) {
       final disposition = response.headers.value('content-disposition') ?? '';

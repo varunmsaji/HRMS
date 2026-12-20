@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hrms_mobile/core/time.dart' show initTimeZones;
+import 'package:hrms_mobile/core/time.dart' show deviceUses24HourClock, initTimeZones;
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
 import 'package:hrms_mobile/features/attendance/presentation/raise_correction.dart';
 
@@ -39,7 +39,16 @@ void main() {
     expect(d, {'attendance_date': '2026-11-10', 'request_type': 'MISSING_PUNCH'});
   });
 
-  test('the note shows what was recorded, in the company zone', () {
+  // Phase 1 (time formatting): the note follows the device's 12/24-hour setting like every other
+  // time; the company zone still decides which clock reading is shown.
+  test('the note shows what was recorded, in the company zone, on a 24-hour device', () {
+    deviceUses24HourClock = true;
+    addTearDown(() => deviceUses24HourClock = false);
     expect(recordedPunchesNote(_day(), 'Asia/Kolkata'), startsWith('Recorded for this day: in 09:02 · out —.'));
+  });
+
+  test('the same note on a 12-hour device', () {
+    deviceUses24HourClock = false;
+    expect(recordedPunchesNote(_day(), 'Asia/Kolkata'), startsWith('Recorded for this day: in 9:02 am · out —.'));
   });
 }

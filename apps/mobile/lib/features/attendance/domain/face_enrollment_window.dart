@@ -1,17 +1,15 @@
 /// How the HR-opened enrollment window's deadline is shown to the employee.
 library;
 
+import '../../../core/time.dart' show formatHourMinute;
+
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// Less than this left before the window closes: shown as a warning.
 const enrollmentClosingSoonThreshold = Duration(hours: 6);
 
-String _clock(DateTime t) {
-  final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
-  final minute = t.minute.toString().padLeft(2, '0');
-  return '$hour:$minute ${t.hour < 12 ? 'am' : 'pm'}';
-}
+String _clock(DateTime t) => formatHourMinute(t.hour, t.minute);
 
 /// "today at 5:30 pm", "tomorrow at 9:00 am" or "Thu 18 Dec at 5:30 pm", in the phone's own time.
 String formatEnrollmentDeadline(DateTime expiresAt, {DateTime? now}) {
