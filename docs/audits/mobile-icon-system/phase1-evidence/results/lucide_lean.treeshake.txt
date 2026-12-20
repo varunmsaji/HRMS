@@ -1,0 +1,2 @@
+Font asset "LucideVariable-w400.ttf" was tree-shaken, reducing it from 538224 to 6692 bytes (98.8% reduction).
+Font asset "MaterialIcons-Regular.otf" was tree-shaken, reducing it from 1645184 to 1096 bytes (99.9% reduction).

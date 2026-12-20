@@ -12,9 +12,16 @@ const dashNavy = Color(0xFF0B1D4D);
 const dashBlue = Color(0xFF2563EB);
 const dashCyan = Color(0xFF00C2FF);
 
-/// Gradient header with a title, a subtitle line and an optional trailing widget.
+/// Brand navy behind the dashboard header (Stitch `brand-navy`).
+const dashHeaderNavy = Color(0xFF102A43);
+
+/// Navy header with a title, a subtitle line and an optional trailing widget.
 class DashHeader extends StatelessWidget {
-  const DashHeader({super.key, required this.title, this.subtitle, this.detail, this.trailing, this.leading});
+  const DashHeader({super.key, required this.title, this.subtitle, this.detail, this.trailing, this.leading, this.color = dashHeaderNavy, this.borderColor});
+
+  /// Header fill; the employer dashboard uses the Stitch action blue.
+  final Color color;
+  final Color? borderColor;
 
   final String title;
   final String? subtitle;
@@ -28,9 +35,9 @@ class DashHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
+      value: SystemUiOverlayStyle.light,
       child: DecoratedBox(
-        decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0)))),
+        decoration: BoxDecoration(color: color, border: Border(bottom: BorderSide(color: borderColor ?? color))),
         child: SafeArea(
           bottom: false,
           child: Padding(
@@ -39,8 +46,8 @@ class DashHeader extends StatelessWidget {
               if (leading != null) Padding(padding: const EdgeInsets.only(right: 12), child: leading!),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: theme.textTheme.titleLarge?.copyWith(color: const Color(0xFF0F172A), fontWeight: FontWeight.w700)),
-                  if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B)))),
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                  if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFFCBD5E1)))),
                   if (detail != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail!, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF94A3B8)))),
                 ]),
               ),
@@ -104,7 +111,7 @@ class CompanyBadge extends StatelessWidget {
 
 /// One headline figure: icon disc, small caps label, large value, one-line hint.
 class StatTile extends StatelessWidget {
-  const StatTile({super.key, required this.icon, required this.label, required this.value, this.hint, this.accent = dashBlue, this.onTap});
+  const StatTile({super.key, required this.icon, required this.label, required this.value, this.hint, this.accent = dashBlue, this.onTap, this.wide = false});
 
   /// Opens the list behind the figure (Present Today -> Team attendance).
   final VoidCallback? onTap;
@@ -114,22 +121,35 @@ class StatTile extends StatelessWidget {
   final String? hint;
   final Color accent;
 
+  /// A full-width read-out: label and hint on the left, the figure large on the right.
+  final bool wide;
+
   @override
   Widget build(BuildContext context) {
     final t = EmployeeTokens.of(context);
     final theme = Theme.of(context);
     final radius = BorderRadius.circular(8);
+    const slate = Color(0xFF64748B);
+    final head = Row(children: [
+      Icon(icon, size: 18, color: accent),
+      const SizedBox(width: 4),
+      Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: slate, fontSize: 13))),
+    ]);
+    final hintText = hint == null ? null : Text(hint!, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: slate, fontSize: 12));
     final content = Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF64748B), fontWeight: FontWeight.w500))),
-          Icon(icon, size: 16, color: accent),
-        ]),
-        const SizedBox(height: 4),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: theme.textTheme.headlineSmall?.copyWith(color: const Color(0xFF0F172A), fontWeight: FontWeight.w700))),
-        if (hint != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(hint!, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF64748B), fontSize: 11))),
-      ]),
+      padding: const EdgeInsets.all(12),
+      child: wide
+          ? Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [head, if (hintText != null) Padding(padding: const EdgeInsets.only(top: 4), child: hintText)])),
+              const SizedBox(width: 12),
+              Text(value, style: theme.textTheme.headlineSmall?.copyWith(color: const Color(0xFF0F172A), fontSize: 22, fontWeight: FontWeight.w600)),
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              head,
+              const SizedBox(height: 4),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: theme.textTheme.titleMedium?.copyWith(color: const Color(0xFF0F172A), fontSize: 18, fontWeight: FontWeight.w700))),
+              if (hintText != null) Padding(padding: const EdgeInsets.only(top: 4), child: hintText),
+            ]),
     );
     return Material(
       color: t.sheet,
@@ -148,16 +168,35 @@ class StatGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rows = <Widget>[];
-    for (var i = 0; i < tiles.length; i += 2) {
-      if (i > 0) rows.add(const SizedBox(height: 12));
+    void gap() {
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
+    }
+
+    final pair = <StatTile>[];
+    void flush() {
+      if (pair.isEmpty) return;
+      gap();
       rows.add(IntrinsicHeight(
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(child: tiles[i]),
+          Expanded(child: pair[0]),
           const SizedBox(width: 12),
-          Expanded(child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox.shrink()),
+          Expanded(child: pair.length > 1 ? pair[1] : const SizedBox.shrink()),
         ]),
       ));
+      pair.clear();
     }
+
+    for (final tile in tiles) {
+      if (tile.wide) {
+        flush();
+        gap();
+        rows.add(tile);
+      } else {
+        pair.add(tile);
+        if (pair.length == 2) flush();
+      }
+    }
+    flush();
     return Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: rows));
   }
 }
@@ -181,12 +220,12 @@ class DashPanel extends StatelessWidget {
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: t.sheet, borderRadius: BorderRadius.circular(8), border: Border.all(color: t.line)),
+        decoration: BoxDecoration(color: t.sheet, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFD5DBE3))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Semantics(header: true, child: Text(title, style: theme.textTheme.titleSmall?.copyWith(color: t.ink, fontWeight: FontWeight.w700))),
+                Semantics(header: true, child: Text(title, style: theme.textTheme.titleMedium?.copyWith(color: const Color(0xFF0F172A), fontSize: 18, fontWeight: FontWeight.w700))),
                 if (caption != null) Text(caption!, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
               ]),
             ),
@@ -211,11 +250,18 @@ class DonutSegment {
 /// Ring chart with the total in the middle and a legend underneath (a legend, not side labels,
 /// so it fits a phone width).
 class DonutChart extends StatelessWidget {
-  const DonutChart({super.key, required this.segments, required this.centerLabel, this.semanticLabel});
+  const DonutChart({super.key, required this.segments, required this.centerLabel, this.semanticLabel, this.gridLegend = false, this.legendValueSuffix = '', this.sideLegend = false});
 
   final List<DonutSegment> segments;
   final String centerLabel;
   final String? semanticLabel;
+
+  /// Legend as a two-column grid, label left and figure right (attendance); else a wrapped row.
+  final bool gridLegend;
+  final String legendValueSuffix;
+
+  /// Smaller donut on the left and a one-column legend on the right (Stitch Leave Statistics).
+  final bool sideLegend;
 
   @override
   Widget build(BuildContext context) {
@@ -223,6 +269,39 @@ class DonutChart extends StatelessWidget {
     final theme = Theme.of(context);
     final total = segments.fold<num>(0, (s, e) => s + e.value);
     final shown = segments.where((s) => s.value > 0).toList();
+    if (sideLegend) {
+      return Semantics(
+        label: semanticLabel ?? '$centerLabel ${_n(total)}: ${shown.map((s) => '${s.label} ${_n(s.value)}').join(', ')}',
+        child: Row(children: [
+          SizedBox(
+            width: 112,
+            height: 112,
+            child: Stack(alignment: Alignment.center, children: [
+              CustomPaint(size: const Size.square(112), painter: _DonutPainter(shown, t.line, stroke: 13)),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_n(total), style: theme.textTheme.titleMedium?.copyWith(color: t.ink, fontWeight: FontWeight.w700)),
+                Text(centerLabel, style: theme.textTheme.labelSmall?.copyWith(color: t.inkSecondary)),
+              ]),
+            ]),
+          ),
+          const SizedBox(width: 20),
+          Expanded(
+            child: Column(children: [
+              for (final s in segments)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(children: [
+                    Container(width: 10, height: 10, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle)),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(s.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary, fontSize: 13))),
+                    Text('${_n(s.value)}$legendValueSuffix', style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFF0F172A), fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+            ]),
+          ),
+        ]),
+      );
+    }
     return Semantics(
       label: semanticLabel ?? '$centerLabel ${_n(total)}: ${shown.map((s) => '${s.label} ${_n(s.value)}').join(', ')}',
       child: Column(children: [
@@ -238,6 +317,23 @@ class DonutChart extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 12),
+        if (gridLegend)
+          Wrap(runSpacing: 8, children: [
+            for (final s in segments)
+              FractionallySizedBox(
+                widthFactor: 0.5,
+                child: Padding(
+                  padding: EdgeInsets.only(right: segments.indexOf(s).isEven ? 16 : 0, left: segments.indexOf(s).isEven ? 0 : 16),
+                  child: Row(children: [
+                    Container(width: 10, height: 10, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle)),
+                    const SizedBox(width: 4),
+                    Expanded(child: Text(s.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary, fontSize: 13))),
+                    Text('${_n(s.value)}$legendValueSuffix', style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFF0F172A), fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
+          ])
+        else
         Wrap(spacing: 16, runSpacing: 6, alignment: WrapAlignment.center, children: [
           for (final s in shown)
             Row(mainAxisSize: MainAxisSize.min, children: [
@@ -254,13 +350,13 @@ class DonutChart extends StatelessWidget {
 String _n(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
 
 class _DonutPainter extends CustomPainter {
-  _DonutPainter(this.segments, this.track);
+  _DonutPainter(this.segments, this.track, {this.stroke = 16});
   final List<DonutSegment> segments;
   final Color track;
+  final double stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 16.0;
     final rect = Offset.zero & size;
     final arc = rect.deflate(stroke / 2);
     final paint = Paint()
@@ -333,7 +429,11 @@ class BarChart extends StatelessWidget {
 
 /// Compact row for short lists inside a [DashPanel] (needs-attention, activity, approvals).
 class DashListRow extends StatelessWidget {
-  const DashListRow({super.key, required this.icon, required this.title, this.caption, this.trailing, this.onTap});
+  const DashListRow({super.key, required this.icon, required this.title, this.caption, this.trailing, this.onTap, this.iconColor, this.iconBackground});
+
+  /// Round tinted icon (Stitch); both null keeps the default blue rounded square.
+  final Color? iconColor;
+  final Color? iconBackground;
 
   final IconData icon;
   final String title;
@@ -353,12 +453,17 @@ class DashListRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(children: [
-            Container(width: 36, height: 36, decoration: BoxDecoration(color: t.actionSubtle, borderRadius: BorderRadius.circular(8)), child: Icon(icon, size: 18, color: t.action)),
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(color: iconBackground ?? t.actionSubtle, shape: iconBackground == null ? BoxShape.rectangle : BoxShape.circle, borderRadius: iconBackground == null ? BorderRadius.circular(8) : null),
+              child: Icon(icon, size: 18, color: iconColor ?? t.action),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: t.ink, fontWeight: FontWeight.w600)),
-                if (caption != null) Text(caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: t.inkSecondary)),
+                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFF0F172A), fontWeight: FontWeight.w600)),
+                if (caption != null) Text(caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF64748B), fontSize: 13)),
               ]),
             ),
             if (trailing != null) trailing! else if (onTap != null) Icon(Icons.chevron_right, color: t.inkTertiary),
@@ -368,3 +473,16 @@ class DashListRow extends StatelessWidget {
     );
   }
 }
+
+/// The hairline between two list rows inside a [DashPanel] (Stitch `divide-y divide-line`).
+class DashRowDivider extends StatelessWidget {
+  const DashRowDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Divider(height: 1, thickness: 1, color: Color(0xFFDDE3EA));
+}
+
+/// [rows] with a [DashRowDivider] between each pair.
+List<Widget> dashDivided(List<Widget> rows) => [
+      for (var i = 0; i < rows.length; i++) ...[if (i > 0) const DashRowDivider(), rows[i]],
+    ];

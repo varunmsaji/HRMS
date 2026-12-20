@@ -251,7 +251,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/app/payroll/salary-components', builder: (context, state) => ResourceListScreen(config: salaryComponentResource)),
       GoRoute(path: '/app/payroll/salary-structures', builder: (context, state) => ResourceListScreen(config: salaryStructureResource)),
       GoRoute(path: '/app/payroll/statutory-rates', builder: (context, state) => const StatutoryRatesScreen()),
-      GoRoute(path: '/app/employees', builder: (context, state) => const EmployeesScreen()),
       GoRoute(path: '/app/onboarding', builder: (context, state) => const OnboardingCasesScreen()),
       GoRoute(path: '/app/setup', builder: (context, state) => const SetupScreen()),
       GoRoute(path: '/app/users', builder: (context, state) => const UsersScreen()),
@@ -274,6 +273,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ]),
           StatefulShellBranch(routes: [
             GoRoute(path: '/app/more', builder: (context, state) => const SettingsHubScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/app/employees', builder: (context, state) => const EmployeesScreen()),
           ]),
         ],
       ),

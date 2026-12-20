@@ -22,9 +22,9 @@ Future<bool> _loadRoboto() async {
   final files = {'Roboto-Regular.ttf', 'MaterialIcons-Regular.otf'};
   if (!files.every((f) => File('$dir/$f').existsSync())) return false;
   ByteData bytes(String f) => ByteData.view(File('$dir/$f').readAsBytesSync().buffer);
-  // The theme's text styles name Inter families (google_fonts); register Roboto under those names
+  // The theme's text styles name IBMPlexSans families (google_fonts); register Roboto under those names
   // so every widget, including buttons, renders real glyphs instead of test boxes.
-  for (final family in ['Roboto', 'Inter', 'Inter_regular', 'Inter_500', 'Inter_600', 'Inter_700']) {
+  for (final family in ['Roboto', 'IBMPlexSans', 'IBMPlexSans_regular', 'IBMPlexSans_500', 'IBMPlexSans_600', 'IBMPlexSans_700']) {
     final loader = FontLoader(family);
     loader.addFont(Future.value(bytes('Roboto-Regular.ttf')));
     await loader.load();

@@ -110,7 +110,7 @@ class AppTheme {
   );
 
   static TextTheme _textTheme(ColorScheme scheme) {
-    final base = GoogleFonts.interTextTheme();
+    final base = GoogleFonts.ibmPlexSansTextTheme();
     TextStyle style(double size, double height, FontWeight weight, double tracking) =>
         base.bodyMedium!.copyWith(
           fontSize: size,
@@ -234,7 +234,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.card)),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 68,
+        height: 72,
         elevation: 0,
         backgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
@@ -243,7 +243,9 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return textTheme.labelMedium?.copyWith(
-            fontSize: 11.5,
+            fontSize: 10.5,
+            height: 1.3,
+            letterSpacing: 0,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? scheme.primary : scheme.onSurfaceVariant,
           );
@@ -328,7 +330,7 @@ class AppTheme {
   );
 
   static TextTheme _employeeTextTheme(ColorScheme scheme) {
-    final base = GoogleFonts.interTextTheme();
+    final base = GoogleFonts.ibmPlexSansTextTheme();
     TextStyle style(double size, double height, FontWeight weight, double tracking, [Color? color]) => base.bodyMedium!.copyWith(
           fontSize: size,
           height: height / size,
@@ -453,7 +455,7 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 64,
+        height: 72,
         elevation: 0,
         backgroundColor: t.sheet,
         surfaceTintColor: Colors.transparent,
@@ -461,7 +463,11 @@ class AppTheme {
         indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
+          // Explicit line height + no tracking: the 12/16 label style clipped descenders (g, y, p) in IBM Plex Sans.
           return text.labelSmall?.copyWith(
+            fontSize: 10.5,
+            height: 1.3,
+            letterSpacing: 0,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             color: selected ? t.action : t.inkSecondary,
           );

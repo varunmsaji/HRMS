@@ -4,6 +4,9 @@
 //
 //   RENDER_OUT=/some/dir flutter test test/tool/render_all_test.dart
 //
+// RENDER_WIDTH and RENDER_HEIGHT (logical px, default 390 x 844) change the viewport, e.g. a tall
+// height to capture a whole scrolling screen in one image.
+//
 // Skipped unless RENDER_OUT is set. Screens with no fixture below show their empty or error state.
 import 'dart:io';
 
@@ -43,7 +46,7 @@ class _WriteComparator extends GoldenFileComparator {
 Future<bool> _loadFonts() async {
   ByteData bytes(String f) => ByteData.view(File('test/fonts/$f').readAsBytesSync().buffer);
   // google_fonts asks for each weight by name; the heavier/lighter ones are aliased to the nearest file.
-  const families = {'Inter_regular': 'Inter-400.ttf', 'Inter_300': 'Inter-400.ttf', 'Inter_500': 'Inter-500.ttf', 'Inter_600': 'Inter-600.ttf', 'Inter_700': 'Inter-700.ttf', 'Inter_800': 'Inter-700.ttf', 'Inter_900': 'Inter-700.ttf'};
+  const families = {'IBMPlexSans_regular': 'IBMPlexSans-Regular.ttf', 'IBMPlexSans_300': 'IBMPlexSans-Regular.ttf', 'IBMPlexSans_500': 'IBMPlexSans-Medium.ttf', 'IBMPlexSans_600': 'IBMPlexSans-SemiBold.ttf', 'IBMPlexSans_700': 'IBMPlexSans-Bold.ttf', 'IBMPlexSans_800': 'IBMPlexSans-Bold.ttf', 'IBMPlexSans_900': 'IBMPlexSans-Bold.ttf'};
   for (final e in families.entries) {
     await (FontLoader(e.key)..addFont(Future.value(bytes(e.value)))).load();
   }
@@ -96,7 +99,9 @@ void main() {
   setUpAll(primeThemes);
   final out = _out;
 
-  Future<void> shoot(WidgetTester tester, String name, String path, AuthState auth, {double w = 390, double h = 844}) async {
+  Future<void> shoot(WidgetTester tester, String name, String path, AuthState auth, {double? w, double? h}) async {
+    w ??= double.tryParse(Platform.environment['RENDER_WIDTH'] ?? '') ?? 390;
+    h ??= double.tryParse(Platform.environment['RENDER_HEIGHT'] ?? '') ?? 844;
     tester.view.physicalSize = Size(w, h);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

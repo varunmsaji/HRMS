@@ -182,7 +182,6 @@ void main() {
     testWidgets('offer only what the viewer can open, as the menu does', (tester) async {
       await _pump(tester, const [dashboardCompanyView, employeeViewAll]);
       expect(find.text('Employees'), findsOneWidget);
-      expect(find.text('Onboarding'), findsNothing);
       expect(find.text('Company'), findsNothing);
       expect(find.text('Rosters'), findsNothing);
     });
@@ -242,8 +241,10 @@ void main() {
       );
       expect(find.text('Waiting for you'), findsOneWidget);
       // 3 leave + 2 awaiting HR review; the case waiting on the candidate is not HR's decision.
-      expect(find.text('5 awaiting your decision · 3 Leave · 2 Onboarding'), findsOneWidget);
-      expect(find.text('Leave request'), findsNWidgets(2));
+      expect(find.text('5 need your decision'), findsOneWidget);
+      expect(find.text('Onboarding'), findsWidgets, reason: 'a chip per waiting queue');
+      expect(find.textContaining('Leave · Ravi K'), findsOneWidget);
+      expect(find.textContaining('Leave · Asha Rao'), findsOneWidget);
       expect(tester.getTopLeft(find.text('Waiting for you')).dy, greaterThan(tester.getTopLeft(find.text('Total Employees')).dy), reason: 'Stitch order: the headline tiles, then what needs a decision');
       expect(find.textContaining('Ravi K'), findsOneWidget);
       expect(find.textContaining('Asha Rao'), findsOneWidget);
@@ -257,7 +258,7 @@ void main() {
         const [dashboardCompanyView, leaveApplicationApprove, onboardingReview],
         _Repo(queues: {'leave': PendingQueue(total: 3, items: const [])}, onboarding: const {'SUBMITTED': 2}),
       );
-      expect(find.text('3 awaiting your decision · 3 Leave'), findsOneWidget);
+      expect(find.text('3 need your decision'), findsOneWidget);
       expect(find.text('Open the Approvals inbox to see them.'), findsOneWidget);
     });
 

@@ -83,6 +83,16 @@ enum AppIcon {
   emptyList,
   noResults,
   folder,
+
+  // Decision centres.
+  pendingActions,
+  onLeaveToday,
+  staffAvailable,
+  correctionRate,
+  approvedDeclined,
+  quote,
+  decisionReject,
+  decisionApprove,
 }
 
 /// Standard icon sizes in logical pixels. Use these instead of inline numbers in migrated code.

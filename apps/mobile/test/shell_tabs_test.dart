@@ -30,4 +30,9 @@ void main() {
   test('before the profile loads, every tab is shown', () {
     expect(visibleShellBranches(null), [0, 1, 2, 3, 4]);
   });
+
+  test('a user who may view every employee gets the Employees tab before More', () {
+    final user = _user(permissions: [employeeViewAll], employeeId: 'e-1');
+    expect(visibleShellBranches(user), [0, 1, 2, 3, shellEmployeesBranch, 4]);
+  });
 }

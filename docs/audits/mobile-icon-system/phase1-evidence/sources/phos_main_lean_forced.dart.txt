@@ -1,0 +1,55 @@
+import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+const _icons = <IconData>[
+  PhosphorIconsRegular.house,
+  PhosphorIconsFill.house,
+  PhosphorIconsRegular.clock,
+  PhosphorIconsFill.clock,
+  PhosphorIconsDuotone.clock,
+  PhosphorIconsRegular.calendarCheck,
+  PhosphorIconsFill.calendarCheck,
+  PhosphorIconsRegular.receipt,
+  PhosphorIconsFill.receipt,
+  PhosphorIconsRegular.dotsThree,
+  PhosphorIconsRegular.tray,
+  PhosphorIconsDuotone.tray,
+  PhosphorIconsRegular.users,
+  PhosphorIconsRegular.usersThree,
+  PhosphorIconsRegular.calendarDots,
+  PhosphorIconsRegular.arrowsLeftRight,
+  PhosphorIconsRegular.money,
+  PhosphorIconsRegular.chartLineUp,
+  PhosphorIconsRegular.buildingApartment,
+  PhosphorIconsRegular.userGear,
+  PhosphorIconsRegular.gear,
+  PhosphorIconsRegular.mapPin,
+  PhosphorIconsRegular.bell,
+  PhosphorIconsFill.bell,
+  PhosphorIconsRegular.checkCircle,
+  PhosphorIconsFill.checkCircle,
+  PhosphorIconsDuotone.checkCircle,
+  PhosphorIconsRegular.warning,
+  PhosphorIconsFill.warning,
+  PhosphorIconsRegular.xCircle,
+  PhosphorIconsFill.xCircle,
+  PhosphorIconsRegular.warningCircle,
+  PhosphorIconsFill.warningCircle,
+  PhosphorIconsDuotone.warningCircle,
+  PhosphorIconsRegular.minus,
+  PhosphorIconsRegular.circle,
+  PhosphorIconsRegular.plus,
+  PhosphorIconsRegular.pencilSimple,
+  PhosphorIconsRegular.trash,
+  PhosphorIconsRegular.magnifyingGlass,
+  PhosphorIconsRegular.caretRight,
+];
+// One glyph from each unused weight, so the icon tree-shaker subsets those fonts instead of bundling them whole.
+const _keep = <IconData>[PhosphorIconsBold.house, PhosphorIconsLight.house, PhosphorIconsThin.house];
+void main() { if (_keep.isEmpty) return; runApp(const MaterialApp(home: Scaffold(body: _Grid()))); }
+void _unused() => runApp(const MaterialApp(home: Scaffold(body: _Grid())));
+class _Grid extends StatelessWidget {
+  const _Grid();
+  @override
+  Widget build(BuildContext context) => Wrap(children: [for (final i in _icons) Padding(padding: const EdgeInsets.all(6), child: Icon(i, size: 24))]);
+}

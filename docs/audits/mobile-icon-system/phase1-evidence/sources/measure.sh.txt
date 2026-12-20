@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Reproducible size measurement: clean release arm64 build per variant, log + APK listing.
+set -u
+export PATH=$HOME/flutter/bin:$PATH
+ROOT="$(cd "$(dirname "$0")" && pwd)"; OUT="$ROOT/results"; mkdir -p "$OUT"
+run() { # name project target
+  local n=$1 p=$2 t=$3
+  cd "$ROOT/$p" && flutter clean >/dev/null 2>&1 && flutter pub get >/dev/null 2>&1
+  local s=$(date +%s.%N)
+  flutter build apk --release --target-platform android-arm64 --analyze-size -t "$t" > "$OUT/$n.build.log" 2>&1
+  local e=$(date +%s.%N)
+  echo "duration_s=$(echo "$e - $s" | bc)" > "$OUT/$n.meta"
+  local apk="$ROOT/$p/build/app/outputs/flutter-apk/app-release.apk"
+  echo "apk_bytes=$(stat -c %s "$apk")" >> "$OUT/$n.meta"
+  unzip -lv "$apk" | grep -E "\.(ttf|otf)$|libapp.so|classes.dex" > "$OUT/$n.fonts.txt"
+  cp "$apk" "$OUT/$n.apk"
+}
+run base_material base lib/main.dart
+run phos_full phos lib/main_full.dart
+run phos_lean phos lib/main_lean.dart
+run lucide_full lucide lib/main_full.dart
+run lucide_lean lucide lib/main_lean.dart
+run lucide_lean_forced lucide lib/main_lean_forced.dart
+echo ALLDONE > "$OUT/DONE"

@@ -1,0 +1,10 @@
+  480384  Defl:N   214746  55% 1981-01-01 01:01 38632f12  classes.dex
+ 2818976  Defl:N  1101532  61% 1981-01-01 01:01 d5af700f  lib/arm64-v8a/libapp.so
+    1096  Defl:N      602  45% 1981-01-01 01:01 26fd684b  assets/flutter_assets/fonts/MaterialIcons-Regular.otf
+  513688  Defl:N   246206  52% 1981-01-01 01:01 0a81a4f2  assets/flutter_assets/packages/lucide_icons_flutter/assets/build_font/LucideVariable-w100.ttf
+  562256  Defl:N   259457  54% 1981-01-01 01:01 36269a74  assets/flutter_assets/packages/lucide_icons_flutter/assets/build_font/LucideVariable-w200.ttf
+  567616  Defl:N   262022  54% 1981-01-01 01:01 79cb041d  assets/flutter_assets/packages/lucide_icons_flutter/assets/build_font/LucideVariable-w300.ttf
+    6692  Defl:N     3786  43% 1981-01-01 01:01 39f0fa91  assets/flutter_assets/packages/lucide_icons_flutter/assets/build_font/LucideVariable-w400.ttf
+  537656  Defl:N   246477  54% 1981-01-01 01:01 3949e609  assets/flutter_assets/packages/lucide_icons_flutter/assets/build_font/LucideVariable-w500.ttf
+  583876  Defl:N   260207  55% 1981-01-01 01:01 e99fb59e  assets/flutter_assets/packages/lucide_icons_flutter/assets/build_font/LucideVariable-w600.ttf
+ 1034592  Defl:N   468030  55% 1981-01-01 01:01 a582323e  assets/flutter_assets/packages/lucide_icons_flutter/assets/lucide.ttf

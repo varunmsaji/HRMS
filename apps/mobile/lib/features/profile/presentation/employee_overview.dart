@@ -160,7 +160,7 @@ class _EmployeeOverviewState extends ConsumerState<EmployeeOverview> {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [AppBrand.navy, AppBrand.navyDeep],
+              colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
             ),
           ),
           child: Column(

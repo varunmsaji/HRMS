@@ -160,17 +160,17 @@ void main() {
 
     testWidgets('shows the headline figures and what approving would do', (tester) async {
       await _pump(tester, _Api(objects: {_leavePath: _leaveData()}), panel());
-      // Folded into one line first, so the requests start near the top (MOB-UX-016).
+      // The figures are cards from the start, with no fold-away summary.
+      expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
+      expect(find.text('Awaiting your decision'), findsOneWidget);
       expect(find.text('Oldest submitted 2 days ago'), findsOneWidget);
-      expect(find.text('2 Casual, 1 Sick · 48 active staff'), findsNothing);
-      await tester.tap(find.byIcon(Icons.expand_more_rounded));
-      await tester.pumpAndSettle();
       expect(find.text('2 Casual, 1 Sick · 48 active staff'), findsOneWidget);
       expect(find.text('Peak absence: 2026-11-09 (5 away)'), findsOneWidget);
       expect(find.text('94%'), findsOneWidget);
-      expect(find.text('Ravi Iyer (E-2)'), findsOneWidget);
-      expect(find.text('Casual Leave · 3 days'), findsOneWidget);
-      expect(find.text('−2 days'), findsOneWidget, reason: 'three days less one of loss of pay');
+      expect(find.text('Ravi Iyer'), findsOneWidget);
+      expect(find.text('Casual Leave'), findsOneWidget);
+      expect(find.text('3 days'), findsOneWidget);
+      expect(find.text('−2d'), findsOneWidget, reason: 'three days less one of loss of pay');
       expect(find.text('1 day will be treated as loss of pay.'), findsOneWidget);
       expect(find.text('1 of 8 in Platform also away: Asha Rao.'), findsOneWidget);
     });
@@ -179,6 +179,7 @@ void main() {
       final api = _Api(objects: {_leavePath: _leaveData()});
       await _pump(tester, api, panel());
       expect(api.asked.single, '$_leavePath?tab=pending');
+      await tester.ensureVisible(find.text('Approved (31)'));
       await tester.tap(find.text('Approved (31)'));
       await tester.pumpAndSettle();
       expect(api.asked.last, '$_leavePath?tab=approved');
@@ -207,7 +208,7 @@ void main() {
       await _pump(tester, _Api(objects: {_leavePath: _leaveData(items: [_leaveItem(employeeId: 'me')])}), panel());
       expect(find.text('Approve leave'), findsNothing);
       expect(find.text('Reject'), findsNothing);
-      expect(find.text('View details'), findsOneWidget);
+      expect(find.text('View full details'), findsOneWidget);
     });
 
     testWidgets('a decided request has no decision buttons or balance preview', (tester) async {
@@ -243,8 +244,6 @@ void main() {
 
     testWidgets('puts what was recorded beside what is being asked for', (tester) async {
       await _pump(tester, _Api(objects: {_regPath: _regData()}), panel());
-      await tester.tap(find.byIcon(Icons.expand_more_rounded));
-      await tester.pumpAndSettle();
       expect(find.text('2.5%'), findsOneWidget);
       expect(find.text('6 of 240 working days corrected'), findsOneWidget);
       expect(find.text('18 / 2'), findsOneWidget);
@@ -269,7 +268,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.calls.single.path, '/regularizations/r-1/approve');
       expect(api.calls.single.ifMatch, '2');
-      expect(find.textContaining('awaiting your decision'), findsOneWidget, reason: 'back on the decision centre');
+      expect(find.textContaining('Awaiting your decision'), findsOneWidget, reason: 'back on the decision centre');
       expect(api.asked.where((p) => p.startsWith(_regPath)).length, asksBefore + 1);
     });
 
@@ -294,14 +293,14 @@ void main() {
     testWidgets('an approver opens on Decisions and can switch to Mine and Team', (tester) async {
       final api = _Api(objects: {_regPath: _regData()}, lists: const {'/regularizations': []});
       await _pump(tester, api, RequestListScreen(config: regularizationConfig, decisionCenter: Scaffold(body: RegularizationDecisionCenterPanel(now: _now))));
-      expect(find.textContaining('awaiting your decision'), findsOneWidget);
+      expect(find.textContaining('Awaiting your decision'), findsOneWidget);
       expect(api.listCalls.map((c) => c.path), isNot(contains('/regularizations')));
       for (final label in ['Mine', 'Decisions', 'Team']) {
         expect(find.text(label), findsOneWidget, reason: label);
       }
       await tester.tap(find.text('Team'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('awaiting your decision'), findsNothing);
+      expect(find.textContaining('Awaiting your decision'), findsNothing);
       expect(api.listCalls.map((c) => c.path), contains('/regularizations'));
     });
 
@@ -330,10 +329,10 @@ void main() {
     testWidgets('the leave screen opens on Decisions for an approver', (tester) async {
       final api = _Api(objects: {_leavePath: _leaveData()}, lists: const {'/leave-applications': []});
       await _pump(tester, api, LeaveApplicationsScreen(decisionCenter: Scaffold(body: LeaveDecisionCenterPanel(now: _now))));
-      expect(find.textContaining('awaiting your decision'), findsOneWidget);
+      expect(find.textContaining('Awaiting your decision'), findsOneWidget);
       await tester.tap(find.text('Mine'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('awaiting your decision'), findsNothing);
+      expect(find.textContaining('Awaiting your decision'), findsNothing);
     });
   });
 
@@ -365,7 +364,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.calls, isEmpty);
       expect(card(), findsOneWidget, reason: 'the card springs back; it is only removed when the list refreshes after a decision');
-      expect(find.text('Ravi Iyer (E-2)'), findsOneWidget);
+      expect(find.text('Ravi Iyer'), findsOneWidget);
     });
 
     testWidgets('a short swipe does nothing', (tester) async {
@@ -397,6 +396,7 @@ void main() {
     testWidgets('the pending list says how to swipe; another tab does not', (tester) async {
       await _pump(tester, _Api(objects: {_regPath: _regData()}), regPanel());
       expect(find.textContaining('swipe a request right to approve'), findsOneWidget);
+      await tester.ensureVisible(find.textContaining('Approved ('));
       await tester.tap(find.textContaining('Approved ('));
       await tester.pumpAndSettle();
       expect(find.textContaining('swipe a request right to approve'), findsNothing);

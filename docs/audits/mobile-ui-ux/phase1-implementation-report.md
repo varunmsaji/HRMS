@@ -2,7 +2,7 @@
 
 Branch `test`, HEAD `bc12bf6`. Nothing is staged, committed, pushed or deployed. No goldens were regenerated.
 
-**Status: 4 of 5 items implemented. Item 5 (approval button size) is blocked and not done.**
+**Status: all 5 items implemented. Item 5 (approval button size) was done afterwards, once the file's owner confirmed no one else is working in it (see the Item 5 addendum at the end).**
 
 ## 0. Repository state and conflicts
 
@@ -137,3 +137,12 @@ None captured. I did not run the app on a device or emulator.
 2. Use the reachability notice on the other employee screens.
 3. Decide the face-status-unknown behaviour (item 9.2).
 4. Only if product wants it: caching and offline reads. Offline punching stays out until product and backend agree.
+
+## Addendum: item 5 (approval buttons)
+
+The user confirmed there is no other developer, so the uncommitted `decision_center_view.dart` changes were treated as the user's own work and edited in place.
+
+- `DecisionCardFooter` in `lib/core/requests/decision_center_view.dart`: Reject and Approve `minimumSize` raised from 44 to 48 dp. Nothing else in the file changed: behaviour, permission gating (no callbacks means no buttons), the outlined-red versus filled distinction and the swipe shortcut are as before. The footer is used by the leave and attendance-correction decision centers.
+- New `test/decision_footer_targets_test.dart` (13 tests): both buttons at least 48 dp at 320, 360 and 412 dp and text scale 1.0, 1.3 and 2.0 with no overflow; each button calls its own callback once per tap; no Approve/Reject without callbacks; button kinds stay distinct; both have screen-reader labels.
+- Not covered by a new test: loading and duplicate-submit guards. They live in the screens' decide flow (a confirmation step opens first), which I did not change; `decision_centers_test.dart` still passes.
+- Full suite after the change: 1856 passed, 50 skipped, 1 failed (the same `icon_registry_guard_test` on `app_shell.dart`). `flutter analyze` is clean.

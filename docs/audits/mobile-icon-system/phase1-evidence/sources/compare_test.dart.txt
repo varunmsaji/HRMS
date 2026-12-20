@@ -1,0 +1,173 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:eval_cmp/rows.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+Future<void> _font(String family, String path) async {
+  final bytes = File(path).readAsBytesSync();
+  final l = FontLoader(family)..addFont(Future.value(ByteData.view(Uint8List.fromList(bytes).buffer)));
+  await l.load();
+}
+
+const _ink = Color(0xFF102A43);
+const _blue = Color(0xFF2563EB);
+const _bg = Color(0xFFFFFFFF);
+
+IconData _g(Row_ r, String v) => switch (v) { 'mat' => r.mat, 'phR' => r.phR, 'phF' => r.phF, 'phD' => r.phD, _ => r.luc };
+const _cols = ['mat', 'phR', 'phF', 'phD', 'luc'];
+const _titles = {'mat': 'Material', 'phR': 'Phos Reg', 'phF': 'Phos Fill', 'phD': 'Phos Duo', 'luc': 'Lucide'};
+
+Widget _icon(Row_ r, String v, double size, {Color color = _ink}) =>
+    v == 'phD' || v == 'phR' || v == 'phF' ? PhosphorIcon(_g(r, v), size: size, color: color, duotoneSecondaryColor: color) : Icon(_g(r, v), size: size, color: color);
+
+Widget _sheet(double w, double size) => Container(
+      width: w,
+      color: _bg,
+      padding: const EdgeInsets.all(8),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [for (final c in _cols) Expanded(child: Center(child: Text(_titles[c]!, style: const TextStyle(fontSize: 8, color: _ink))))]),
+        for (final r in rows)
+          SizedBox(
+            height: size + 12,
+            child: Row(children: [for (final c in _cols) Expanded(child: Center(child: _icon(r, c, size)))]),
+          ),
+      ]),
+    );
+
+// Bottom-bar mock: same height, colours and padding for every provider; selected = Fill (Phosphor) / rounded (Material) / weight 600 (Lucide).
+Widget _nav(double w) {
+  const tabs = ['home', 'attendance', 'leave', 'payslips', 'more'];
+  Widget bar(String v, String title) => Container(
+        width: w - 16,
+        height: 64,
+        margin: const EdgeInsets.only(bottom: 6),
+        decoration: BoxDecoration(color: _bg, border: Border.all(color: const Color(0xFFE4E7EB))),
+        child: Row(children: [
+          for (var i = 0; i < tabs.length; i++)
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                () {
+                  final r = rows.firstWhere((x) => x.name == tabs[i]);
+                  final sel = i == 1;
+                  final color = sel ? _blue : const Color(0xFF627D98);
+                  switch (v) {
+                    case 'mat':
+                      return Icon(sel ? r.matFill : r.mat, size: 24, color: color);
+                    case 'ph':
+                      return PhosphorIcon(sel ? r.phF : r.phR, size: 24, color: color);
+                    default:
+                      return Icon(sel ? r.lucBold : r.luc, size: 24, color: color);
+                  }
+                }(),
+                const SizedBox(height: 4),
+                Text(['Home', 'Attend', 'Leave', 'Pay', 'More'][i], style: TextStyle(fontSize: 10, color: i == 1 ? _blue : const Color(0xFF627D98))),
+              ]),
+            ),
+        ]),
+      );
+  return Container(width: w, color: _bg, padding: const EdgeInsets.all(8), child: Column(mainAxisSize: MainAxisSize.min, children: [bar('mat', 'Material'), bar('ph', 'Phosphor'), bar('luc', 'Lucide')]));
+}
+
+Future<void> _shot(WidgetTester t, String name, Widget w, double width) async {
+  final key = GlobalKey();
+  await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, home: Align(alignment: Alignment.topLeft, child: SingleChildScrollView(child: RepaintBoundary(key: key, child: w)))));
+  await t.pump();
+  await expectLater(find.byKey(key), matchesGoldenFile('out/$name.png'));
+}
+
+void main() {
+  final sdk = '${Platform.environment['HOME']}/flutter/bin/cache/artifacts/material_fonts';
+  final pub = '${Platform.environment['HOME']}/.pub-cache/hosted/pub.dev';
+  setUpAll(() async {
+    await _font('Roboto', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
+    await _font('MaterialIcons', '$sdk/MaterialIcons-Regular.otf');
+    await _font('packages/phosphor_flutter/PhosphorRegular', '$pub/phosphor_flutter-2.1.0/lib/fonts/Phosphor.ttf');
+    await _font('packages/phosphor_flutter/PhosphorFill', '$pub/phosphor_flutter-2.1.0/lib/fonts/Phosphor-Fill.ttf');
+    await _font('packages/phosphor_flutter/PhosphorDuotone', '$pub/phosphor_flutter-2.1.0/lib/fonts/Phosphor-Duotone.ttf');
+    await _font('packages/lucide_icons_flutter/Lucide400', '$pub/lucide_icons_flutter-4.0.5/assets/build_font/LucideVariable-w400.ttf');
+    await _font('packages/lucide_icons_flutter/Lucide600', '$pub/lucide_icons_flutter-4.0.5/assets/build_font/LucideVariable-w600.ttf');
+  });
+
+  for (final w in [320.0, 360.0, 390.0]) {
+    testWidgets('sheet 20px at ${w.toInt()}', (t) async {
+      t.view.physicalSize = Size(w * 2, 1700 * 2.0);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      await _shot(t, 'sheet20_${w.toInt()}', _sheet(w, 20), w);
+    });
+    testWidgets('sheet 16px at ${w.toInt()}', (t) async {
+      t.view.physicalSize = Size(w * 2, 1500 * 2.0);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      await _shot(t, 'sheet16_${w.toInt()}', _sheet(w, 16), w);
+    });
+    testWidgets('nav at ${w.toInt()}', (t) async {
+      t.view.physicalSize = Size(w * 2, 320 * 2.0);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      await _shot(t, 'nav_${w.toInt()}', _nav(w), w);
+    });
+  }
+
+  // Measured optical metrics: ink area (weight), bounding-box size and centroid offset inside a 24x24 cell, at 16/20/24 dp, 4x supersampled.
+  testWidgets('optical metrics', (t) async {
+    final out = <String, dynamic>{};
+    for (final size in [16.0, 20.0, 24.0]) {
+      for (final c in _cols) {
+        final ink = <double>[], bw = <double>[], bh = <double>[], dx = <double>[], dy = <double>[];
+        for (final r in rows) {
+          final key = GlobalKey();
+          t.view.physicalSize = const Size(96, 96);
+          t.view.devicePixelRatio = 4;
+          await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, home: Align(alignment: Alignment.topLeft, child: RepaintBoundary(key: key, child: Container(width: 24, height: 24, color: Colors.white, alignment: Alignment.center, child: _icon(r, c, size, color: Colors.black))))));
+          await t.pump();
+          final img = await t.runAsync(() async {
+            final b = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+            final i = await b.toImage(pixelRatio: 4);
+            final d = (await i.toByteData())!;
+            return (i.width, i.height, d);
+          });
+          final (w, h, d) = img!;
+          double sum = 0, sx = 0, sy = 0;
+          int minx = w, maxx = -1, miny = h, maxy = -1;
+          for (var y = 0; y < h; y++) {
+            for (var x = 0; x < w; x++) {
+              final a = 1 - d.getUint8((y * w + x) * 4) / 255.0; // black on white
+              if (a > 0.05) {
+                sum += a; sx += a * x; sy += a * y;
+                if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+              }
+            }
+          }
+          if (sum == 0) continue;
+          ink.add(sum / 16);
+          bw.add((maxx - minx + 1) / 4);
+          bh.add((maxy - miny + 1) / 4);
+          dx.add((sx / sum - w / 2) / 4);
+          dy.add((sy / sum - h / 2) / 4);
+        }
+        double mean(List<double> l) => l.reduce((a, b) => a + b) / l.length;
+        double sd(List<double> l) { final m = mean(l); return (l.map((v) => (v - m) * (v - m)).reduce((a, b) => a + b) / l.length); }
+        out['${size.toInt()}dp/$c'] = {
+          'n': ink.length,
+          'ink_px2_mean': double.parse(mean(ink).toStringAsFixed(1)),
+          'ink_sd': double.parse((sd(ink) <= 0 ? 0 : _sqrt(sd(ink))).toStringAsFixed(1)),
+          'bbox_w': double.parse(mean(bw).toStringAsFixed(2)),
+          'bbox_h': double.parse(mean(bh).toStringAsFixed(2)),
+          'centroid_dx_abs': double.parse(mean(dx.map((v) => v.abs()).toList()).toStringAsFixed(2)),
+          'centroid_dy_abs': double.parse(mean(dy.map((v) => v.abs()).toList()).toStringAsFixed(2)),
+        };
+      }
+    }
+    File('test/out/metrics.json').writeAsStringSync(const JsonEncoder.withIndent('  ').convert(out));
+  });
+}
+
+double _sqrt(double v) { var x = v; for (var i = 0; i < 30; i++) { x = (x + v / x) / 2; } return x; }

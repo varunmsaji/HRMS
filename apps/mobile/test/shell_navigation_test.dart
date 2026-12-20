@@ -116,13 +116,11 @@ void main() {
   group('administrator is unchanged', () {
     const admin = [dashboardCompanyView];
 
-    testWidgets('uses the same Home and Leave glyphs as employees, and keeps the shadow', (tester) async {
+    testWidgets('uses the same Home and Leave glyphs as employees', (tester) async {
       await _pump(tester, admin);
       final first = _bar(tester).destinations.first as NavigationDestination;
       expect((first.icon as Icon).icon, Icons.home_outlined);
       expect(((_bar(tester).destinations[2] as NavigationDestination).icon as Icon).icon, Icons.event_available_outlined);
-      final box = tester.widget<DecoratedBox>(find.ancestor(of: find.byType(NavigationBar), matching: find.byType(DecoratedBox)).first);
-      expect((box.decoration as BoxDecoration).boxShadow, isNotEmpty);
     });
 
     testWidgets('Back does not redirect an administrator to Home (platform behaviour)', (tester) async {

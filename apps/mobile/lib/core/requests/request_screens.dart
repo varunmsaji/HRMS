@@ -1,8 +1,10 @@
 import '../widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import '../auth/surface.dart';
 import '../api/api_error.dart';
 import '../forms/choice_sources.dart';
 import '../forms/form_spec.dart';
@@ -215,7 +217,18 @@ class _RequestListScreenState extends ConsumerState<RequestListScreen> {
       if (canApprove || onBehalf) const ButtonSegment(value: 'team', label: Text('Team')),
     ];
     return Scaffold(
-      appBar: AppBar(title: Text(_c.title), actions: const [MoreAction()]),
+      appBar: usesEmployeeSurface(ref.watch(authControllerProvider).user)
+          ? AppBar(title: Text(_c.title), actions: const [MoreAction()])
+          // Administrators get the dashboard's blue header.
+          : AppBar(
+              title: Text(_c.title),
+              actions: const [MoreAction()],
+              backgroundColor: const Color(0xFF2563EB),
+              foregroundColor: Colors.white,
+              systemOverlayStyle: SystemUiOverlayStyle.light,
+              titleTextStyle: Theme.of(context).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
+              actionsIconTheme: const IconThemeData(color: Colors.white),
+            ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: canCreate ? StitchFab(onPressed: _create, icon: const Icon(Icons.add), label: Text(notMine ? '${_c.singular} on behalf' : _c.singular)) : null,
       body: Column(children: [

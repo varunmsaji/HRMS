@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/widgets/ui.dart';
+import '../../../core/requests/decision_center_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_error.dart';
 import '../../../core/auth/permissions.dart';
+import '../../../core/auth/surface.dart';
 import '../../../core/forms/choice_sources.dart';
 import '../../../core/forms/form_spec.dart';
 import '../../../core/forms/spec_form_screen.dart';
@@ -52,6 +56,7 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
   int _decisionsKey = 0;
   List<Choice> _employees = const [];
   Map<String, String> _typeNames = const {};
+  List<LeaveBalance> _balances = const [];
 
   String? get _myEmployeeId => ref.read(authControllerProvider).user?.employeeId;
 
@@ -65,6 +70,7 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
     // An approver starts on what is waiting for them, as on the web.
     _decisions = widget.decisionCenter != null && _permissions.contains(leaveApplicationApprove);
     _loadLookups();
+    _loadBalances();
     if (!_decisions) _load();
   }
 
@@ -77,6 +83,17 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
           _typeNames = {for (final t in c['leave_types'] ?? const <Choice>[]) t.value: t.label};
         });
       }
+    } catch (e, s) { AppDiagnostics.instance.recordHandled(e, s); }
+  }
+
+  /// The signed-in employee's balances, shown as a strip above the list. Quiet on failure: the
+  /// list works without it and the Balances screen says why.
+  Future<void> _loadBalances() async {
+    final id = _myEmployeeId;
+    if (id == null || !_permissions.contains(leaveBalanceView)) return;
+    try {
+      final b = await ref.read(leaveRepositoryProvider).listLeaveBalances(id);
+      if (mounted) setState(() => _balances = b);
     } catch (e, s) { AppDiagnostics.instance.recordHandled(e, s); }
   }
 
@@ -175,6 +192,7 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
   String _typeName(LeaveApplication a) => _typeNames[a.leaveTypeId] ?? 'Leave';
 
   Future<void> _refresh() async {
+    _loadBalances();
     await _load();
   }
 
@@ -196,36 +214,180 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
     };
     final dates = a.startDate == a.endDate ? _stitchDate(a.startDate, year: true) : '${_stitchDate(a.startDate)} – ${_stitchDate(a.endDate, year: true)}';
     final days = a.totalDays == null ? '' : ' • ${formatDayCount(a.totalDays!)}';
+    final accent = switch (a.status) {
+      'APPROVED' => const Color(0xFF16A34A),
+      'REJECTED' => const Color(0xFFDC2626),
+      'SUBMITTED' => const Color(0xFFD97706),
+      _ => Sp.slate500,
+    };
+    final start = DateTime.tryParse(a.startDate);
+    if (!usesEmployeeSurface(ref.read(authControllerProvider).user)) return _adminRow(a, who: who, dates: dates);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
         color: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: const BorderSide(color: Sp.border)),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Sp.border)),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
           onTap: () => _open(a),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                    Text(who.isEmpty ? _typeName(a) : who, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Sp.ink)),
-                    SpChip(label: chip),
-                  ]),
-                  const SizedBox(height: 6),
-                  Text('${who.isEmpty ? '' : '${_typeName(a)} • '}$dates$days', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF475569))),
-                  if ((a.reason ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(a.reason!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: Sp.slate500)),
-                  ],
-                ]),
+          child: IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(width: 4, color: accent),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 0, 14),
+                child: Container(
+                  width: 52,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(10)),
+                  child: start == null
+                      ? Icon(Icons.event_rounded, color: accent)
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(_mon[start.month - 1].toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: accent)),
+                          Text('${start.day}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.15, color: Sp.ink)),
+                        ]),
+                ),
               ),
-              const Icon(Icons.chevron_right_rounded, size: 20, color: Sp.slate400),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 14, 8, 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(child: Text(who.isEmpty ? _typeName(a) : who, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Sp.ink))),
+                      const SizedBox(width: 8),
+                      SpChip(label: chip),
+                    ]),
+                    const SizedBox(height: 4),
+                    Text('${who.isEmpty ? '' : '${_typeName(a)} • '}$dates$days', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF475569))),
+                    const SizedBox(height: 4),
+                    // Always present so every card has the same three lines and the same height.
+                    Text((a.reason ?? '').isNotEmpty ? a.reason! : 'No reason given', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontStyle: (a.reason ?? '').isNotEmpty ? FontStyle.normal : FontStyle.italic, color: Sp.slate500)),
+                  ]),
+                ),
+              ),
+              const Padding(padding: EdgeInsets.only(right: 10), child: Center(child: Icon(Icons.chevron_right_rounded, size: 20, color: Sp.slate400))),
             ]),
           ),
         ),
       ),
+    );
+  }
+
+  /// Upcoming / Pending / Past as a segmented pill, for the employee surface.
+  Widget _tabPills() => Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: const Color(0xB3E2E8F0), borderRadius: BorderRadius.circular(8)),
+        child: Row(children: [
+          for (final (key, label) in const [('upcoming', 'Upcoming'), ('pending', 'Pending'), ('past', 'Past')])
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: _tab == key,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _tab = key),
+                  child: Container(
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: _tab == key ? const Color(0xFF2563EB) : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+                    child: Text(label, style: TextStyle(fontSize: 14, fontWeight: _tab == key ? FontWeight.w600 : FontWeight.w500, color: _tab == key ? Colors.white : const Color(0xFF475569))),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      );
+
+  /// The administrator's card: the same Stitch layout as the decision centre.
+  Widget _adminRow(LeaveApplication a, {required String who, required String dates}) {
+    final start = DateTime.tryParse(a.startDate);
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _open(a),
+        child: DecisionCardShell(
+          header: DecisionCardHeader(name: who.isEmpty ? _typeName(a) : who, lines: const [], status: _StatusChip(status: a.status)),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFFF7F8FA), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE4E7EB))),
+              child: Row(children: [
+                DecisionDateTile(month: start == null ? '' : months[start.month - 1], day: start == null ? '–' : '${start.day}'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(child: Text(_typeName(a), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)))),
+                      if (a.totalDays != null) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(6)),
+                            child: FittedBox(fit: BoxFit.scaleDown, child: Text(formatDayCount(a.totalDays!), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF2563EB)))),
+                          ),
+                        ),
+                      ],
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(dates, style: const TextStyle(fontSize: 13, color: Color(0xFF52606D))),
+                  ]),
+                ),
+              ]),
+            ),
+            // Always present, so a request without a reason is not a shorter card than the rest.
+            const SizedBox(height: 14),
+            DecisionQuote(text: (a.reason ?? '').isNotEmpty ? a.reason! : 'No reason given'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Days left per leave type, scrolling sideways; tapping opens the full balances and ledger.
+  Widget _balanceStrip() {
+    final shown = [for (final b in _balances) if (b.balance != 0 || b.reservedBalance != 0) b];
+    if (_team || shown.isEmpty) return const SizedBox.shrink();
+        return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('YOUR BALANCE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: Sp.slate500))),
+          TextButton(onPressed: () => context.push('/app/leave-balances'), style: TextButton.styleFrom(minimumSize: const Size(48, 32), padding: const EdgeInsets.symmetric(horizontal: 8)), child: const Text('View all')),
+        ]),
+        SizedBox(
+          height: 92,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: shown.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (_, i) {
+              final b = shown[i];
+              return Material(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE4E7EB))),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => context.push('/app/leave-balances'),
+                  child: Container(
+                    width: 132,
+                    padding: const EdgeInsets.all(12),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Text(b.leaveTypeName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+                      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                        Text(formatLeaveDays(b.balance), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: const Color(0xFF2563EB))),
+                        const SizedBox(width: 4),
+                        Text('days left', style: TextStyle(fontSize: 11, color: const Color(0xFF64748B))),
+                      ]),
+                    ]),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ]),
     );
   }
 
@@ -261,10 +423,17 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
     ];
     final today = businessToday(ref.watch(authControllerProvider).user?.companyTimezone ?? 'Asia/Kolkata');
     final shown = _inTab(today);
+    final adminChrome = !usesEmployeeSurface(ref.watch(authControllerProvider).user);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Leave'),
         automaticallyImplyLeading: false,
+        // Administrators get the dashboard's blue header; the employee surface keeps its own bar.
+        backgroundColor: adminChrome ? const Color(0xFF2563EB) : null,
+        foregroundColor: adminChrome ? Colors.white : null,
+        systemOverlayStyle: adminChrome ? SystemUiOverlayStyle.light : null,
+        titleTextStyle: adminChrome ? Theme.of(context).appBarTheme.titleTextStyle?.copyWith(color: Colors.white) : null,
+        actionsIconTheme: adminChrome ? const IconThemeData(color: Colors.white) : null,
         actions: [
           IconButton(
             tooltip: 'Filter leave applications',
@@ -290,6 +459,7 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
               width: double.infinity,
               child: SegmentedButton<String>(
                 showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(backgroundColor: Colors.white, selectedBackgroundColor: const Color(0xFFEFF6FF), selectedForegroundColor: const Color(0xFF2563EB), foregroundColor: const Color(0xFF475569)),
                 segments: scopes,
                 selected: {_decisions ? 'decisions' : (_team ? 'team' : 'mine')},
                 onSelectionChanged: (s) {
@@ -302,6 +472,8 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
               ),
             ),
           ),
+        if (!_decisions && adminChrome)
+          DecisionTabBar(tabs: const [('upcoming', 'Upcoming'), ('pending', 'Pending'), ('past', 'Past')], selected: _tab, onSelected: (k) => setState(() => _tab = k)),
         Expanded(
           child: _decisions
               ? KeyedSubtree(key: ValueKey(_decisionsKey), child: widget.decisionCenter!)
@@ -311,29 +483,8 @@ class _LeaveApplicationsScreenState extends ConsumerState<LeaveApplicationsScree
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(color: const Color(0xB3E2E8F0), borderRadius: BorderRadius.circular(8)),
-                        child: Row(children: [
-                          for (final (key, label) in const [('upcoming', 'Upcoming'), ('pending', 'Pending'), ('past', 'Past')])
-                            Expanded(
-                              child: Semantics(
-                                button: true,
-                                selected: _tab == key,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(8),
-                                  onTap: () => setState(() => _tab = key),
-                                  child: Container(
-                                    height: 40,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(color: _tab == key ? Sp.primary : Colors.transparent, borderRadius: BorderRadius.circular(8)),
-                                    child: Text(label, style: TextStyle(fontSize: 14, fontWeight: _tab == key ? FontWeight.w600 : FontWeight.w500, color: _tab == key ? Colors.white : const Color(0xFF475569))),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ]),
-                      ),
+                      _balanceStrip(),
+                      if (!adminChrome) _tabPills(),
                       const SizedBox(height: 16),
                       if (_loading)
                         const _RowsSkeleton()

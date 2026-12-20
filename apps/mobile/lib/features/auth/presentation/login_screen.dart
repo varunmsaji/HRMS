@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../core/icons/app_icon.dart';
+import '../../../core/icons/app_icon_widget.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -194,18 +196,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          // Most people on this screen are employees signing in; registering a company is the rare
-          // case, so it is a link rather than a second large button competing with Sign in.
-          TextButton.icon(
-            onPressed: _submitting ? null : () => context.go('/register'),
-            icon: const Icon(Icons.domain_add_outlined, size: 20),
-            label: const Text('Register your company'),
+          // Most people on this screen are employees signing in, so these are quiet outlined rows
+          // rather than a second large button competing with Sign in.
+          _AuthLinkTile(
+            icon: Icons.domain_add_outlined,
+            title: 'Register your company',
+            subtitle: 'Set up a new workspace',
+            onTap: _submitting ? null : () => context.go('/register'),
           ),
-          const SizedBox(height: 4),
-          TextButton.icon(
-            onPressed: _submitting ? null : _openOnboardingLink,
-            icon: const Icon(Icons.link_rounded, size: 20),
-            label: const Text('New joiner? Open onboarding link'),
+          const SizedBox(height: 10),
+          _AuthLinkTile(
+            icon: Icons.link_rounded,
+            title: 'I\'m a new joiner',
+            subtitle: 'Open your onboarding link',
+            onTap: _submitting ? null : _openOnboardingLink,
           ),
         ],
       ),
@@ -329,6 +333,52 @@ class _SessionEndedNote extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: Text('Your session ended. Sign in again to continue where you left off.', style: TextStyle(color: c.fg, fontSize: 13, height: 1.35))),
         ]),
+      ),
+    );
+  }
+}
+
+
+/// A full-width outlined row: icon tile, title, one line of help, chevron.
+class _AuthLinkTile extends StatelessWidget {
+  const _AuthLinkTile({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE4E7EB))),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.5,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(10)),
+                child: Icon(icon, size: 20, color: const Color(0xFF2563EB)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF0F172A))),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                ]),
+              ),
+              const AppIconView(AppIcon.chevronRight, color: Color(0xFF94A3B8)),
+            ]),
+          ),
+        ),
       ),
     );
   }

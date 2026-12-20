@@ -1,0 +1,41 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:lucide_icons_flutter/lucide_icons_weights.dart';
+
+const _icons = <IconData>[
+  LucideIcons400.house,
+  LucideIcons400.clock,
+  LucideIcons400.calendarCheck,
+  LucideIcons400.receipt,
+  LucideIcons400.ellipsis,
+  LucideIcons400.inbox,
+  LucideIcons400.users,
+  LucideIcons400.usersRound,
+  LucideIcons400.calendarRange,
+  LucideIcons400.arrowLeftRight,
+  LucideIcons400.banknote,
+  LucideIcons400.chartLine,
+  LucideIcons400.building2,
+  LucideIcons400.userCog,
+  LucideIcons400.settings,
+  LucideIcons400.mapPin,
+  LucideIcons400.bell,
+  LucideIcons400.circleCheck,
+  LucideIcons400.triangleAlert,
+  LucideIcons400.circleX,
+  LucideIcons400.circleAlert,
+  LucideIcons400.minus,
+  LucideIcons400.circle,
+  LucideIcons400.plus,
+  LucideIcons400.pencil,
+  LucideIcons400.trash2,
+  LucideIcons400.search,
+  LucideIcons400.chevronRight,
+];
+void main() { LucideIcons.forceCompileTimeTreeShaking(); runApp(const MaterialApp(home: Scaffold(body: _Grid()))); }
+void _unused() => runApp(const MaterialApp(home: Scaffold(body: _Grid())));
+class _Grid extends StatelessWidget {
+  const _Grid();
+  @override
+  Widget build(BuildContext context) => Wrap(children: [for (final i in _icons) Padding(padding: const EdgeInsets.all(6), child: Icon(i, size: 24))]);
+}

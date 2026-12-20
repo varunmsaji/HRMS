@@ -1,0 +1,3 @@
+  480380  Defl:N   214745  55% 1981-01-01 01:01 7481784c  classes.dex
+ 2818976  Defl:N  1100250  61% 1981-01-01 01:01 2da2d2fc  lib/arm64-v8a/libapp.so
+    6868  Defl:N     4188  39% 1981-01-01 01:01 45c4ff3a  assets/flutter_assets/fonts/MaterialIcons-Regular.otf

@@ -36,7 +36,7 @@ import 'support/fake_auth.dart';
 import 'support/test_themes.dart';
 
 /// Visual reference for the screens changed in the second Phase 1 slice, rendered with the real
-/// Inter (Regular/Medium/SemiBold/Bold, from `test/fonts/`, OFL) registered under the family names
+/// IBM Plex Sans (Regular/Medium/SemiBold/Bold, from `test/fonts/`, OFL) registered under the family names
 /// `google_fonts` uses, so the typography is the approved one. Material Icons come from the SDK.
 /// Everything is date-fixed (a clock-free fixture) so the images do not change from day to day.
 ///
@@ -47,7 +47,7 @@ Future<bool> _loadFonts() async {
   final fonts = Directory('test/fonts');
   if (!fonts.existsSync()) return false;
   ByteData bytes(String f) => ByteData.view(File('test/fonts/$f').readAsBytesSync().buffer);
-  const families = {'Inter_regular': 'Inter-400.ttf', 'Inter_500': 'Inter-500.ttf', 'Inter_600': 'Inter-600.ttf', 'Inter_700': 'Inter-700.ttf'};
+  const families = {'IBMPlexSans_regular': 'IBMPlexSans-Regular.ttf', 'IBMPlexSans_500': 'IBMPlexSans-Medium.ttf', 'IBMPlexSans_600': 'IBMPlexSans-SemiBold.ttf', 'IBMPlexSans_700': 'IBMPlexSans-Bold.ttf'};
   for (final e in families.entries) {
     final loader = FontLoader(e.key)..addFont(Future.value(bytes(e.value)));
     await loader.load();
@@ -193,7 +193,7 @@ void _golden(String name, Widget Function(_Variant v) build, {List<Override> ove
   for (final v in variants) {
     testWidgets('$name @ ${v.tag}', (tester) async {
       if (!await tester.runAsync(_loadFonts).then((ok) => ok ?? false)) {
-        markTestSkipped('Inter (test/fonts) or the SDK icon font is missing; goldens need the approved typography.');
+        markTestSkipped('IBM Plex Sans (test/fonts) or the SDK icon font is missing; goldens need the approved typography.');
         return;
       }
       tester.view.physicalSize = Size(v.w, v.h);

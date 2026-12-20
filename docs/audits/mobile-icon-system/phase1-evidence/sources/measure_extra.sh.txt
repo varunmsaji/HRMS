@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Second pass (run after measure.sh): Phosphor with unused weights force-subset.
+set -u
+export PATH=$HOME/flutter/bin:$PATH
+ROOT="$(cd "$(dirname "$0")" && pwd)"; OUT="$ROOT/results"
+n=phos_lean_forced; p=phos; t=lib/main_lean_forced.dart
+cd "$ROOT/$p" && flutter clean >/dev/null 2>&1 && flutter pub get >/dev/null 2>&1
+s=$(date +%s.%N)
+flutter build apk --release --target-platform android-arm64 --analyze-size -t "$t" > "$OUT/$n.build.log" 2>&1
+e=$(date +%s.%N)
+echo "duration_s=$(echo "$e - $s" | bc)" > "$OUT/$n.meta"
+apk="$ROOT/$p/build/app/outputs/flutter-apk/app-release.apk"
+echo "apk_bytes=$(stat -c %s "$apk")" >> "$OUT/$n.meta"
+unzip -lv "$apk" | grep -E "\.(ttf|otf)$|libapp.so|classes.dex" > "$OUT/$n.fonts.txt"
+cp "$apk" "$OUT/$n.apk"

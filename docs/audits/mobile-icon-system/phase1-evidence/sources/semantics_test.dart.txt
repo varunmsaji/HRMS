@@ -1,0 +1,27 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons_weights.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+Future<int> _count(WidgetTester t, Widget icon) async {
+  final h = t.ensureSemantics();
+  await t.pumpWidget(MaterialApp(home: Center(child: icon)));
+  final n = find.bySemanticsLabel('Absent').evaluate().length;
+  h.dispose();
+  return n;
+}
+
+void main() {
+  testWidgets('semantic label announcements (nodes labelled "Absent")', (t) async {
+    final r = <String, int>{
+      'Material Icon': await _count(t, const Icon(Icons.cancel_outlined, semanticLabel: 'Absent')),
+      'Phosphor regular': await _count(t, PhosphorIcon(PhosphorIconsRegular.xCircle, semanticLabel: 'Absent')),
+      'Phosphor fill': await _count(t, PhosphorIcon(PhosphorIconsFill.xCircle, semanticLabel: 'Absent')),
+      'Phosphor duotone': await _count(t, PhosphorIcon(PhosphorIconsDuotone.xCircle, semanticLabel: 'Absent')),
+      'Phosphor duotone wrapped in ExcludeSemantics (no label)': await _count(t, ExcludeSemantics(child: PhosphorIcon(PhosphorIconsDuotone.xCircle))),
+      'Lucide': await _count(t, const Icon(LucideIcons400.circleX, semanticLabel: 'Absent')),
+    };
+    // ignore: avoid_print
+    r.forEach((k, v) => print('SEM $k => $v'));
+  });
+}
