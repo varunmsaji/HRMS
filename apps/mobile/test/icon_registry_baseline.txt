@@ -93,7 +93,7 @@ lib/features/payroll/presentation/salary_structure_versions_section.dart 1
 lib/features/payroll/presentation/statutory_rates_screen.dart 3
 lib/features/payroll/presentation/structure_lines_editor.dart 4
 lib/features/profile/presentation/employee_documents_panel.dart 4
-lib/features/profile/presentation/employee_overview.dart 14
+lib/features/profile/presentation/employee_overview.dart 13
 lib/features/profile/presentation/employee_record_sections.dart 2
 lib/features/profile/presentation/my_profile_view.dart 2
 lib/features/profile/presentation/profile_screen.dart 3

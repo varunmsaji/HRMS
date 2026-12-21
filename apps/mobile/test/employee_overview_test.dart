@@ -68,6 +68,12 @@ class _FakeLeave implements LeaveRepository {
 
 final _now = DateTime.utc(2026, 11, 18, 6);
 
+/// Opens a folded card by tapping its header.
+Future<void> _open(WidgetTester tester, String key) async {
+  await tester.tap(find.descendant(of: find.byKey(Key(key)), matching: find.byIcon(Icons.keyboard_arrow_down_rounded)));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _pump(WidgetTester tester, {required _FakeEmployees employees, required _FakeLeave leave, OverviewActions? overview}) async {
   tester.view.physicalSize = const Size(800, 4000);
   tester.view.devicePixelRatio = 1;
@@ -100,6 +106,10 @@ LeaveBalance _balance(String code, num balance, [num reserved = 0]) =>
 void main() {
   testWidgets('shows names, age, the Current work card and the hero facts', (tester) async {
     await _pump(tester, employees: _FakeEmployees(work: _work(), documents: const []), leave: _FakeLeave(balances: const []));
+    // Personal details are folded until opened.
+    expect(find.text('Asha K Rao'), findsNothing);
+    expect(find.text('1990-11-20 (35 yrs)'), findsNothing);
+    await _open(tester, 'overview-personal');
     expect(find.text('Asha K Rao'), findsOneWidget);
     expect(find.text('Ash'), findsWidgets);
     expect(find.text('1990-11-20 (35 yrs)'), findsOneWidget);
@@ -109,7 +119,7 @@ void main() {
     }
     expect(find.text('EMP001 · Accountant · Finance'), findsOneWidget);
     expect(find.text('Reports to Meera Shah'), findsOneWidget);
-    expect(find.text('Joined 1 Apr 2024'), findsOneWidget);
+    expect(find.text('Joined 1 Apr 2024 · 2 yrs 7 mos'), findsOneWidget);
   });
 
   testWidgets('no employment record shows the hint under the card', (tester) async {
@@ -137,12 +147,17 @@ void main() {
       ]),
       leave: _FakeLeave(balances: [_balance('CL', 7.5, 1)], next: next),
     );
+    // Folded: the summary says what is inside.
+    expect(find.text('CL 7.5 days · leave booked'), findsOneWidget);
+    expect(find.text('1 of 2 verified'), findsOneWidget);
+    expect(find.text('pan card'), findsNothing);
+    await _open(tester, 'overview-leave-balances');
+    await _open(tester, 'overview-documents');
     expect(find.text('Leave CL (CL)'), findsOneWidget);
     expect(find.text('7.5 days'), findsOneWidget);
     expect(find.text(' (1 pending)'), findsOneWidget);
     expect(find.byKey(const Key('overview-next-leave')), findsOneWidget);
     expect(find.text('1 Dec 2026 – 2 Dec 2026 (2 days)'), findsOneWidget);
-    expect(find.text('Documents (1 of 2 verified)'), findsOneWidget);
     expect(find.text('pan card'), findsOneWidget);
   });
 
@@ -221,6 +236,7 @@ void main() {
 
     testWidgets('personal details show only what is filled, list what is missing once, and Add details edits', (tester) async {
       await _pump(tester, employees: _FakeEmployees(work: _work(), documents: const []), leave: _FakeLeave(balances: const []), overview: actions());
+      await _open(tester, 'overview-personal');
       final personal = find.byKey(const Key('overview-personal'));
       expect(find.descendant(of: personal, matching: find.text('Legal name')), findsOneWidget);
       expect(find.descendant(of: personal, matching: find.text('Gender')), findsNothing);
@@ -233,13 +249,15 @@ void main() {
 
     testWidgets('without update access there is no Edit or Add details', (tester) async {
       await _pump(tester, employees: _FakeEmployees(work: _work(), documents: const []), leave: _FakeLeave(balances: const []), overview: actions(update: false));
+      await _open(tester, 'overview-personal');
       expect(find.text('Add details'), findsNothing);
       expect(find.byKey(const Key('overview-not-added')), findsOneWidget);
     });
 
-    testWidgets('More to edit links only the sections the viewer can open', (tester) async {
+    testWidgets('Quick access links only the sections the viewer can open', (tester) async {
       await _pump(tester, employees: _FakeEmployees(work: _work(), documents: const []), leave: _FakeLeave(balances: const []), overview: actions());
       final more = find.byKey(const Key('overview-more-to-edit'));
+      expect(find.descendant(of: more, matching: find.text('Quick access')), findsOneWidget);
       expect(find.descendant(of: more, matching: find.text('Banking')), findsOneWidget);
       expect(find.descendant(of: more, matching: find.text('Statutory')), findsNothing);
       await tester.tap(find.descendant(of: more, matching: find.text('Banking')));
@@ -255,10 +273,43 @@ void main() {
       expect(find.byTooltip('Edit shift'), findsNothing);
     });
 
-    testWidgets('the header shows the shift and the time with the company', (tester) async {
+    testWidgets('the header keeps to status, manager and tenure; shift lives in the work card', (tester) async {
       await _pump(tester, employees: _FakeEmployees(work: _work(), documents: const []), leave: _FakeLeave(balances: const []));
-      expect(find.text('Shift General'), findsOneWidget);
-      expect(find.text('Time with company 2 yrs 7 mos'), findsOneWidget);
+      expect(find.text('Shift General'), findsNothing);
+      expect(find.text('General'), findsOneWidget);
+      expect(find.text('Joined 1 Apr 2024 · 2 yrs 7 mos'), findsOneWidget);
+    });
+
+    testWidgets('no overflow on a 320 px phone with 2x text, with every card open', (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          employeeRepositoryProvider.overrideWithValue(_FakeEmployees(work: _work(), documents: const [])),
+          leaveRepositoryProvider.overrideWithValue(_FakeLeave(balances: [_balance('CL', 7.5, 1)])),
+          fakeAuth(const []),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)), child: child!),
+          home: Scaffold(body: EmployeeOverview(employee: _employee(), overview: actions(), now: _now, actions: [OutlinedButton(onPressed: () {}, child: const Text('Call')), FilledButton(onPressed: () {}, child: const Text('Edit'))])),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      for (final k in ['overview-personal', 'overview-leave-balances', 'overview-documents', 'overview-address', 'overview-emergency']) {
+        await tester.ensureVisible(find.byKey(Key(k)));
+        await _open(tester, k);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a folded card opens on tap and folds again', (tester) async {
+      await _pump(tester, employees: _FakeEmployees(work: _work(), documents: const []), leave: _FakeLeave(balances: const []));
+      expect(find.text('Legal name'), findsNothing);
+      await _open(tester, 'overview-personal');
+      expect(find.text('Legal name'), findsOneWidget);
+      await _open(tester, 'overview-personal');
+      expect(find.text('Legal name'), findsNothing);
     });
   });
 }

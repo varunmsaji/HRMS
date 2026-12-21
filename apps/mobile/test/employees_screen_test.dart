@@ -115,19 +115,18 @@ void main() {
     expect(find.descendant(of: bar, matching: find.text('Salary')), findsNothing);
   });
 
-  testWidgets('every other section is a link in the Overview\'s Records card, grouped by area', (tester) async {
+  testWidgets('every other section is a tile in the Overview\'s Quick access row, at the top', (tester) async {
     await openRecord(tester, [employeeViewAll, employeeViewCompensation, attendanceView]);
     final records = find.byKey(const Key('overview-more-to-edit'));
-    await tester.ensureVisible(records);
-    for (final label in ['Work', 'Pay', 'Profile']) {
-      expect(find.descendant(of: records, matching: find.text(label)), findsOneWidget, reason: label);
-    }
+    expect(find.descendant(of: records, matching: find.text('Quick access')), findsOneWidget);
+    // Above the detail cards, not below them.
+    expect(tester.getTopLeft(records).dy, lessThan(tester.getTopLeft(find.byKey(const Key('overview-work-card'))).dy));
     for (final section in ['Employment', 'Assignment', 'Compensation', 'Salary', 'Documents']) {
       expect(find.descendant(of: records, matching: find.text(section)), findsOneWidget, reason: section);
     }
   });
 
-  testWidgets('a Records link opens that section on its own screen, and back returns to the record', (tester) async {
+  testWidgets('a Quick access tile opens that section on its own screen, and back returns to the record', (tester) async {
     await openRecord(tester, [employeeViewAll, employeeViewCompensation]);
     final link = find.descendant(of: find.byKey(const Key('overview-more-to-edit')), matching: find.text('Compensation'));
     await tester.ensureVisible(link);
@@ -139,7 +138,7 @@ void main() {
     expect(find.byType(TabBar), findsOneWidget);
   });
 
-  testWidgets('a Records link to a tab (Documents) switches tab instead of opening a screen', (tester) async {
+  testWidgets('a Quick access tile for a tab (Documents) switches tab instead of opening a screen', (tester) async {
     await openRecord(tester, [employeeViewAll, employeeViewCompensation]);
     final link = find.descendant(of: find.byKey(const Key('overview-more-to-edit')), matching: find.text('Documents'));
     await tester.ensureVisible(link);

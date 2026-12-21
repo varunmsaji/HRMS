@@ -93,6 +93,21 @@ enum AppIcon {
   quote,
   decisionReject,
   decisionApprove,
+
+  // Employee record sections (quick access tiles) and fold-card chrome.
+  recordEmployment,
+  recordAssignment,
+  recordAttendance,
+  recordCompensation,
+  recordSalary,
+  recordStatutory,
+  recordBanking,
+  recordIdentity,
+  recordExperience,
+  recordEducation,
+  recordDependents,
+  recordDocuments,
+  expandMore,
 }
 
 /// Standard icon sizes in logical pixels. Use these instead of inline numbers in migrated code.

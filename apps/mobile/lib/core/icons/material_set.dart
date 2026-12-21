@@ -102,6 +102,19 @@ class MaterialIconSet implements AppIconSet {
       AppIcon.emptyList => Icons.inbox_outlined,
       AppIcon.noResults => Icons.search_off_rounded,
       AppIcon.folder => Icons.folder_outlined,
+      AppIcon.recordEmployment => Icons.badge_outlined,
+      AppIcon.recordAssignment => Icons.swap_horiz_rounded,
+      AppIcon.recordAttendance => Icons.calendar_month_outlined,
+      AppIcon.recordCompensation => Icons.payments_outlined,
+      AppIcon.recordSalary => Icons.account_balance_wallet_outlined,
+      AppIcon.recordStatutory => Icons.verified_user_outlined,
+      AppIcon.recordBanking => Icons.account_balance_outlined,
+      AppIcon.recordIdentity => Icons.perm_identity_rounded,
+      AppIcon.recordExperience => Icons.work_history_outlined,
+      AppIcon.recordEducation => Icons.school_outlined,
+      AppIcon.recordDependents => Icons.family_restroom_outlined,
+      AppIcon.recordDocuments => Icons.folder_open_outlined,
+      AppIcon.expandMore => Icons.keyboard_arrow_down_rounded,
     };
   }
 }
