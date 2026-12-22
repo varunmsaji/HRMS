@@ -286,7 +286,9 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(ProviderScope(
         overrides: [
-          employeeRepositoryProvider.overrideWithValue(_FakeEmployees(work: _work(), documents: const [])),
+          employeeRepositoryProvider.overrideWithValue(_FakeEmployees(work: _work(), documents: const [
+            EmployeeDocumentRow(id: 'd1', documentType: 'PAN_CARD', originalFilename: 'pan.pdf', status: 'VERIFIED'),
+          ])),
           leaveRepositoryProvider.overrideWithValue(_FakeLeave(balances: [_balance('CL', 7.5, 1)])),
           fakeAuth(const []),
         ],
@@ -296,11 +298,18 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      for (final k in ['overview-personal', 'overview-leave-balances', 'overview-documents', 'overview-address', 'overview-emergency']) {
-        await tester.ensureVisible(find.byKey(Key(k)));
+      // In page order, scrolling to each: the list builds only the cards near the viewport.
+      for (final k in ['overview-personal', 'overview-address', 'overview-emergency', 'overview-leave-balances', 'overview-documents']) {
+        await tester.scrollUntilVisible(find.byKey(Key(k)), 200, scrollable: find.byType(Scrollable).first);
+        await tester.pumpAndSettle();
         await _open(tester, k);
+        final arrow = find.descendant(of: find.byKey(Key(k)), matching: find.byType(AnimatedRotation));
+        expect(tester.widget<AnimatedRotation>(arrow).turns, 0.5, reason: '$k opened');
+        expect(tester.takeException(), isNull, reason: k);
       }
-      expect(tester.takeException(), isNull);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'the end of the page');
     });
 
     testWidgets('a folded card opens on tap and folds again', (tester) async {

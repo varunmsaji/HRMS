@@ -348,9 +348,10 @@ class _EmployeeOverviewState extends ConsumerState<EmployeeOverview> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(border: Border.all(color: scheme.outlineVariant), borderRadius: BorderRadius.circular(12)),
-            child: Row(children: [
-              Expanded(child: Text.rich(TextSpan(children: [const TextSpan(text: 'Not added yet: ', style: TextStyle(fontWeight: FontWeight.w600)), TextSpan(text: missing.join(', '))]), style: const TextStyle(fontSize: 12))),
-              if (o?.canEditDetails == true) TextButton(onPressed: o!.onEditDetails, child: const Text('Add details')),
+            // The button sits under the list: beside it, large text left the list no room.
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text.rich(TextSpan(children: [const TextSpan(text: 'Not added yet: ', style: TextStyle(fontWeight: FontWeight.w600)), TextSpan(text: missing.join(', '))]), style: const TextStyle(fontSize: 12)),
+              if (o?.canEditDetails == true) Align(alignment: Alignment.centerRight, child: TextButton(onPressed: o!.onEditDetails, child: const Text('Add details'))),
             ]),
           ),
         ],
@@ -469,11 +470,17 @@ class _EmployeeOverviewState extends ConsumerState<EmployeeOverview> {
           for (final b in balances)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Row(children: [
-                Expanded(child: Text('${b.leaveTypeName} (${b.leaveTypeCode})', style: TextStyle(color: scheme.onSurfaceVariant))),
-                Text(formatDayCount(b.balance), style: const TextStyle(fontWeight: FontWeight.w700)),
-                if (b.reservedBalance > 0) Text(' (${formatLeaveDays(b.reservedBalance)} pending)', style: TextStyle(color: scheme.tertiary, fontSize: 12)),
-              ]),
+              // A Wrap, so the days drop under the leave type on a narrow phone with large text.
+              child: SizedBox(
+                width: double.infinity,
+                child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
+                  Text('${b.leaveTypeName} (${b.leaveTypeCode})', style: TextStyle(color: scheme.onSurfaceVariant)),
+                  Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text(formatDayCount(b.balance), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (b.reservedBalance > 0) Text(' (${formatLeaveDays(b.reservedBalance)} pending)', style: TextStyle(color: scheme.tertiary, fontSize: 12)),
+                  ]),
+                ]),
+              ),
             ),
         if (next != null)
           Container(
