@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/auth/permissions.dart';
 import '../../../core/providers.dart';
 import '../../profile/data/employee_repository.dart';
 import '../domain/roster_views.dart';
@@ -33,6 +34,13 @@ class RosterRepository {
     return env.data;
   }
 
+  /// The shifts a roster refers to, for any roster reader. `GET /shifts` checks ORG.SHIFT.MANAGE,
+  /// which employees, branch managers and HR do not hold; the weekly schedule carries the same names,
+  /// times and staffing targets under ATTENDANCE.VIEW. [weekStart] is a Monday.
+  Future<List<RosterShift>> listRosterShifts(Iterable<String> permissions, {required String weekStart}) => permissions.contains(orgShiftManage)
+      ? listShifts()
+      : _client.get('/rosters/weekly-schedule?week_start=$weekStart', parse: (d) => [for (final s in ((d as Map<String, dynamic>)['shifts'] as List? ?? const [])) RosterShift.fromJson(s as Map<String, dynamic>)]);
+
   /// Employees up to the bound; [more] says some were left out.
   Future<({List<Employee> rows, bool more})> listBoardEmployees() async {
     final rows = <Employee>[];
@@ -62,6 +70,39 @@ class RosterRepository {
         ? await _client.patch('/rosters/${existing.id}', body: fields, ifMatch: existing.version.toString(), parse: (d) => RosterEntry.fromJson(d as Map<String, dynamic>))
         : await _client.post('/rosters', body: {'employee_id': employeeId, 'roster_date': date, ...fields}, parse: (d) => RosterEntry.fromJson(d as Map<String, dynamic>));
     return _publishIfDraft(saved);
+  }
+
+  /// Creates or updates a single roster entry, optionally publishing it immediately.
+  Future<RosterEntry> saveEntry({
+    required String employeeId,
+    required String date,
+    RosterEntry? existing,
+    String? shiftId,
+    required bool isWeekOff,
+    required bool isHolidayWorking,
+    bool publish = false,
+  }) async {
+    final fields = {
+      'shift_id': isWeekOff ? null : shiftId,
+      'is_week_off_override': isWeekOff,
+      'is_holiday_working_override': isHolidayWorking,
+    };
+    final saved = existing != null
+        ? await _client.patch('/rosters/${existing.id}', body: fields, ifMatch: existing.version.toString(), parse: (d) => RosterEntry.fromJson(d as Map<String, dynamic>))
+        : await _client.post('/rosters', body: {'employee_id': employeeId, 'roster_date': date, ...fields}, parse: (d) => RosterEntry.fromJson(d as Map<String, dynamic>));
+    return publish ? _publishIfDraft(saved) : saved;
+  }
+
+  /// Deletes an existing roster entry.
+  Future<void> deleteEntry(RosterEntry entry) => _client.delete<Object?>('/rosters/${entry.id}', ifMatch: entry.version.toString(), parse: (_) => null);
+
+  /// Publishes every draft entry in [drafts]. Returns the updated entries.
+  Future<List<RosterEntry>> publishEntries(List<RosterEntry> drafts) async {
+    final published = <RosterEntry>[];
+    for (final e in drafts) {
+      published.add(await _publishIfDraft(e));
+    }
+    return published;
   }
 
   /// Copies [entries] to [date], published, skipping anyone already rostered that day. Resolves to

@@ -108,6 +108,17 @@ enum AppIcon {
   recordDependents,
   recordDocuments,
   expandMore,
+  expandLess,
+
+  // Roster and sheet chrome.
+  arrowBack,
+  chevronLeft,
+  close,
+  info,
+  warning,
+  delete,
+  nightShift,
+  calendarMonth,
 }
 
 /// Standard icon sizes in logical pixels. Use these instead of inline numbers in migrated code.

@@ -180,7 +180,7 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
                         shift: _shiftLabel(profile),
                         onShiftTap: profile == null || profile.shiftName == null && _shiftLabel(profile) == null
                             ? null
-                            : () => showShiftSheet(context, profile, fallbackZone: zone, onOpenCalendar: () => context.push('/app/me/calendar')),
+                            : () => showShiftSheet(context, profile, fallbackZone: zone, onOpenCalendar: () => context.push('/app/me/calendar'), onOpenRoster: () => context.push('/app/my-roster')),
                         canPunch: canPunch,
                         faceKnown: face == null || !face.isLoading || face.hasValue,
                         onPunch: (d) => _punch(d, key),

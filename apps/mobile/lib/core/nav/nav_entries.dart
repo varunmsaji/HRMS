@@ -77,6 +77,7 @@ const employeeNavEntries = [
   NavEntry('Leave Balances', AppIcon.leaveBalances, '/app/leave-balances',
       anyOf: [leaveBalanceView, leaveBalanceViewAll], guarded: false),
   NavEntry('My Calendar', AppIcon.myCalendar, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  NavEntry('My Roster', AppIcon.shiftRosters, '/app/my-roster', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
   NavEntry('Attendance Corrections', AppIcon.corrections, '/app/regularizations', anyOf: [attendanceView], employeeLabel: 'Corrections', guarded: false),
   NavEntry('Overtime', AppIcon.overtime, '/app/overtime', anyOf: [attendanceView], guarded: false),
   NavEntry('Shift Swaps', AppIcon.shiftSwaps, '/app/shift-swaps', anyOf: [attendanceView], guarded: false),
@@ -91,6 +92,7 @@ const navQuickLinks = NavGroup('Quick links', [
   NavEntry('Approvals', AppIcon.approvals, '/app/approvals',
       anyOf: [leaveApplicationApprove, attendanceRegularizationApprove, attendanceOvertimeApprove, onboardingReview]),
   NavEntry('My Calendar', AppIcon.myCalendar, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  NavEntry('My Roster', AppIcon.shiftRosters, '/app/my-roster', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
   NavEntry('Employees', AppIcon.employees, '/app/employees', anyOf: [employeeViewAll]),
   NavEntry('Onboarding', AppIcon.onboarding, '/app/onboarding', anyOf: [onboardingView, onboardingCreate, onboardingReview, onboardingActivate]),
   NavEntry('Team Attendance', AppIcon.teamAttendance, '/app/team-attendance', anyOf: _teamView),
@@ -98,8 +100,8 @@ const navQuickLinks = NavGroup('Quick links', [
   NavEntry('Attendance Calendar', AppIcon.attendanceCalendar, '/app/attendance/calendar', anyOf: [attendanceViewAll], allOf: attendanceCalendarReads),
   NavEntry('Attendance Insights', AppIcon.attendanceInsights, '/app/attendance-insights', anyOf: _teamView),
   // Roster reads (/rosters, /rosters/weekly-schedule) check ATTENDANCE.VIEW, not ROSTER_MANAGE.
-  // One entry, as on web: it opens on Coverage, and the other views (Week, Month, Day, List) are
-  // chosen with the switcher on every Shift Rosters screen. Those routes stay in the table, out of
+  // One entry, as on web: it opens on the roster planner, and the other views (Week, Month, Day,
+  // List) are chosen from its view menu or the switcher on each of those screens. Those routes stay in the table, out of
   // the menu, so the route guard still covers them.
   NavEntry('Shift Rosters', AppIcon.shiftRosters, '/app/schedule', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView]),
   NavEntry('Shift Rosters list', AppIcon.shiftRosters, '/app/rosters', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView], inMenu: false),

@@ -115,6 +115,15 @@ class MaterialIconSet implements AppIconSet {
       AppIcon.recordDependents => Icons.family_restroom_outlined,
       AppIcon.recordDocuments => Icons.folder_open_outlined,
       AppIcon.expandMore => Icons.keyboard_arrow_down_rounded,
+      AppIcon.expandLess => Icons.keyboard_arrow_up_rounded,
+      AppIcon.arrowBack => Icons.arrow_back_rounded,
+      AppIcon.chevronLeft => Icons.chevron_left_rounded,
+      AppIcon.close => Icons.close_rounded,
+      AppIcon.info => Icons.info_outline_rounded,
+      AppIcon.warning => Icons.warning_amber_rounded,
+      AppIcon.delete => Icons.delete_outline_rounded,
+      AppIcon.nightShift => Icons.dark_mode_rounded,
+      AppIcon.calendarMonth => Icons.calendar_month_outlined,
     };
   }
 }

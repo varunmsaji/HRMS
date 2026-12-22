@@ -9,7 +9,7 @@ import 'shift_board_screen.dart';
 /// The ways to look at Shift Rosters, in web's order (`SCHEDULE_VIEWS` in
 /// `components/shift-roster/roster-nav.tsx`): Coverage, then Week, Month, Day and List.
 enum RosterView {
-  coverage('Coverage', '/app/schedule'),
+  coverage('Coverage', '/app/schedule?tab=coverage'),
   week('Week', '/app/rosters/grid'),
   month('Month', '/app/roster-calendar'),
   day('Day', '/app/rosters/board'),

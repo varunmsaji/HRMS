@@ -126,8 +126,8 @@ void main() {
   });
 
   group('employee', () {
-    test('menu is exactly the request destinations, My Calendar, shift swaps and My Payslips', () {
-      expect([for (final e in visibleEmployeeEntries(_employeeRole)) e.route], ['/app/leave-balances', '/app/me/calendar', '/app/regularizations', '/app/overtime', '/app/shift-swaps', '/app/me/payslips']);
+    test('menu is exactly the request destinations, My Calendar, My Roster, shift swaps and My Payslips', () {
+      expect([for (final e in visibleEmployeeEntries(_employeeRole)) e.route], ['/app/leave-balances', '/app/me/calendar', '/app/my-roster', '/app/regularizations', '/app/overtime', '/app/shift-swaps', '/app/me/payslips']);
     });
     test('every administrator destination lands on Home', () {
       expect(_reachable(_employeeRole, _allGuarded), isEmpty);

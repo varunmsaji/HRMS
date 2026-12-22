@@ -31,21 +31,35 @@ class RosterEntry {
 }
 
 class RosterShift {
-  const RosterShift({required this.id, required this.name, this.code, this.isNight = false});
+  const RosterShift({required this.id, required this.name, this.code, this.startTime, this.endTime, this.minStaff, this.isNight = false});
 
   factory RosterShift.fromJson(Map<String, dynamic> j) => RosterShift(
         id: j['id'] as String,
         name: j['name'] as String,
         code: j['code'] as String?,
+        startTime: j['start_time'] as String?,
+        endTime: j['end_time'] as String?,
+        minStaff: (j['min_staff'] ?? j['min_staff_count']) as int?,
         isNight: j['is_night_shift'] as bool? ?? false,
       );
 
   final String id;
   final String name;
   final String? code;
+  final String? startTime;
+  final String? endTime;
+  final int? minStaff;
   final bool isNight;
 
   String get shortLabel => code ?? name;
+
+  String get timeRange {
+    if (startTime == null || endTime == null) return '';
+    String hhmm(String t) => t.length >= 5 ? t.substring(0, 5) : t;
+    return '${hhmm(startTime!)}–${hhmm(endTime!)}';
+  }
+
+  String get fullName => timeRange.isEmpty ? name : '$name $timeRange';
 
   /// A stable index per shift, so a pattern reads at a glance. Same hash as the web.
   int toneIndex(int tones) {

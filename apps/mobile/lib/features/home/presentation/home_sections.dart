@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/icons/app_icon.dart';
+import '../../../core/icons/app_icon_widget.dart';
 import '../../../core/theme/employee_tokens.dart';
 import '../../../core/time.dart';
 import '../../../core/widgets/employee/layout.dart';
@@ -59,7 +61,7 @@ class DecisionBanner extends StatelessWidget {
 /// What the shift pill on Home shows when tapped: the shift in full (the pill itself only has room
 /// for the hours), where the employee works, and a way on to My Calendar for days off and changes.
 /// Everything here comes from `GET /employee-work-profile/me`, which an employee may read.
-Future<void> showShiftSheet(BuildContext context, HomeWorkProfile profile, {required String fallbackZone, VoidCallback? onOpenCalendar}) {
+Future<void> showShiftSheet(BuildContext context, HomeWorkProfile profile, {required String fallbackZone, VoidCallback? onOpenCalendar, VoidCallback? onOpenRoster}) {
   final zone = profile.shiftTimezone ?? fallbackZone;
   final start = formatHhmm12(profile.shiftStart), end = formatHhmm12(profile.shiftEnd);
   final hours = start != null && end != null ? '$start – $end ${zoneLabel(zone)}' : null;
@@ -100,6 +102,20 @@ Future<void> showShiftSheet(BuildContext context, HomeWorkProfile profile, {requ
                   onPressed: () {
                     Navigator.of(sheetContext).pop();
                     onOpenCalendar();
+                  },
+                ),
+              ),
+            ],
+            if (onOpenRoster != null) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const AppIconView(AppIcon.shiftRosters),
+                  label: const Text('Open My Roster'),
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onOpenRoster();
                   },
                 ),
               ),

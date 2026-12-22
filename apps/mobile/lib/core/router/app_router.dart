@@ -29,6 +29,8 @@ import '../../features/attendance/presentation/shift_board_screen.dart';
 import '../../features/attendance/presentation/workforce_roster_screen.dart';
 import '../../features/attendance/presentation/attendance_calendar_screen.dart';
 import '../../features/attendance/presentation/my_calendar_screen.dart';
+import '../../features/attendance/presentation/roster/my_roster_screen.dart';
+import '../../features/attendance/presentation/roster/roster_home_screen.dart';
 import '../../features/attendance/presentation/weekly_schedule_screen.dart';
 import '../../features/auth/state/auth_controller.dart';
 import '../../features/auth/state/auth_state.dart';
@@ -235,7 +237,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/app/rosters', builder: (context, state) => const RostersScreen()),
       GoRoute(path: '/app/rosters/board', builder: (context, state) => const ShiftBoardScreen()),
       GoRoute(path: '/app/rosters/grid', builder: (context, state) => const WorkforceRosterScreen()),
-      GoRoute(path: '/app/schedule', builder: (context, state) => const WeeklyScheduleScreen()),
+      GoRoute(
+        path: '/app/schedule',
+        // By permission, not by employee/administrator surface: a manager is an employee-surface
+        // user too, and the route guard has already sent away anyone who may not see team rosters.
+        // The planner lists people, so without EMPLOYEE.VIEW_ALL the read-only week opens instead.
+        builder: (context, state) => Consumer(
+          builder: (context, ref, _) {
+            final permissions = ref.watch(authControllerProvider).user?.permissions ?? const <String>[];
+            return RosterHomeScreen.requiredPermissions.every(permissions.contains)
+                ? RosterHomeScreen(showCoverage: state.uri.queryParameters['tab'] == 'coverage')
+                : const WeeklyScheduleScreen();
+          },
+        ),
+      ),
+      GoRoute(path: '/app/my-roster', builder: (context, state) => const MyRosterScreen()),
       GoRoute(path: '/app/shift-swaps', builder: (context, state) => const ShiftSwapsScreen()),
       GoRoute(path: '/app/roster-calendar', builder: (context, state) => const RosterCalendarScreen()),
       GoRoute(path: '/app/attendance-periods', builder: (context, state) => const AttendancePeriodsScreen()),
