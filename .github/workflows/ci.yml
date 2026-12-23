@@ -574,11 +574,16 @@ jobs:
       # (urllib3 2.8.0, `uv.lock`); this is now the required regression gate the audit's §20 asked
       # for ("fail the build on any new critical/high production-dependency vulnerability"), not
       # just a visibility step.
+      #
+      # One exception, approved by the owner on 2026-12-23: CVE-2026-137940 (Pillow <= 13.0.0, moderate,
+      # crash in ImageMath integer division). No fixed release exists yet, and the API never uses
+      # ImageMath: Pillow is only installed because reportlab needs it. REMOVE the --ignore-vuln
+      # flag and upgrade Pillow as soon as a release after 13.0.0 is out.
       - name: pip-audit (Python dependencies)
         working-directory: apps/api
         run: |
           uv export --no-hashes --no-emit-project -o /tmp/requirements-audit.txt
-          uvx pip-audit -r /tmp/requirements-audit.txt
+          uvx pip-audit -r /tmp/requirements-audit.txt --ignore-vuln CVE-2026-137940
 
       - uses: actions/setup-node@v4
         with:
