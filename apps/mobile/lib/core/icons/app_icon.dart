@@ -28,6 +28,7 @@ enum AppIcon {
   leaveBalances,
   payroll,
   attendancePeriods,
+  attendanceChanges,
 
   // Settings destinations.
   companyProfile,
@@ -119,6 +120,23 @@ enum AppIcon {
   delete,
   nightShift,
   calendarMonth,
+
+  // Employee detail: contact actions, card headings and menu.
+  contactCall,
+  contactMail,
+  contactChat,
+  moreActions,
+  locked,
+  workRole,
+  person,
+  emergencyContact,
+  contactDetails,
+  location,
+  eventAvailable,
+  download,
+  offline,
+  upload,
+  copyLink,
 }
 
 /// Standard icon sizes in logical pixels. Use these instead of inline numbers in migrated code.

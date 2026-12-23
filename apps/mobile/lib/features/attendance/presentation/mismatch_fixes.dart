@@ -7,11 +7,11 @@ import '../../../core/api/api_error.dart';
 import '../../../core/auth/permissions.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/time.dart';
 import '../../auth/presentation/widgets/auth_form_field.dart';
 import '../../auth/state/auth_controller.dart';
 import '../data/attendance_repository.dart';
 import '../domain/attendance_mismatch.dart';
+import '../domain/punch_change.dart';
 import 'mark_attendance_screen.dart';
 
 /// One thing HR can do about a mismatched day.
@@ -113,19 +113,6 @@ class MismatchFixer {
 
   String get _zone => ref.read(authControllerProvider).user?.companyTimezone ?? 'Asia/Kolkata';
 
-  /// Starts from the shift's own start or end, but never a moment that has not happened yet.
-  String _punchTime(AttendanceDay day, String direction) {
-    final scheduled = day.raw[direction == 'IN' ? 'scheduled_start' : 'scheduled_end'] as String?;
-    final now = nowInZoneForInput(_zone);
-    var time = '${day.attendanceDate}T${direction == 'IN' ? '09:00' : '18:00'}';
-    if (scheduled != null) {
-      final t = inZone(DateTime.parse(scheduled), _zone);
-      String two(int n) => n.toString().padLeft(2, '0');
-      time = '${t.year.toString().padLeft(4, '0')}-${two(t.month)}-${two(t.day)}T${two(t.hour)}:${two(t.minute)}';
-    }
-    return time.compareTo(now) > 0 ? now : time;
-  }
-
   void _toast(String message) {
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
@@ -172,7 +159,7 @@ class MismatchFixer {
       final direction = day.actualFirstIn != null ? 'OUT' : 'IN';
       fixes.add(
         RowFix(direction == 'IN' ? 'Add punch-in' : 'Add punch-out', () async {
-          if (await openPunch(employeeId: day.employeeId, direction: direction, time: _punchTime(day, direction))) onChanged();
+          if (await openPunch(employeeId: day.employeeId, direction: direction, time: suggestedPunchTime(day, direction, _zone))) onChanged();
         }, primary: true),
       );
     }

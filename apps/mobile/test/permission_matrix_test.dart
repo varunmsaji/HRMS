@@ -21,7 +21,7 @@ const _reportingManager = [..._employeeRole, attendanceRegularizationApprove, at
 const _branchManager = [..._reportingManager, employeeViewAll];
 
 const _hrAdmin = [
-  ..._employeeRole, employeeViewAll, employeeCreate, employeeUpdate, attendanceViewAll, attendanceRegularizationApprove, attendanceOvertimeApprove,
+  ..._employeeRole, employeeViewAll, employeeCreate, employeeUpdate, attendanceViewAll, attendancePunchOnBehalf, attendanceRegularizationRequestOnBehalf, attendanceRegularizationApprove, attendanceOvertimeApprove,
   leaveApplicationApprove, leaveApplicationCancelApproved, leaveBalanceViewAll, leaveBalanceAdjust, leaveApplicationSubmitOnBehalf,
   onboardingView, onboardingCreate, onboardingReview, onboardingActivate, orgCalendarManage, orgHolidayManage,
   payrollRunView, payrollRunProcess, payrollSetupManage,

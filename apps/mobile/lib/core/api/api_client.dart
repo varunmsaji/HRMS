@@ -169,7 +169,7 @@ class ApiClient {
           _ => NetworkError(requestId: sentRequestId),
         };
         ServerReachabilityTracker.instance.recordNoResponse();
-        AppDiagnostics.instance.recordFailedRequest(error);
+        AppDiagnostics.instance.recordFailedRequest(error, method: method, path: path);
         throw error;
       }
       response = e.response!;
@@ -210,15 +210,29 @@ class ApiClient {
         requestId: errorPayload?['request_id'] as String? ?? response.headers.value('x-request-id') ?? sentRequestId,
         reference: errorPayload?['reference'] as String?,
       );
-      AppDiagnostics.instance.recordFailedRequest(error);
+      AppDiagnostics.instance.recordFailedRequest(error, method: method, path: path);
       throw error;
     }
 
-    if (parseEnvelope != null) {
-      return parseEnvelope(payload as Map<String, dynamic>);
+    // A reply the app cannot read is an app/server mismatch. Screens show only a generic line for
+    // it, so record which call it was before passing it on.
+    try {
+      if (parseEnvelope != null) {
+        return parseEnvelope(payload as Map<String, dynamic>);
+      }
+      final envelope = payload as Map<String, dynamic>;
+      return parseData!(envelope['data']);
+    } catch (e, stack) {
+      AppDiagnostics.instance.recordError(
+        e,
+        stack,
+        source: 'parse',
+        method: method,
+        path: path,
+        requestId: response.headers.value('x-request-id') ?? sentRequestId,
+      );
+      rethrow;
     }
-    final envelope = payload as Map<String, dynamic>;
-    return parseData!(envelope['data']);
   }
 
   /// The JSON error body of a failed download, or null when the bytes are not a JSON object
@@ -314,7 +328,7 @@ class ApiClient {
         if (refreshed == null) {
           // Could not reach a verdict — keep the session; the user can simply try again.
           final unreachable = NetworkError(requestId: error.requestId);
-          AppDiagnostics.instance.recordFailedRequest(unreachable);
+          AppDiagnostics.instance.recordFailedRequest(unreachable, method: method, path: path);
           throw unreachable;
         }
         if (refreshed) {

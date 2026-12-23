@@ -9,6 +9,7 @@ import '../../../core/forms/choice_sources.dart';
 import '../../../core/providers.dart';
 import '../../../core/resource/resource_screens.dart';
 import '../../../core/time.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../employees/presentation/employee_picker_sheet.dart';
@@ -259,13 +260,23 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
   Widget build(BuildContext context) {
     if (!_canConfigure && !_canReview) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Workplace Geofences')),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Workplace Geofences', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+          bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+        ),
         body: const StateMessage(icon: Icons.location_off_outlined, title: 'No access', message: 'You need the attendance policy or attendance view-all permission to manage workplace geofences.'),
       );
     }
     final muted = TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant);
     return Scaffold(
-      appBar: AppBar(title: const Text('Workplace Geofences')),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Workplace Geofences', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+      ),
       body: RefreshIndicator(
         onRefresh: _reload,
         child: ListView(
@@ -295,7 +306,8 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
         for (final w in workplaces)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: AppCard(
+            child: SpCard(
+              padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text(w.name, style: const TextStyle(fontWeight: FontWeight.w700))),
@@ -334,7 +346,8 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
       const SectionHeader('Extra workplaces for individual employees'),
       Text('Employees can always punch at the branch on their assignment. Add another approved workplace here for people who legitimately work across locations. Employees cannot choose a workplace themselves.', style: muted),
       const SizedBox(height: 10),
-      AppCard(
+      SpCard(
+        padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           OutlinedButton.icon(
             onPressed: _saving
@@ -401,7 +414,8 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
         for (final a in attempts)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: AppCard(
+            child: SpCard(
+              padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text(_employee(a.employeeId), style: const TextStyle(fontWeight: FontWeight.w700))),

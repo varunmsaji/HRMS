@@ -88,6 +88,65 @@ _PASSTHROUGH_HTTP_HEADERS = frozenset({"allow", "www-authenticate", "retry-after
 _VALUE_ERROR_PREFIX = "Value error, "
 
 
+#: Pydantic's own wording ("Input should be a valid string") is developer English, and both
+#: clients show a detail's message next to the form field. Types not listed keep their message:
+#: that covers our `ValueError` validators and custom errors, which are already written for users.
+_PLAIN_VALIDATION_MESSAGES = {
+    "missing": "This field is required",
+    "extra_forbidden": "This field is not allowed",
+    "json_invalid": "The request could not be read",
+    "enum": "Choose one of the allowed options",
+    "literal_error": "Choose one of the allowed options",
+    "string_pattern_mismatch": "This is not in the expected format",
+    "int_from_float": "Enter a whole number",
+    "date_past": "Must be in the past",
+    "datetime_past": "Must be in the past",
+    "date_future": "Must be in the future",
+    "datetime_future": "Must be in the future",
+}
+#: Same, for messages that name the limit, filled from the error's `ctx`.
+_PLAIN_LIMIT_MESSAGES = {
+    "string_too_short": "Must be at least {min_length} characters",
+    "string_too_long": "Must be at most {max_length} characters",
+    "too_short": "Add at least {min_length}",
+    "too_long": "Add no more than {max_length}",
+    "greater_than": "Must be more than {gt}",
+    "greater_than_equal": "Must be at least {ge}",
+    "less_than": "Must be less than {lt}",
+    "less_than_equal": "Must be at most {le}",
+    "decimal_max_places": "Use at most {decimal_places} decimal places",
+    "decimal_max_digits": "Use at most {max_digits} digits",
+    "decimal_whole_digits": "Use at most {whole_digits} digits before the decimal point",
+}
+#: Wrong type or unparsable input, matched on the prefix of the Pydantic error type.
+_PLAIN_TYPE_MESSAGES = (
+    (("int_", "float_", "decimal_"), "Enter a valid number"),
+    (("datetime_", "date_"), "Enter a valid date"),
+    (("time_",), "Enter a valid time"),
+    (("string_type", "string_unicode"), "Enter valid text"),
+    (("bool_",), "Choose yes or no"),
+    (("uuid_",), "Choose a valid option"),
+)
+
+
+def _validation_message(error: Mapping[str, Any]) -> str:
+    kind = str(error.get("type", ""))
+    raw = str(error.get("msg", "")).removeprefix(_VALUE_ERROR_PREFIX)
+    if raw.startswith("value is not a valid email address"):
+        return "Enter a valid email address"
+    if kind in _PLAIN_VALIDATION_MESSAGES:
+        return _PLAIN_VALIDATION_MESSAGES[kind]
+    if kind in _PLAIN_LIMIT_MESSAGES:
+        try:
+            return _PLAIN_LIMIT_MESSAGES[kind].format(**(error.get("ctx") or {}))
+        except KeyError:
+            return "Enter a valid value"
+    for prefixes, message in _PLAIN_TYPE_MESSAGES:
+        if kind.startswith(prefixes):
+            return message
+    return "Enter a valid value" if raw.startswith("Input should") else raw
+
+
 def _http_exception_code(status_code: int) -> str:
     if status_code in _HTTP_STATUS_CODES:
         return _HTTP_STATUS_CODES[status_code]
@@ -165,14 +224,14 @@ def register_exception_handlers(app: FastAPI) -> None:
             ErrorDetail(
                 field=".".join(str(p) for p in err.get("loc", [])),
                 code=err.get("type", "validation_error"),
-                message=str(err.get("msg", "")).removeprefix(_VALUE_ERROR_PREFIX),
+                message=_validation_message(err),
             )
             for err in exc.errors()
         ]
         return _error_response(
             422,
             "REQUEST_VALIDATION_ERROR",
-            "Request validation failed",
+            "Some of the details are not valid. Please check and try again.",
             details,
         )
 

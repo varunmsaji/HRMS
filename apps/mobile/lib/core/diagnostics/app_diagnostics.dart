@@ -17,11 +17,14 @@ class DiagnosticEntry {
     this.status,
     this.code,
     this.reference,
+    this.method,
+    this.apiPath,
   });
 
   final DateTime at;
 
-  /// `flutter` (framework/build error), `platform` (uncaught async error) or `api`.
+  /// `flutter` (framework/build error), `platform` (uncaught async error), `api`, `parse` (a reply
+  /// the app could not read) or `handled`.
   final String source;
   final String type;
 
@@ -34,6 +37,10 @@ class DiagnosticEntry {
   /// The `ERR-…` reference the user was shown for this failure, when the server gave one.
   final String? reference;
 
+  /// The failed API call: verb and path with ids, tokens and the query removed.
+  final String? method;
+  final String? apiPath;
+
   /// The scrubbed payload for `POST /v1/client-errors`: class, status/code, request id and code
   /// locations — never a message, a token, a body or employee data.
   Map<String, Object?> toReport() => {
@@ -45,13 +52,20 @@ class DiagnosticEntry {
     'reference': reference,
     'status': status,
     'code': code,
+    if (method != null) 'method': method,
+    if (apiPath != null) 'api_path': apiPath,
+    if (_appVersion.isNotEmpty) 'app_version': _appVersion,
   };
+
+  /// Set with `--dart-define=APP_VERSION=1.2.0+7` so a report says which build it came from.
+  static const _appVersion = String.fromEnvironment('APP_VERSION');
 
   String format() => [
     at.toUtc().toIso8601String(),
     source,
     type,
     if (code != null) code!,
+    if (apiPath != null) '$method $apiPath',
     if (status != null) 'HTTP $status',
     if (reference != null) 'ref $reference' else if (requestId != null) 'ref $requestId',
     if (location != null) '@ $location',
@@ -80,6 +94,9 @@ class AppDiagnostics {
   static const maxReportsPerSession = 10;
   final Set<String> _reported = {};
 
+  /// Error objects already recorded: one failure can pass the API client, a screen and a rebuild.
+  Expando<bool> _recorded = Expando();
+
   List<DiagnosticEntry> get entries => List.unmodifiable(_entries);
 
   void _add(DiagnosticEntry entry) {
@@ -95,7 +112,9 @@ class AppDiagnostics {
     if (send == null) return;
     // A request that failed because of the caller (4xx) or connectivity (status 0) is not a defect.
     if (entry.source == 'api' && (entry.status == null || entry.status! < 500)) return;
-    final key = '${entry.source}|${entry.type}|${entry.code ?? ''}|${entry.location ?? ''}';
+    // A failing report must not report itself.
+    if (entry.apiPath == '/client-errors') return;
+    final key = [entry.source, entry.type, entry.code, entry.location, entry.method, entry.apiPath].join('|');
     if (_reported.length >= maxReportsPerSession || !_reported.add(key)) return;
     try {
       send(entry);
@@ -110,25 +129,30 @@ class AppDiagnostics {
     // An expected API outcome (4xx, no connection) is already recorded by the client when it
     // matters; only a server failure or a real bug is worth a second entry.
     if (error is ApiError && error.status < 500) return;
+    if (_canTag(error) && _recorded[error] == true) return;
     recordError(error, stack, source: 'handled');
   }
 
   /// An uncaught error. Never throws — a broken diagnostics buffer must not mask the error.
-  void recordError(Object error, StackTrace? stack, {required String source}) {
+  void recordError(Object error, StackTrace? stack, {required String source, String? method, String? path, String? requestId}) {
     try {
+      if (_canTag(error)) _recorded[error] = true;
       _add(
         DiagnosticEntry(
           at: DateTime.now(),
           source: source,
           type: error.runtimeType.toString(),
           location: _topFrames(stack),
+          method: method,
+          apiPath: _safePath(path),
+          requestId: requestId,
         ),
       );
     } catch (_) {}
   }
 
   /// A failed API call — status, stable code and the request id only.
-  void recordFailedRequest(ApiError error) {
+  void recordFailedRequest(ApiError error, {String? method, String? path}) {
     try {
       _add(
         DiagnosticEntry(
@@ -139,10 +163,15 @@ class AppDiagnostics {
           status: error.status,
           code: error.code,
           reference: error.reference,
+          method: method,
+          apiPath: _safePath(path),
         ),
       );
     } catch (_) {}
   }
+
+  /// `Expando` rejects these.
+  static bool _canTag(Object o) => o is! String && o is! num && o is! bool && o is! Record;
 
   /// Text a user can copy into a support request.
   String summary() => _entries.isEmpty ? 'No recent errors.' : _entries.map((e) => e.format()).join('\n');
@@ -151,8 +180,18 @@ class AppDiagnostics {
   void clear() {
     _entries.clear();
     _reported.clear();
+    _recorded = Expando();
     sink = null;
   }
+
+  /// `/employees/3f2a…/documents?q=priya` → `/employees/:id/documents`. A segment with a digit or
+  /// of token length is replaced, and the query (which can hold a searched name) is dropped.
+  static String? _safePath(String? path) => path
+      ?.split('?')
+      .first
+      .split('/')
+      .map((s) => s.length >= 24 || s.contains(RegExp(r'\d')) ? ':id' : s)
+      .join('/');
 
   static String? _topFrames(StackTrace? stack) {
     if (stack == null) return null;

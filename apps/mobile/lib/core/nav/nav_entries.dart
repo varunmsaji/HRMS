@@ -96,6 +96,7 @@ const navQuickLinks = NavGroup('Quick links', [
   NavEntry('Employees', AppIcon.employees, '/app/employees', anyOf: [employeeViewAll]),
   NavEntry('Onboarding', AppIcon.onboarding, '/app/onboarding', anyOf: [onboardingView, onboardingCreate, onboardingReview, onboardingActivate]),
   NavEntry('Team Attendance', AppIcon.teamAttendance, '/app/team-attendance', anyOf: _teamView),
+  NavEntry('Attendance Changes', AppIcon.attendanceChanges, '/app/attendance/changes', anyOf: [attendanceViewAll, attendancePunchOnBehalf], allOf: [attendanceView]),
   // Also reads /employees (EMPLOYEE.VIEW_ALL) and /attendance/days (ATTENDANCE.VIEW).
   NavEntry('Attendance Calendar', AppIcon.attendanceCalendar, '/app/attendance/calendar', anyOf: [attendanceViewAll], allOf: attendanceCalendarReads),
   NavEntry('Attendance Insights', AppIcon.attendanceInsights, '/app/attendance-insights', anyOf: _teamView),

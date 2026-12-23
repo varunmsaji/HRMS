@@ -114,7 +114,13 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title), actions: widget.actions),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+        actions: widget.actions,
+      ),
       body: Column(
         children: [
           if (widget.header != null) widget.header!,
@@ -147,14 +153,13 @@ class _RowShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (child is AppCard || child is ListRowCard) return child;
-    final scheme = Theme.of(context).colorScheme;
+    if (child is AppCard || child is ListRowCard || child is Material || child is SpCard) return child;
     return Material(
-      color: scheme.brightness == Brightness.dark ? scheme.surfaceContainer : scheme.surfaceContainerLowest,
+      color: Colors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE4E7EB)),
       ),
       child: child,
     );

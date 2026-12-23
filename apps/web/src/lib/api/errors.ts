@@ -1,4 +1,5 @@
 import type { ErrorDetail } from "@/lib/api/types";
+import { reportHandledError } from "@/lib/observability/report-client-error";
 
 /** Thrown for every non-2xx API response and for network failures (status 0). */
 export class ApiError extends Error {
@@ -134,6 +135,8 @@ export function describeApiError(error: unknown): string {
     return reference ? `${error.message} (Reference: ${reference})` : error.message;
   }
   // Never the message of a non-API error (a TypeError, a library failure): it can hold internals.
+  // The user sees only the line below, so report it or nobody will ever know.
+  reportHandledError(error);
   return "Something went wrong. Please try again.";
 }
 

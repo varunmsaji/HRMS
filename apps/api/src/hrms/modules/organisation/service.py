@@ -488,8 +488,10 @@ class OrganisationService:
             ATTENDANCE_OVERTIME_APPROVE,
             ATTENDANCE_PERMISSIONS,
             ATTENDANCE_PUNCH,
+            ATTENDANCE_PUNCH_ON_BEHALF,
             ATTENDANCE_REGULARIZATION_APPROVE,
             ATTENDANCE_REGULARIZATION_REQUEST,
+            ATTENDANCE_REGULARIZATION_REQUEST_ON_BEHALF,
             ATTENDANCE_VIEW,
             ATTENDANCE_VIEW_ALL,
         )
@@ -690,10 +692,13 @@ class OrganisationService:
             attendance_permission_by_code[ATTENDANCE_REGULARIZATION_APPROVE],
             attendance_permission_by_code[ATTENDANCE_OVERTIME_APPROVE],
             # HR_ADMIN policy - company-wide attendance READ for HR/payroll work (the period
-            # summary and day/punch reads). Read only: policies, shifts, rosters and period
-            # lock/unlock stay with COMPANY_ADMIN.
+            # summary and day/punch reads). Policies, shifts, rosters and period lock/unlock
+            # stay with COMPANY_ADMIN.
             attendance_permission_by_code[ATTENDANCE_VIEW],
             attendance_permission_by_code[ATTENDANCE_VIEW_ALL],
+            # HR adds a missing punch and raises a correction for a wrong one.
+            attendance_permission_by_code[ATTENDANCE_PUNCH_ON_BEHALF],
+            attendance_permission_by_code[ATTENDANCE_REGULARIZATION_REQUEST_ON_BEHALF],
             leave_permission_by_code[LEAVE_APPLICATION_APPROVE],
             leave_permission_by_code[LEAVE_APPLICATION_CANCEL_APPROVED],
             # Decision 12 - normal company-level Leave administration: see every application and

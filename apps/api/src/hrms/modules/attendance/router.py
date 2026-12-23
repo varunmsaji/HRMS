@@ -978,8 +978,8 @@ async def create_punch_on_behalf(
     requirement static: a caller holding only `ATTENDANCE.PUNCH` now gets a clean 403 here,
     regardless of what they put in the body.
 
-    A caller naming *their own* `employee_id` here is accepted rather than redirected — they
-    trivially hold the scope, and the resulting row is legitimately an `ADMIN`-source correction.
+    A caller naming *their own* `employee_id` here is refused (`SELF_ENTRY_NOT_ALLOWED`): nobody
+    chooses the time of their own punch. They punch live, or raise a correction someone approves.
 
     `scope`/`caller_employee_id` still gate the *target* employee inside the service: holding the
     permission is not the same as being allowed to see this particular person."""

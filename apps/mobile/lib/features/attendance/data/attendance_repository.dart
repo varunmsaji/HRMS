@@ -168,13 +168,16 @@ class DaysCoverage {
 
 /// `PunchRead`.
 class Punch {
-  Punch({required this.id, required this.employeeId, required this.punchTime, required this.direction, required this.source, this.reference});
+  Punch({required this.id, required this.employeeId, required this.punchTime, required this.direction, required this.source, this.reference, this.supersedesPunchId});
   final String id;
   final String employeeId;
   final String punchTime;
   final String direction;
   final String source;
   final String? reference;
+
+  /// The earlier punch a correction replaced with this one.
+  final String? supersedesPunchId;
 
   factory Punch.fromJson(Map<String, dynamic> json) => Punch(
         id: json['id'] as String,
@@ -183,6 +186,7 @@ class Punch {
         direction: json['direction'] as String,
         source: json['source'] as String,
         reference: json['reference'] as String?,
+        supersedesPunchId: json['supersedes_punch_id'] as String?,
       );
 }
 

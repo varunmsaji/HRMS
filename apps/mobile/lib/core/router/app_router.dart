@@ -28,6 +28,7 @@ import '../../features/leave/presentation/leave_decision_center_screen.dart';
 import '../../features/attendance/presentation/shift_board_screen.dart';
 import '../../features/attendance/presentation/workforce_roster_screen.dart';
 import '../../features/attendance/presentation/attendance_calendar_screen.dart';
+import '../../features/attendance/presentation/attendance_changes_screen.dart';
 import '../../features/attendance/presentation/my_calendar_screen.dart';
 import '../../features/attendance/presentation/roster/my_roster_screen.dart';
 import '../../features/attendance/presentation/roster/roster_home_screen.dart';
@@ -232,6 +233,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/app/attendance-geofences', builder: (context, state) => const GeofencesScreen()),
+      GoRoute(path: '/app/attendance/changes', builder: (context, state) => const AttendanceChangesScreen()),
       GoRoute(path: '/app/attendance/calendar', builder: (context, state) => const AttendanceCalendarScreen()),
       GoRoute(path: '/app/attendance-insights', builder: (context, state) => const AttendanceInsightsScreen()),
       GoRoute(path: '/app/rosters', builder: (context, state) => const RostersScreen()),

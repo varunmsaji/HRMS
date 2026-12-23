@@ -367,6 +367,21 @@ async def test_hr_cannot_mark_their_own_attendance(
             "Authorization": f"Bearer {login.json()['data']['access_token']}",
             "X-Company-Id": str(company_id),
         }
+        # The single on-behalf punch refuses them too, and writes nothing.
+        single = await client.post(
+            "/v1/attendance/punches",
+            headers=hr_headers,
+            json={
+                "employee_id": hr_eid,
+                "direction": "IN",
+                "punch_time": _IN,
+                "reference": "Forgot",
+            },
+        )
+        assert single.status_code == 403, single.text
+        assert single.json()["error"]["code"] == "SELF_ENTRY_NOT_ALLOWED"
+        assert await _punches(client, headers, hr_eid) == []
+
         preview = _by_employee(await _preview(client, hr_headers, _body([hr_eid, colleague])))
         assert preview[hr_eid]["code"] == "SELF_ENTRY_NOT_ALLOWED"
         assert preview[colleague]["outcome"] == "READY"

@@ -9,6 +9,7 @@ import '../../../core/format.dart' show formatDayDate;
 import '../../../core/forms/choice_sources.dart';
 import '../../../core/providers.dart';
 import '../../../core/time.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../profile/presentation/profile_screen.dart' show employeeRepositoryProvider;
 import '../../employees/domain/employee_directory.dart' show DirectoryRow, directoryRowsChunk;
@@ -303,10 +304,11 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
 
   Widget _card(String title, Widget child, {String? subtitle}) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
-        child: AppCard(
+        child: SpCard(
+          padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            if (subtitle != null) Text(subtitle, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: Sp.ink)),
+            if (subtitle != null) Text(subtitle, style: const TextStyle(fontSize: 12, color: Sp.slate500)),
             const SizedBox(height: 10),
             child,
           ]),
@@ -986,7 +988,7 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
   Widget _noMatch() {
     final t = _t;
     if (!_filters.isActive || t == null || t.focus.totalEmployees > 0) return const SizedBox.shrink();
-    return Padding(key: const ValueKey('filters_no_match'), padding: const EdgeInsets.only(bottom: 12), child: AppCard(child: _muted('Nothing matches these filters. Change or clear them to see attendance.')));
+    return Padding(key: const ValueKey('filters_no_match'), padding: const EdgeInsets.only(bottom: 12), child: SpCard(padding: const EdgeInsets.all(16), child: _muted('Nothing matches these filters. Change or clear them to see attendance.')));
   }
 
   Widget _tab(List<Widget> children) => RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(16), children: [if (_partialNote() case final note?) note, ...children]));
@@ -1024,7 +1026,9 @@ class _AttendanceInsightsScreenState extends ConsumerState<AttendanceInsightsScr
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Attendance insights'),
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Attendance insights', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
           actions: [
             if (!_loading && _error == null)
               IconButton(

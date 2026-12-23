@@ -1,3 +1,4 @@
+import '../diagnostics/app_diagnostics.dart';
 import 'envelope.dart';
 
 /// Thrown for every non-2xx API response and for network failures.
@@ -82,6 +83,8 @@ String describeApiError(Object error) {
     final reference = errorReference(error);
     return reference == null ? error.message : '${error.message} (Reference: $reference)';
   }
+  // The user sees only this line, so record what it stood for. Safe in `build`: once per object.
+  AppDiagnostics.instance.recordHandled(error, error is Error ? error.stackTrace : null);
   return 'Something went wrong. Please try again.';
 }
 
