@@ -915,7 +915,11 @@ async def main() -> None:
     admin = Api(await token_for(db, ADMIN_EMAIL, company_id))
     phases = set(sys.argv[1:]) or {"punches", "periods", "salary", "payroll"}
     # HR's session is only needed for the phases that act as HR (rate review, pay runs).
-    hr = Api(await token_for(db, HR_EMAIL, company_id)) if phases & {"salary", "compliance", "payroll"} else admin
+    hr = (
+        Api(await token_for(db, HR_EMAIL, company_id))
+        if phases & {"salary", "compliance", "payroll"}
+        else admin
+    )
     if "punches" in phases:
         days = await backfill_days(db, company_id)
         await reopen_empty_periods(admin, db, company_id)

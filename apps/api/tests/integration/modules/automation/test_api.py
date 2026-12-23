@@ -7,7 +7,7 @@ statistics, and that no e-mail or channel option is exposed anywhere.
 
 import json
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -360,7 +360,9 @@ async def test_dry_run_previews_without_sending_or_saving(
         w,
         "Sam Soon",
         status="PROBATION",
-        probation_end=s.TODAY + timedelta(days=30),
+        # The dry run works from the real date, not the engine tests' pinned clock. The world's
+        # company zone is UTC.
+        probation_end=datetime.now(UTC).date() + timedelta(days=30),
         manager_id=w.manager_id,
     )
     url = API + "/templates/PROBATION_ENDING/dry-run"
