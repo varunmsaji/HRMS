@@ -78,10 +78,12 @@ class _FailingRepo extends _Repo {
 
 class _AttendanceRepo implements AttendanceRepository {
   _AttendanceRepo({this.fail = false});
-  final bool fail;
+  bool fail;
+  final summaryBranches = <String?>[];
 
   @override
   Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo, AttendanceFilters? filters}) async {
+    summaryBranches.add(filters?.branchId);
     if (fail) throw ApiError(status: 500, code: 'SERVER_ERROR', message: 'boom');
     return AttendanceTotals.fromJson({
       'date_from': dateFrom,
@@ -143,6 +145,34 @@ void main() {
       await _pump(tester, const [dashboardCompanyView, attendanceView, attendanceViewAll], null, _AttendanceRepo(fail: true));
       expect(find.text('Weekly Attendance'), findsNothing);
       expect(find.text('Headcount by Department'), findsNothing);
+    });
+
+    testWidgets('follows the selected branch', (tester) async {
+      // The summary filter only takes a UUID, as real branch ids are.
+      const pune = '00000000-0000-0000-0000-0000000000b2';
+      final attendance = _AttendanceRepo();
+      await _pump(tester, const [dashboardCompanyView, attendanceView, attendanceViewAll], _Repo(branches: const [(id: 'b-1', name: 'Kochi'), (id: pune, name: 'Pune')]), attendance);
+      expect(attendance.summaryBranches, [null]);
+
+      await tester.tap(find.byKey(const Key('dashboard-branch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pune').last);
+      await tester.pumpAndSettle();
+
+      expect(attendance.summaryBranches, [null, pune]);
+    });
+
+    testWidgets('read again on pull to refresh, and dropped if that read fails', (tester) async {
+      final attendance = _AttendanceRepo();
+      await _pump(tester, const [dashboardCompanyView, attendanceView, attendanceViewAll], null, attendance);
+      expect(attendance.summaryBranches, hasLength(1));
+
+      attendance.fail = true;
+      await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+      await tester.pumpAndSettle();
+
+      expect(attendance.summaryBranches, hasLength(2));
+      expect(find.text('Weekly Attendance'), findsNothing);
     });
 
     testWidgets('left out without ATTENDANCE.VIEW_ALL', (tester) async {

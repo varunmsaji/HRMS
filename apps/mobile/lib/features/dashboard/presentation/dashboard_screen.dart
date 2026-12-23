@@ -16,6 +16,7 @@ import '../../../core/widgets/dashboard_kit.dart';
 import '../../../core/widgets/ui.dart';
 import '../../notifications/presentation/notification_bell.dart';
 import '../../auth/state/auth_controller.dart';
+import '../../attendance/domain/attendance_filters.dart';
 import '../../attendance/data/attendance_repository.dart'
     show attendanceRepositoryProvider;
 import '../../attendance/domain/attendance_insights.dart' show addDaysIso;
@@ -208,6 +209,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   /// Web's branch picker: null = all branches. Narrows the attendance overview and the insights.
   String? _branchId;
   List<({String id, String name})> _branches = const [];
+
+  /// Bumped by every full load, so the weekly panel (which reads for itself) reads again too.
+  int _loadCount = 0;
   bool _insightsLoading = false;
   ApiError? _error;
 
@@ -382,6 +386,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       _pending = pending;
       _error = dashboard.error ?? profile.error;
       _loading = false;
+      _loadCount++;
     });
     final names = await quiet(
       () => repository.employeeNames(pending.newest.map((i) => i.employeeId)),
@@ -836,6 +841,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             if (permissions.contains(attendanceViewAll))
               _WeeklyAttendance(
                 key: ValueKey('weekly:${_branchId ?? ''}'),
+                branchId: _branchId,
+                loadCount: _loadCount,
                 zone:
                     ref.read(authControllerProvider).user?.companyTimezone ??
                     'Asia/Kolkata',
@@ -977,8 +984,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 /// Stitch's "Weekly attendance" bars and "Headcount by department", from `/attendance/summary`
 /// (its per-day series and department breakdown). Hidden when the summary can't be read.
 class _WeeklyAttendance extends ConsumerStatefulWidget {
-  const _WeeklyAttendance({super.key, required this.zone});
+  const _WeeklyAttendance({super.key, required this.zone, required this.branchId, required this.loadCount});
   final String zone;
+  final String? branchId;
+  final int loadCount;
 
   @override
   ConsumerState<_WeeklyAttendance> createState() => _WeeklyAttendanceState();
@@ -986,6 +995,7 @@ class _WeeklyAttendance extends ConsumerStatefulWidget {
 
 class _WeeklyAttendanceState extends ConsumerState<_WeeklyAttendance> {
   AttendanceTotals? _totals;
+  int _request = 0;
 
   @override
   void initState() {
@@ -993,14 +1003,22 @@ class _WeeklyAttendanceState extends ConsumerState<_WeeklyAttendance> {
     _fetch();
   }
 
+  @override
+  void didUpdateWidget(_WeeklyAttendance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.loadCount != widget.loadCount) _fetch();
+  }
+
   Future<void> _fetch() async {
+    final request = ++_request;
     try {
       final to = businessToday(widget.zone);
       final totals = await ref
           .read(attendanceRepositoryProvider)
-          .attendanceSummary(dateFrom: addDaysIso(to, -6), dateTo: to);
-      if (mounted) setState(() => _totals = totals);
+          .attendanceSummary(dateFrom: addDaysIso(to, -6), dateTo: to, filters: AttendanceFilters(branchId: widget.branchId));
+      if (mounted && request == _request) setState(() => _totals = totals);
     } catch (e, st) {
+      if (mounted && request == _request) setState(() => _totals = null);
       AppDiagnostics.instance.recordHandled(
         e,
         st,

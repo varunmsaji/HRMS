@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hrms_mobile/core/api/api_client.dart';
 import 'package:hrms_mobile/core/api/api_error.dart';
+import 'package:hrms_mobile/core/api/server_reachability.dart';
 import 'package:hrms_mobile/core/auth/token_storage.dart';
 
 /// Answers every request from [handler], recording the paths that were hit.
@@ -150,6 +151,26 @@ void main() {
 
     expect(error, isA<NetworkError>());
     expect(await TokenStorage.instance.load(), isNotNull);
+  });
+
+  test('a refresh that gets no response marks the server unreachable, despite the 401 before it', () async {
+    ServerReachabilityTracker.instance.reset();
+    final (client, _) = _client(
+      (o) async => throw DioException(requestOptions: o, type: DioExceptionType.connectionError),
+    );
+
+    await _failure(client.get('/things', parse: (d) => d));
+
+    expect(ServerReachabilityTracker.instance.status.value, ServerReachability.unreachable);
+  });
+
+  test('a refresh the server answers with an error is not "unreachable"', () async {
+    ServerReachabilityTracker.instance.reset();
+    final (client, _) = _client((_) async => ResponseBody.fromString('Bad Gateway', 502));
+
+    await _failure(client.get('/things', parse: (d) => d));
+
+    expect(ServerReachabilityTracker.instance.status.value, ServerReachability.reachable);
   });
 
   test('concurrent 401s share one refresh call', () async {

@@ -261,7 +261,9 @@ class ApiClient {
         '/auth/token/refresh',
         options: Options(method: 'POST', headers: {'X-Request-Id': _requestId()}),
       );
-      if (response.statusCode == null || response.statusCode! < 200 || response.statusCode! >= 300) {
+      final ok = response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300;
+      ServerReachabilityTracker.instance.recordResponse(success: ok);
+      if (!ok) {
         return _isRefreshRejection(response.statusCode) ? false : null;
       }
       final data = TokenResponseData.fromJson(
@@ -270,6 +272,12 @@ class ApiClient {
       await TokenStorage.instance.save(StoredSession.fromTokenResponse(data));
       return true;
     } on DioException catch (e) {
+      // The 401 that led here marked the server reachable; the refresh may say otherwise.
+      if (e.response == null) {
+        ServerReachabilityTracker.instance.recordNoResponse();
+      } else {
+        ServerReachabilityTracker.instance.recordResponse(success: false);
+      }
       return _isRefreshRejection(e.response?.statusCode) ? false : null;
     } catch (_) {
       return null;
