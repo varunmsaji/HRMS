@@ -24,11 +24,16 @@ from hrms.core.rbac.types import DataScope
 from hrms.core.tenancy.context import TenantContext, current_request_id
 from hrms.core.tenancy.dependencies import get_tenant_context
 from hrms.modules.attendance.geofence_schemas import (
+    EmployeeWithoutWorkplaceRead,
+    EmployeeWorkplacesRead,
     GeofenceAttemptRead,
     GeofencePolicyMeRead,
     GeofenceWorkplaceRead,
+    WorkplaceAuthorizationBulkCreate,
+    WorkplaceAuthorizationBulkResult,
     WorkplaceAuthorizationCreate,
     WorkplaceAuthorizationRead,
+    WorkplaceAuthorizationUpdate,
     attempt_to_read,
     authorization_to_read,
 )
@@ -81,6 +86,51 @@ async def get_my_geofence_policy(
     )
 
 
+@router.get("/attendance/workplaces/me", status_code=status.HTTP_200_OK)
+async def get_my_workplaces(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    _scope: Annotated[object, Depends(require_permission(ATTENDANCE_PUNCH))],
+    service: Service,
+) -> DataEnvelope[EmployeeWorkplacesRead]:
+    """Where the caller may punch, now or from a later date. The authenticated employee only."""
+    if user.employee_id is None:
+        raise ValidationError("The caller has no linked employee record")
+    data = await service.employee_workplaces(
+        tenant.company_id, user.employee_id, include_expired=False
+    )
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
+
+
+@router.get("/attendance/employees/{employee_id}/workplaces", status_code=status.HTTP_200_OK)
+async def get_employee_workplaces(
+    employee_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _scope: Annotated[object, Depends(require_permission(ATTENDANCE_POLICY_MANAGE))],
+    service: Service,
+) -> DataEnvelope[EmployeeWorkplacesRead]:
+    """One employee's workplaces for the administrator, expired ones included."""
+    data = await service.employee_workplaces(tenant.company_id, employee_id, include_expired=True)
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
+
+
+@router.get("/attendance/employees-without-workplace", status_code=status.HTTP_200_OK)
+async def list_employees_without_workplace(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _scope: Annotated[object, Depends(require_permission(ATTENDANCE_POLICY_MANAGE))],
+    service: Service,
+    page: Annotated[PageParams, Depends(bounded_pagination_params)],
+) -> ListEnvelope[EmployeeWithoutWorkplaceRead]:
+    rows, total = await service.employees_without_workplace(
+        tenant.company_id, limit=page.limit, offset=page.offset
+    )
+    return ListEnvelope(
+        data=rows,
+        pagination=build_pagination_meta(page, total=total),
+        meta=build_meta(current_request_id() or "unknown"),
+    )
+
+
 @router.get("/attendance/geofences", status_code=status.HTTP_200_OK)
 async def list_geofences(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
@@ -107,8 +157,9 @@ async def list_workplace_authorizations(
         limit=page.limit,
         offset=page.offset,
     )
+    today = await service.company_today(tenant.company_id)
     return ListEnvelope(
-        data=[authorization_to_read(r) for r in rows],
+        data=[authorization_to_read(r, today) for r in rows],
         pagination=build_pagination_meta(page, total=total),
         meta=build_meta(current_request_id() or "unknown"),
     )
@@ -122,16 +173,69 @@ async def add_workplace_authorization(
     _scope: Annotated[object, Depends(require_permission(ATTENDANCE_POLICY_MANAGE))],
     service: Service,
 ) -> DataEnvelope[WorkplaceAuthorizationRead]:
+    today = await service.company_today(tenant.company_id)
     row = await service.add_authorization(
         tenant.company_id,
         employee_id=body.employee_id,
         branch_id=body.branch_id,
+        today=today,
+        effective_from=body.effective_from,
+        effective_to=body.effective_to,
         actor_user_id=tenant.user_id,
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("User-Agent"),
     )
     return DataEnvelope(
-        data=authorization_to_read(row), meta=build_meta(current_request_id() or "unknown")
+        data=authorization_to_read(row, today), meta=build_meta(current_request_id() or "unknown")
+    )
+
+
+@router.post("/attendance/workplace-authorizations/bulk", status_code=status.HTTP_200_OK)
+async def bulk_add_workplace_authorizations(
+    body: WorkplaceAuthorizationBulkCreate,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _scope: Annotated[object, Depends(require_permission(ATTENDANCE_POLICY_MANAGE))],
+    service: Service,
+) -> DataEnvelope[WorkplaceAuthorizationBulkResult]:
+    """Give several employees several workplaces at once. Safe to repeat."""
+    result = await service.bulk_add_authorizations(
+        tenant.company_id,
+        employee_ids=set(body.employee_ids),
+        branch_ids=set(body.branch_ids),
+        effective_from=body.effective_from,
+        effective_to=body.effective_to,
+        today=await service.company_today(tenant.company_id),
+        actor_user_id=tenant.user_id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+    )
+    return DataEnvelope(data=result, meta=build_meta(current_request_id() or "unknown"))
+
+
+@router.patch(
+    "/attendance/workplace-authorizations/{authorization_id}", status_code=status.HTTP_200_OK
+)
+async def update_workplace_authorization(
+    authorization_id: UUID,
+    body: WorkplaceAuthorizationUpdate,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _scope: Annotated[object, Depends(require_permission(ATTENDANCE_POLICY_MANAGE))],
+    service: Service,
+) -> DataEnvelope[WorkplaceAuthorizationRead]:
+    today = await service.company_today(tenant.company_id)
+    row = await service.update_authorization(
+        tenant.company_id,
+        authorization_id,
+        body,
+        today=today,
+        actor_user_id=tenant.user_id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+    )
+    return DataEnvelope(
+        data=authorization_to_read(row, today), meta=build_meta(current_request_id() or "unknown")
     )
 
 

@@ -30,6 +30,7 @@ import '../../features/attendance/presentation/workforce_roster_screen.dart';
 import '../../features/attendance/presentation/attendance_calendar_screen.dart';
 import '../../features/attendance/presentation/attendance_changes_screen.dart';
 import '../../features/attendance/presentation/my_calendar_screen.dart';
+import '../../features/attendance/presentation/my_sites_screen.dart';
 import '../../features/attendance/presentation/roster/my_roster_screen.dart';
 import '../../features/attendance/presentation/roster/roster_home_screen.dart';
 import '../../features/attendance/presentation/weekly_schedule_screen.dart';
@@ -254,6 +255,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/app/my-roster', builder: (context, state) => const MyRosterScreen()),
+      GoRoute(path: '/app/my-sites', builder: (context, state) => const MySitesScreen()),
       GoRoute(path: '/app/shift-swaps', builder: (context, state) => const ShiftSwapsScreen()),
       GoRoute(path: '/app/roster-calendar', builder: (context, state) => const RosterCalendarScreen()),
       GoRoute(path: '/app/attendance-periods', builder: (context, state) => const AttendancePeriodsScreen()),

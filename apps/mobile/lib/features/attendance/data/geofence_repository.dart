@@ -23,8 +23,16 @@ class GeofenceRepository {
     return all;
   }
 
-  Future<void> authorize({required String employeeId, required String branchId}) =>
-      _client.post<Object?>('/attendance/workplace-authorizations', body: {'employee_id': employeeId, 'branch_id': branchId}, parse: (_) => null);
+  /// Open-ended access. An ended authorisation is renewed; one still in place is left as it is, and
+  /// the answer is then false.
+  Future<bool> authorize({required String employeeId, required String branchId}) => _client.post(
+        '/attendance/workplace-authorizations/bulk',
+        body: {
+          'employee_ids': [employeeId],
+          'branch_ids': [branchId],
+        },
+        parse: (d) => (d as Map<String, dynamic>)['unchanged'] == 0,
+      );
 
   Future<void> removeAuthorization(String id) => _client.delete<Object?>('/attendance/workplace-authorizations/$id', parse: (_) => null);
 

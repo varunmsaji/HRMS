@@ -1,11 +1,24 @@
 """Request/response models for the geofence administration surface."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+WorkplaceStatus = Literal["ACTIVE", "UPCOMING", "EXPIRED"]
+
+
+def workplace_status(
+    effective_from: date | None, effective_to: date | None, today: date
+) -> WorkplaceStatus:
+    """`today` is the company-local date, the same one a punch is judged by."""
+    if effective_to is not None and effective_to < today:
+        return "EXPIRED"
+    if effective_from is not None and effective_from > today:
+        return "UPCOMING"
+    return "ACTIVE"
 
 
 class GeofenceWorkplaceRead(BaseModel):
@@ -34,19 +47,92 @@ class GeofencePolicyMeRead(BaseModel):
     max_age_seconds: int
 
 
-class WorkplaceAuthorizationCreate(BaseModel):
+class WorkplaceDates(BaseModel):
+    """Inclusive company-local dates; null = open-ended on that side."""
+
     model_config = ConfigDict(extra="forbid")
 
+    effective_from: date | None = None
+    effective_to: date | None = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if (
+            self.effective_from is not None
+            and self.effective_to is not None
+            and self.effective_to < self.effective_from
+        ):
+            raise ValueError("effective_to must be on or after effective_from")
+        return self
+
+
+class WorkplaceAuthorizationCreate(WorkplaceDates):
     employee_id: UUID
     branch_id: UUID
+
+
+class WorkplaceAuthorizationUpdate(WorkplaceDates):
+    """A field left out keeps its value; an explicit null clears it."""
+
+
+class WorkplaceAuthorizationBulkCreate(WorkplaceDates):
+    """Every employee gets every workplace."""
+
+    employee_ids: list[UUID] = Field(min_length=1, max_length=200)
+    branch_ids: list[UUID] = Field(min_length=1, max_length=20)
+
+
+class WorkplaceAuthorizationBulkResult(BaseModel):
+    created: int
+    #: Expired authorisations that were given the new dates.
+    renewed: int
+    #: Already current or upcoming: left exactly as they were, dates included.
+    unchanged: int
 
 
 class WorkplaceAuthorizationRead(BaseModel):
     id: UUID
     employee_id: UUID
     branch_id: UUID
+    effective_from: date | None = None
+    effective_to: date | None = None
+    status: WorkplaceStatus = "ACTIVE"
     created_by_user_id: UUID | None
     created_at: str
+
+
+class EmployeeWorkplaceRead(BaseModel):
+    """One workplace an employee may punch at. No coordinates: the employee can read this too."""
+
+    branch_id: UUID
+    name: str
+    city: str | None
+    address_line1: str | None
+    #: The branch on the employee's assignment (always allowed, not an authorisation).
+    is_assigned_branch: bool
+    #: Set for an extra workplace; null when it is only the assigned branch.
+    authorization_id: UUID | None
+    effective_from: date | None
+    effective_to: date | None
+    status: WorkplaceStatus
+    #: False when the branch is inactive or has no coordinates/radius: nobody can punch there.
+    usable: bool
+
+
+class EmployeeWorkplacesRead(BaseModel):
+    #: The location check in the employee's attendance policy: DISABLED, OPTIONAL or REQUIRED.
+    mode: str
+    workplaces: list[EmployeeWorkplaceRead]
+
+
+class EmployeeWithoutWorkplaceRead(BaseModel):
+    employee_id: UUID
+    employee_code: str
+    name: str
+    #: NO_WORKPLACE: nothing in force today (one may start later).
+    #: WORKPLACE_NOT_USABLE: only inactive or unconfigured ones.
+    reason: Literal["NO_WORKPLACE", "WORKPLACE_NOT_USABLE"]
+    mode: str
 
 
 class GeofenceAttemptRead(BaseModel):
@@ -99,11 +185,14 @@ def attempt_to_read(row: Any, workplace_name: str | None = None) -> GeofenceAtte
     )
 
 
-def authorization_to_read(row: Any) -> WorkplaceAuthorizationRead:
+def authorization_to_read(row: Any, today: date) -> WorkplaceAuthorizationRead:
     return WorkplaceAuthorizationRead(
         id=row.id,
         employee_id=row.employee_id,
         branch_id=row.branch_id,
+        effective_from=row.effective_from,
+        effective_to=row.effective_to,
+        status=workplace_status(row.effective_from, row.effective_to, today),
         created_by_user_id=row.created_by_user_id,
         created_at=_ts(row.created_at) or "",
     )

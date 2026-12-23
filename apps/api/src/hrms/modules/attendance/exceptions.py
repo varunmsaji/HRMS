@@ -1419,7 +1419,7 @@ class WorkplaceAuthorizationExistsError(ConflictError):
     code = "WORKPLACE_AUTHORIZATION_EXISTS"
 
     def __init__(self) -> None:
-        super().__init__("This employee is already authorised for that workplace")
+        super().__init__("This employee already has that workplace. Change its dates instead.")
 
 
 class PunchNotOrphanedError(ConflictError):

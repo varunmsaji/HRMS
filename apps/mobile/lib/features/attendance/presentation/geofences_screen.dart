@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_error.dart';
 import '../../../core/auth/permissions.dart';
+import '../../../core/format.dart';
 import '../../../core/forms/choice_sources.dart';
 import '../../../core/providers.dart';
 import '../../../core/resource/resource_screens.dart';
@@ -161,14 +162,14 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
     }
     setState(() => _saving = true);
     try {
-      await _repo.authorize(employeeId: employee.id, branchId: branch);
+      final added = await _repo.authorize(employeeId: employee.id, branchId: branch);
       if (!mounted) return;
       setState(() {
         _names = {..._names, employee.id: employee.fullName.isEmpty ? employee.employeeCode : employee.fullName};
         _newEmployee = null;
         _newBranch = null;
       });
-      _toast('Workplace authorised. The employee can now punch there.');
+      _toast(added ? 'Workplace authorised. The employee can now punch there.' : 'This employee already has that workplace. Its dates were not changed.');
       await _loadConfig();
     } catch (e) {
       if (mounted) _toast(_describe(e));
@@ -334,7 +335,7 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
               ]),
             ),
           ),
-        Text('A branch with employees assigned cannot be deactivated; one that is an extra authorised workplace is blocked until those authorisations are removed.', style: TextStyle(fontSize: 12, color: muted.color)),
+        Text('A branch with employees assigned cannot be deactivated; one that is an extra authorised workplace is blocked until those authorisations end or are removed.', style: TextStyle(fontSize: 12, color: muted.color)),
       ],
     ];
   }
@@ -344,7 +345,7 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
     final names = {for (final w in _workplaces ?? const <GeofenceWorkplace>[]) w.branchId: w.name};
     return [
       const SectionHeader('Extra workplaces for individual employees'),
-      Text('Employees can always punch at the branch on their assignment. Add another approved workplace here for people who legitimately work across locations. Employees cannot choose a workplace themselves.', style: muted),
+      Text('Employees can always punch at the branch on their assignment. Add another approved workplace here for people who work across sites. Employees cannot choose a workplace themselves. To set dates or assign many people at once, use the web app.', style: muted),
       const SizedBox(height: 10),
       SpCard(
         padding: const EdgeInsets.all(16),
@@ -378,7 +379,11 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 title: Text(_employee(a.employeeId)),
-                subtitle: Text(names[a.branchId] ?? 'Workplace'),
+                subtitle: Text([
+                  names[a.branchId] ?? 'Workplace',
+                  if (a.effectiveFrom != null || a.effectiveTo != null) formatPeriod(a.effectiveFrom, a.effectiveTo),
+                  if (a.status != 'ACTIVE') a.statusLabel,
+                ].join(' · ')),
                 trailing: TextButton(onPressed: _saving ? null : () => _remove(a, names[a.branchId] ?? 'this workplace'), child: const Text('Remove')),
               ),
         ]),

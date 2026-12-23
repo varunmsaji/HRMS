@@ -1479,8 +1479,14 @@ class OrganisationService:
         same cross-module-seam convention as `_assert_master_not_in_use`."""
         from hrms.modules.attendance.geofence_repository import GeofenceRepository
 
+        company = await self._repo.get_company(self._session, company_id=company_id)
+        today = business_today(company.timezone) if company is not None else date.today()
+        # Expired authorisations no longer matter; upcoming ones would be stranded.
         counts = await GeofenceRepository().authorization_counts_by_branch(
-            self._session, company_id=company_id
+            self._session,
+            company_id=company_id,
+            today=today,
+            include_upcoming=True,
         )
         if counts.get(branch_id, 0) > 0:
             raise BranchHasWorkplaceAuthorizationsError(authorization_count=counts[branch_id])

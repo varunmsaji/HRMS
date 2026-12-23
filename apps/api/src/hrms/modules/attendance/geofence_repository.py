@@ -2,14 +2,27 @@
 
 Every query carries an explicit `company_id` filter in addition to row-level security."""
 
-from datetime import datetime
+from collections.abc import Collection
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.modules.attendance.models import EmployeeWorkplaceAuthorization, GeofenceAttempt
+
+
+def in_force_on(day: date) -> ColumnElement[bool]:
+    """The authorisation covers `day` (a company-local date; both ends inclusive)."""
+    row = EmployeeWorkplaceAuthorization
+    return and_(or_(row.effective_from.is_(None), row.effective_from <= day), not_expired_on(day))
+
+
+def not_expired_on(day: date) -> ColumnElement[bool]:
+    row = EmployeeWorkplaceAuthorization
+    return or_(row.effective_to.is_(None), row.effective_to >= day)
 
 
 class GeofenceRepository:
@@ -45,11 +58,18 @@ class GeofenceRepository:
         return list((await session.execute(stmt)).scalars()), total
 
     async def authorized_branch_ids(
-        self, session: AsyncSession, *, company_id: UUID, employee_id: UUID
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        employee_id: UUID,
+        days: Collection[date],
     ) -> list[UUID]:
+        """Extra workplaces in force on any of `days`."""
         stmt = select(EmployeeWorkplaceAuthorization.branch_id).where(
             EmployeeWorkplaceAuthorization.company_id == company_id,
             EmployeeWorkplaceAuthorization.employee_id == employee_id,
+            or_(*(in_force_on(day) for day in days)),
         )
         return list((await session.execute(stmt)).scalars())
 
@@ -70,6 +90,59 @@ class GeofenceRepository:
         await session.flush()
         return row
 
+    async def set_authorization_dates(
+        self,
+        session: AsyncSession,
+        *,
+        row: EmployeeWorkplaceAuthorization,
+        effective_from: date | None,
+        effective_to: date | None,
+    ) -> None:
+        row.effective_from = effective_from
+        row.effective_to = effective_to
+        await session.flush()
+
+    async def bulk_grant(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        rows: list[dict[str, Any]],
+        effective_from: date | None,
+        effective_to: date | None,
+        today: date,
+    ) -> tuple[set[tuple[UUID, UUID]], set[tuple[UUID, UUID]]]:
+        """Insert the missing (employee, branch) pairs and give expired ones the new dates.
+        Returns the (created, renewed) pairs; a pair already current or upcoming is untouched."""
+        table = EmployeeWorkplaceAuthorization
+        employee_ids = {r["employee_id"] for r in rows}
+        branch_ids = {r["branch_id"] for r in rows}
+        renewed = await session.execute(
+            update(table)
+            .where(
+                table.company_id == company_id,
+                table.employee_id.in_(employee_ids),
+                table.branch_id.in_(branch_ids),
+                table.effective_to < today,
+            )
+            .values(effective_from=effective_from, effective_to=effective_to)
+            .returning(table.employee_id, table.branch_id)
+            .execution_options(synchronize_session=False)
+        )
+        renewed_pairs = {(e, b) for e, b in renewed.all()}
+        created_pairs: set[tuple[UUID, UUID]] = set()
+        for start in range(0, len(rows), 1000):
+            created = await session.execute(
+                pg_insert(table)
+                .values(rows[start : start + 1000])
+                .on_conflict_do_nothing(
+                    index_elements=[table.company_id, table.employee_id, table.branch_id]
+                )
+                .returning(table.employee_id, table.branch_id)
+            )
+            created_pairs |= {(e, b) for e, b in created.all()}
+        return created_pairs, renewed_pairs
+
     async def delete_authorization(
         self, session: AsyncSession, *, company_id: UUID, authorization_id: UUID
     ) -> None:
@@ -81,11 +154,14 @@ class GeofenceRepository:
         )
 
     async def authorization_counts_by_branch(
-        self, session: AsyncSession, *, company_id: UUID
+        self, session: AsyncSession, *, company_id: UUID, today: date, include_upcoming: bool
     ) -> dict[UUID, int]:
+        """Authorisations per branch, never the expired ones. `include_upcoming` also counts those
+        that have not started: they would be stranded if the branch were switched off."""
+        in_scope = not_expired_on(today) if include_upcoming else in_force_on(today)
         stmt = (
             select(EmployeeWorkplaceAuthorization.branch_id, func.count())
-            .where(EmployeeWorkplaceAuthorization.company_id == company_id)
+            .where(EmployeeWorkplaceAuthorization.company_id == company_id, in_scope)
             .group_by(EmployeeWorkplaceAuthorization.branch_id)
         )
         return {branch_id: count for branch_id, count in (await session.execute(stmt)).all()}

@@ -7,13 +7,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { EmployeeIdentityCell } from "@/components/employee/employee-identity";
 import { ErrorState } from "@/components/common/error-state";
-import { FormField } from "@/components/common/form-field";
 import { LoadingState } from "@/components/common/loading-state";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
   TableBody,
@@ -22,17 +20,26 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { EmployeeSelect } from "@/components/employee/employee-select";
+import {
+  AssignWorkplacesForm,
+  EmployeeChecklist,
+  WorkplaceDatesDialog,
+  WorkplacePeriod,
+  WorkplaceStatusBadge,
+  type DatedWorkplace,
+} from "@/components/attendance/workplace-assignment";
 import { apiClient } from "@/lib/api/client";
 import { useEmployeeDirectory } from "@/lib/employee/use-employee-directory";
 import { useEmployeeNames } from "@/lib/employee/use-employee-names";
 import { ApiError, describeApiError } from "@/lib/api/errors";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import {
+  describeBulkResult,
   formatMetres,
   isUsableGeofence,
   mapLink,
   outcomeLabel,
+  type EmployeeWithoutWorkplace,
   type GeofenceAttempt,
   type GeofenceWorkplace,
   type WorkplaceAuthorization,
@@ -58,17 +65,20 @@ export default function AttendanceGeofencesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [onlyRejected, setOnlyRejected] = useState(true);
 
+  const [chosen, setChosen] = useState<string[]>([]);
   const nameIds = useMemo(
     () => [
+      ...chosen,
       ...authorizations.map((a) => a.employee_id),
       ...(attempts ?? []).map((a) => a.employee_id),
     ],
-    [authorizations, attempts],
+    [chosen, authorizations, attempts],
   );
   const employeeName = useEmployeeNames(nameIds, directory.employees);
 
-  const [newEmployee, setNewEmployee] = useState("");
-  const [newBranch, setNewBranch] = useState("");
+  const [missing, setMissing] = useState<EmployeeWithoutWorkplace[]>([]);
+  const [missingTotal, setMissingTotal] = useState(0);
+  const [editing, setEditing] = useState<DatedWorkplace | null>(null);
   const [saving, setSaving] = useState(false);
 
   const branchById = useMemo(
@@ -84,12 +94,21 @@ export default function AttendanceGeofencesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [{ data: places }, { data: auths, pagination: authMeta }] = await Promise.all([
+      const [
+        { data: places },
+        { data: auths, pagination: authMeta },
+        { data: without, pagination: withoutMeta },
+      ] = await Promise.all([
         apiClient.getList<GeofenceWorkplace>("/attendance/geofences"),
         apiClient.getList<WorkplaceAuthorization>("/attendance/workplace-authorizations", {
           per_page: 100,
         }),
+        apiClient.getList<EmployeeWithoutWorkplace>("/attendance/employees-without-workplace", {
+          per_page: 20,
+        }),
       ]);
+      setMissing(without);
+      setMissingTotal(withoutMeta?.total ?? without.length);
       setWorkplaces(places);
       setAuthorizations(auths);
       setAuthorizationTotal(authMeta?.total ?? auths.length);
@@ -123,30 +142,6 @@ export default function AttendanceGeofencesPage() {
     void loadAttempts();
   }, [loadAttempts]);
 
-  async function addAuthorization() {
-    if (!newEmployee || !newBranch) {
-      setError("Choose an employee and a workplace.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await apiClient.post("/attendance/workplace-authorizations", {
-        employee_id: newEmployee,
-        branch_id: newBranch,
-      });
-      setNotice("Workplace authorised. The employee can now punch there.");
-      setNewEmployee("");
-      setNewBranch("");
-      await loadConfig();
-    } catch (err) {
-      setError(err instanceof ApiError ? describeApiError(err) : "Could not save.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function removeAuthorization(id: string) {
     setSaving(true);
     setError(null);
@@ -173,11 +168,6 @@ export default function AttendanceGeofencesPage() {
         description="Approved workplaces for location-checked attendance. A device-reported location is evidence, not proof of presence: it can be spoofed. The check is switched on per attendance policy (Disabled, Optional or Required)."
       />
 
-      {notice ? (
-        <p role="status" className="text-sm text-success">
-          {notice}
-        </p>
-      ) : null}
       {error ? <ErrorState message={error} onRetry={() => void loadConfig()} /> : null}
 
       {canConfigure ? (
@@ -260,48 +250,113 @@ export default function AttendanceGeofencesPage() {
                     No map component is bundled: coordinates are entered on the branch screen and
                     open in OpenStreetMap for checking. A branch with employees assigned cannot be
                     deactivated; one that is an extra authorised workplace is blocked until those
-                    authorisations are removed.
+                    authorisations end or are removed.
                   </p>
                 </CardContent>
               </Card>
             )}
           </section>
 
+          {missingTotal > 0 ? (
+            <section aria-labelledby="missing-heading" className="space-y-3">
+              <h2 id="missing-heading" className="text-base font-semibold text-foreground">
+                Employees with no workplace ({missingTotal})
+              </h2>
+              <p className="text-sm text-foreground-secondary">
+                None of these employees has a workplace they can use today. Where the location check
+                is Required, their punches are refused.
+              </p>
+              <Card>
+                <CardContent className="space-y-3 overflow-x-auto pt-6">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Employee</TableHead>
+                        <TableHead>Why</TableHead>
+                        <TableHead>Location check</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {missing.map((m) => (
+                        <TableRow key={m.employee_id}>
+                          <TableCell>
+                            {m.name} ({m.employee_code})
+                          </TableCell>
+                          <TableCell>
+                            {m.reason === "NO_WORKPLACE"
+                              ? "No workplace for today"
+                              : "Workplace is inactive or has no coordinates and radius"}
+                          </TableCell>
+                          <TableCell>
+                            {m.mode === "REQUIRED" ? (
+                              <Badge variant="danger">Required: cannot punch</Badge>
+                            ) : m.mode === "OPTIONAL" ? (
+                              <Badge variant="warning">Optional</Badge>
+                            ) : (
+                              <Badge variant="secondary">Off</Badge>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setChosen((current) => [
+                          ...new Set([...current, ...missing.map((m) => m.employee_id)]),
+                        ])
+                      }
+                    >
+                      Select these {missing.length} below
+                    </Button>
+                    {missingTotal > missing.length ? (
+                      <span className="text-xs text-foreground-muted">
+                        Showing the first {missing.length} of {missingTotal}. The next ones appear
+                        as these are assigned.
+                      </span>
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
+            </section>
+          ) : null}
+
           <section aria-labelledby="auth-heading" className="space-y-3">
             <h2 id="auth-heading" className="text-base font-semibold text-foreground">
               Extra workplaces for individual employees
             </h2>
             <p className="text-sm text-foreground-secondary">
-              Employees can always punch at the branch on their assignment. Add another approved
-              workplace here for people who legitimately work across locations. Employees cannot
-              choose a workplace themselves.
+              Employees can always punch at the branch on their assignment. Add other approved
+              workplaces here for people who work across sites: they can sign in at one and sign
+              out at another. Employees cannot choose a workplace themselves.
             </p>
             <Card>
               <CardContent className="space-y-4 pt-6">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <FormField id="auth-employee" label="Employee">
-                    <EmployeeSelect directory={directory} value={newEmployee} onChange={setNewEmployee} />
-                  </FormField>
-                  <FormField
-                    id="auth-branch"
-                    label="Workplace"
-                    description="Only active branches with coordinates and a radius."
-                  >
-                    <NativeSelect value={newBranch} onChange={(e) => setNewBranch(e.target.value)}>
-                      <option value="">Choose…</option>
-                      {usable.map((w) => (
-                        <option key={w.branch_id} value={w.branch_id}>
-                          {w.name}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  </FormField>
-                  <div className="flex items-end">
-                    <Button type="button" onClick={() => void addAuthorization()} disabled={saving}>
-                      {saving ? "Saving…" : "Authorise"}
-                    </Button>
-                  </div>
-                </div>
+                <AssignWorkplacesForm
+                  employeeIds={chosen}
+                  workplaces={usable.map((w) => ({ id: w.branch_id, label: w.name }))}
+                  onSaved={(result) => {
+                    setChosen([]);
+                    setNotice(describeBulkResult(result));
+                    void loadConfig();
+                  }}
+                >
+                  <EmployeeChecklist
+                    directory={directory}
+                    selected={chosen}
+                    onChange={setChosen}
+                    nameOf={employeeName}
+                  />
+                </AssignWorkplacesForm>
+                {notice ? (
+                  <p role="status" className="text-sm text-success">
+                    {notice}
+                  </p>
+                ) : null}
 
                 {authorizations.length === 0 ? (
                   <p className="text-sm text-foreground-secondary">
@@ -313,6 +368,8 @@ export default function AttendanceGeofencesPage() {
                       <TableRow>
                         <TableHead>Employee</TableHead>
                         <TableHead>Workplace</TableHead>
+                        <TableHead>Dates</TableHead>
+                        <TableHead>Status</TableHead>
                         <TableHead className="text-right">Action</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -323,7 +380,29 @@ export default function AttendanceGeofencesPage() {
                           <EmployeeIdentityCell name={employeeName(a.employee_id)} size="sm" />
                         </TableCell>
                           <TableCell>{branchById.get(a.branch_id)?.name ?? a.branch_id}</TableCell>
-                          <TableCell className="text-right">
+                          <TableCell>
+                            <WorkplacePeriod from={a.effective_from} to={a.effective_to} />
+                          </TableCell>
+                          <TableCell>
+                            <WorkplaceStatusBadge status={a.status} />
+                          </TableCell>
+                          <TableCell className="space-x-2 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={saving}
+                              onClick={() =>
+                                setEditing({
+                                  authorizationId: a.id,
+                                  title: `${employeeName(a.employee_id)} at ${branchById.get(a.branch_id)?.name ?? "this workplace"}`,
+                                  from: a.effective_from,
+                                  to: a.effective_to,
+                                })
+                              }
+                            >
+                              Change dates
+                            </Button>
                             <Button
                               type="button"
                               variant="outline"
@@ -430,6 +509,19 @@ export default function AttendanceGeofencesPage() {
             </Card>
           )}
         </section>
+      ) : null}
+
+      {editing ? (
+        <WorkplaceDatesDialog
+          key={editing.authorizationId}
+          workplace={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            setNotice("Dates saved.");
+            void loadConfig();
+          }}
+        />
       ) : null}
 
       {!canConfigure && !canReview ? (

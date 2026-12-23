@@ -318,15 +318,16 @@ async def test_workplace_authorization_guard_counts_only_this_branch(
     from hrms.modules.organisation.exceptions import BranchHasWorkplaceAuthorizationsError
 
     this_branch, other_branch, company = uuid4(), uuid4(), uuid4()
+    service._repo.get_company.return_value.timezone = "Asia/Kolkata"
 
-    async def counts(self: object, session: object, *, company_id: object) -> dict:
+    async def counts(self: object, session: object, **_: object) -> dict:
         return {other_branch: 5}
 
     monkeypatch.setattr(GeofenceRepository, "authorization_counts_by_branch", counts)
     # Real implementation under test, not the fixture's stub.
     await OrganisationService._assert_no_workplace_authorizations(service, company, this_branch)
 
-    async def counts_this(self: object, session: object, *, company_id: object) -> dict:
+    async def counts_this(self: object, session: object, **_: object) -> dict:
         return {this_branch: 1}
 
     monkeypatch.setattr(GeofenceRepository, "authorization_counts_by_branch", counts_this)

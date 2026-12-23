@@ -19,6 +19,7 @@ import 'package:hrms_mobile/features/attendance/domain/today_state.dart';
 import 'package:hrms_mobile/features/attendance/presentation/attendance_day_detail_screen.dart';
 import 'package:hrms_mobile/features/attendance/domain/employee_calendar.dart';
 import 'package:hrms_mobile/features/attendance/presentation/geofences_screen.dart';
+import 'package:hrms_mobile/features/attendance/presentation/my_sites_screen.dart';
 import 'package:hrms_mobile/features/attendance/presentation/attendance_calendar_screen.dart';
 import 'package:hrms_mobile/features/attendance/presentation/my_calendar_screen.dart';
 import 'package:hrms_mobile/features/attendance/presentation/shift_board_screen.dart';
@@ -317,6 +318,20 @@ void main() {
         {'branch_id': 'b-1', 'name': 'Head Office', 'code': null, 'is_active': true, 'latitude': 12.9716, 'longitude': 77.5946, 'radius_m': 150, 'configured': true, 'assigned_employee_count': 12, 'authorized_employee_count': 2},
         {'branch_id': 'b-2', 'name': 'Plant', 'code': null, 'is_active': true, 'latitude': null, 'longitude': null, 'radius_m': null, 'configured': false, 'assigned_employee_count': 4, 'authorized_employee_count': 0},
       ],
+    })),
+  ]);
+
+  _golden('my_sites', (v) => const MySitesScreen(), permissions: const [attendancePunch], overrides: [
+    apiClientProvider.overrideWithValue(FakeApiClient(objects: {
+      '/attendance/workplaces/me': const {
+        'mode': 'REQUIRED',
+        'workplaces': [
+          {'branch_id': 'b-1', 'name': 'Head Office', 'city': 'Kochi', 'address_line1': 'MG Road', 'is_assigned_branch': true, 'effective_from': null, 'effective_to': null, 'status': 'ACTIVE', 'usable': true},
+          {'branch_id': 'b-2', 'name': 'Harbour Site', 'city': 'Kochi', 'address_line1': null, 'is_assigned_branch': false, 'effective_from': null, 'effective_to': '2026-12-31', 'status': 'ACTIVE', 'usable': true},
+          {'branch_id': 'b-3', 'name': 'Airport Site', 'city': null, 'address_line1': null, 'is_assigned_branch': false, 'effective_from': '2027-01-05', 'effective_to': null, 'status': 'UPCOMING', 'usable': true},
+          {'branch_id': 'b-4', 'name': 'Plant', 'city': null, 'address_line1': null, 'is_assigned_branch': false, 'effective_from': null, 'effective_to': null, 'status': 'ACTIVE', 'usable': false},
+        ],
+      },
     })),
   ]);
 

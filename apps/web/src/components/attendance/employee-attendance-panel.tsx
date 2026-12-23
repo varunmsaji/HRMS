@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { AttendanceStatusBadge } from "@/components/attendance/attendance-status-badge";
+import { EmployeeWorkplacesCard } from "@/components/attendance/employee-workplaces-card";
 import { FaceEnrollmentCard } from "@/components/attendance/face-enrollment-card";
 import { MarkDayDialog } from "@/components/attendance/mark-day-dialog";
 import { PunchChangeLog } from "@/components/attendance/punch-change-log";
@@ -138,6 +139,9 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
     <div className="space-y-4">
       {can("ATTENDANCE.FACE_ENROLLMENT_MANAGE") ? (
         <FaceEnrollmentCard employeeId={employeeId} employeeLabel={employeeLabel} />
+      ) : null}
+      {can("ATTENDANCE.POLICY_MANAGE") ? (
+        <EmployeeWorkplacesCard employeeId={employeeId} employeeLabel={employeeLabel} />
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-end gap-3">

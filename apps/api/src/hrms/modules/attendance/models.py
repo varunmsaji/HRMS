@@ -1654,6 +1654,9 @@ class EmployeeWorkplaceAuthorization(Base):
     )
     employee_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), index=True)
     branch_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True))
+    #: Inclusive company-local dates; NULL = open-ended on that side.
+    effective_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_by_user_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )

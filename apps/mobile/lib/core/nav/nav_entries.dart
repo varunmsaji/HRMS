@@ -78,6 +78,8 @@ const employeeNavEntries = [
       anyOf: [leaveBalanceView, leaveBalanceViewAll], guarded: false),
   NavEntry('My Calendar', AppIcon.myCalendar, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
   NavEntry('My Roster', AppIcon.shiftRosters, '/app/my-roster', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  // GET /attendance/workplaces/me checks ATTENDANCE.PUNCH.
+  NavEntry('My Sites', AppIcon.geofences, '/app/my-sites', anyOf: [attendancePunch], guarded: false, requiresEmployee: true),
   NavEntry('Attendance Corrections', AppIcon.corrections, '/app/regularizations', anyOf: [attendanceView], employeeLabel: 'Corrections', guarded: false),
   NavEntry('Overtime', AppIcon.overtime, '/app/overtime', anyOf: [attendanceView], guarded: false),
   NavEntry('Shift Swaps', AppIcon.shiftSwaps, '/app/shift-swaps', anyOf: [attendanceView], guarded: false),
@@ -93,6 +95,8 @@ const navQuickLinks = NavGroup('Quick links', [
       anyOf: [leaveApplicationApprove, attendanceRegularizationApprove, attendanceOvertimeApprove, onboardingReview]),
   NavEntry('My Calendar', AppIcon.myCalendar, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
   NavEntry('My Roster', AppIcon.shiftRosters, '/app/my-roster', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  // GET /attendance/workplaces/me checks ATTENDANCE.PUNCH.
+  NavEntry('My Sites', AppIcon.geofences, '/app/my-sites', anyOf: [attendancePunch], guarded: false, requiresEmployee: true),
   NavEntry('Employees', AppIcon.employees, '/app/employees', anyOf: [employeeViewAll]),
   NavEntry('Onboarding', AppIcon.onboarding, '/app/onboarding', anyOf: [onboardingView, onboardingCreate, onboardingReview, onboardingActivate]),
   NavEntry('Team Attendance', AppIcon.teamAttendance, '/app/team-attendance', anyOf: _teamView),

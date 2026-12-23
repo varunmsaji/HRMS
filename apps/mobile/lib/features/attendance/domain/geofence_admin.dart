@@ -44,14 +44,29 @@ class GeofenceWorkplace {
 }
 
 class WorkplaceAuthorization {
-  const WorkplaceAuthorization({required this.id, required this.employeeId, required this.branchId});
+  const WorkplaceAuthorization({required this.id, required this.employeeId, required this.branchId, this.effectiveFrom, this.effectiveTo, this.status = 'ACTIVE'});
 
-  factory WorkplaceAuthorization.fromJson(Map<String, dynamic> json) =>
-      WorkplaceAuthorization(id: json['id'] as String, employeeId: json['employee_id'] as String, branchId: json['branch_id'] as String);
+  factory WorkplaceAuthorization.fromJson(Map<String, dynamic> json) => WorkplaceAuthorization(
+        id: json['id'] as String,
+        employeeId: json['employee_id'] as String,
+        branchId: json['branch_id'] as String,
+        effectiveFrom: json['effective_from'] as String?,
+        effectiveTo: json['effective_to'] as String?,
+        status: json['status'] as String? ?? 'ACTIVE',
+      );
 
   final String id;
   final String employeeId;
   final String branchId;
+
+  /// Inclusive company dates; null when open-ended.
+  final String? effectiveFrom;
+  final String? effectiveTo;
+
+  /// ACTIVE, UPCOMING or EXPIRED, decided by the server.
+  final String status;
+
+  String get statusLabel => switch (status) { 'UPCOMING' => 'Not started', 'EXPIRED' => 'Ended', _ => 'Active' };
 }
 
 class GeofenceAttempt {

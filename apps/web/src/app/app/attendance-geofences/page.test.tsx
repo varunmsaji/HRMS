@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -9,7 +9,7 @@ vi.mock("@/lib/auth/use-permissions", () => ({
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  apiClient: { getList: vi.fn(), post: vi.fn(), delete: vi.fn() },
+  apiClient: { getList: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
 import AttendanceGeofencesPage from "@/app/app/attendance-geofences/page";
@@ -18,6 +18,7 @@ import { ApiError } from "@/lib/api/errors";
 
 const mockedGetList = vi.mocked(apiClient.getList);
 const mockedPost = vi.mocked(apiClient.post);
+const mockedPatch = vi.mocked(apiClient.patch);
 
 const hq = {
   branch_id: "b-1",
@@ -37,10 +38,23 @@ function envelope<T>(data: T[]) {
   return { data, pagination: null, meta: { request_id: "r" } } as never;
 }
 
-function route(attempts: unknown[] = []) {
+const ended = {
+  id: "w-1",
+  employee_id: "e-1",
+  branch_id: "b-1",
+  effective_from: "2026-01-05",
+  effective_to: "2026-01-09",
+  status: "EXPIRED",
+  created_by_user_id: null,
+  created_at: "2026-01-01T00:00:00Z",
+};
+const stranded = { employee_id: "e-9", employee_code: "E009", name: "Bala K", reason: "NO_WORKPLACE", mode: "REQUIRED" };
+
+function route(attempts: unknown[] = [], { auths = [], missing = [] }: { auths?: unknown[]; missing?: unknown[] } = {}) {
   mockedGetList.mockImplementation(async (path: string) => {
     if (path === "/attendance/geofences") return envelope([hq, bare]);
-    if (path === "/attendance/workplace-authorizations") return envelope([]);
+    if (path === "/attendance/workplace-authorizations") return envelope(auths);
+    if (path === "/attendance/employees-without-workplace") return envelope(missing);
     if (path === "/employees")
       return envelope([{ id: "e-1", first_name: "Asha", last_name: "N", employee_code: "E001" }]);
     if (path === "/attendance/geofence-attempts") return envelope(attempts);
@@ -77,36 +91,72 @@ describe("AttendanceGeofencesPage", () => {
     render(<AttendanceGeofencesPage />);
     await screen.findByRole("cell", { name: "Kochi Office" });
 
-    const workplaceSelect = screen.getByLabelText("Workplace");
-    expect(workplaceSelect).toHaveTextContent("Kochi Office");
-    expect(workplaceSelect).not.toHaveTextContent("Unconfigured");
+    expect(screen.getByRole("checkbox", { name: "Kochi Office" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Unconfigured" })).not.toBeInTheDocument();
+    // Nobody is missing a workplace, so there is no warning.
+    expect(screen.queryByText(/Employees with no workplace/)).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Authorise" }));
-    expect(await screen.findByText("Choose an employee and a workplace.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Assign workplaces" }));
+    expect(await screen.findByText("Choose at least one employee.")).toBeInTheDocument();
+    await user.click(await screen.findByRole("checkbox", { name: "Asha N (E001)" }));
+    await user.click(screen.getByRole("button", { name: "Assign workplaces" }));
+    expect(await screen.findByText("Choose at least one workplace.")).toBeInTheDocument();
     expect(mockedPost).not.toHaveBeenCalled();
   });
 
-  it("authorises an employee and shows server refusals", async () => {
+  it("assigns people picked from the no-workplace list and shows server refusals", async () => {
     permissions.codes = ["ATTENDANCE.POLICY_MANAGE"];
-    route();
-    mockedPost.mockRejectedValueOnce(
-      new ApiError({ status: 409, code: "WORKPLACE_AUTHORIZATION_EXISTS", message: "Already authorised", details: [] } as never),
-    );
+    route([], { missing: [stranded] });
+    mockedPost
+      .mockRejectedValueOnce(
+        new ApiError({ status: 404, code: "NOT_FOUND", message: "Workplace not found", details: [] } as never),
+      )
+      .mockResolvedValueOnce({ created: 1, renewed: 0, unchanged: 1 });
     const user = userEvent.setup();
     render(<AttendanceGeofencesPage />);
-    await screen.findByRole("cell", { name: "Kochi Office" });
+    expect(await screen.findByText("Employees with no workplace (1)")).toBeInTheDocument();
+    expect(screen.getByText("Required: cannot punch")).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Employee"), "e-1");
-    await user.selectOptions(screen.getByLabelText("Workplace"), "b-1");
-    await user.click(screen.getByRole("button", { name: "Authorise" }));
+    await user.click(screen.getByRole("button", { name: "Select these 1 below" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Asha N (E001)" }));
+    await user.click(screen.getByRole("checkbox", { name: "Kochi Office" }));
+    await user.click(screen.getByRole("button", { name: "Assign workplaces" }));
+    expect(await screen.findByText(/Workplace not found/)).toBeInTheDocument();
 
+    // The choices survive a refusal, so it can simply be tried again.
+    await user.click(screen.getByRole("button", { name: "Assign workplaces" }));
+    expect(
+      await screen.findByText("Workplaces: 1 added, 1 already in place (dates not changed)."),
+    ).toBeInTheDocument();
+    expect(mockedPost).toHaveBeenLastCalledWith("/attendance/workplace-authorizations/bulk", {
+      employee_ids: ["e-9", "e-1"],
+      branch_ids: ["b-1"],
+      effective_from: null,
+      effective_to: null,
+    });
+  });
+
+  it("shows an ended workplace and lets its dates be cleared", async () => {
+    permissions.codes = ["ATTENDANCE.POLICY_MANAGE"];
+    route([], { auths: [ended] });
+    mockedPatch.mockResolvedValueOnce({});
+    const user = userEvent.setup();
+    render(<AttendanceGeofencesPage />);
+    expect(await screen.findByText("Ended")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "05/01/2026 to 09/01/2026" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Change dates" }));
+    const lastDay = within(await screen.findByRole("dialog")).getByLabelText("Last day (optional)");
+    await user.clear(lastDay);
+    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Save dates" }));
     await waitFor(() =>
-      expect(mockedPost).toHaveBeenCalledWith("/attendance/workplace-authorizations", {
-        employee_id: "e-1",
-        branch_id: "b-1",
+      expect(mockedPatch).toHaveBeenCalledWith("/attendance/workplace-authorizations/w-1", {
+        effective_from: "2026-01-05",
+        effective_to: null,
       }),
     );
-    expect(await screen.findByText(/Already authorised/)).toBeInTheDocument();
+    expect(await screen.findByText("Dates saved.")).toBeInTheDocument();
   });
 
   it("shows rejected attempts in plain language without implying they became attendance", async () => {

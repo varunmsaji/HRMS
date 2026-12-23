@@ -87,7 +87,10 @@ Future<FakeApiClient> _pump(WidgetTester tester, {List<String> permissions = con
       '/attendance/geofence-attempts': [_attempt()],
       '/employees': const [_employee],
     },
-    objects: {'/branches/b-2': const {'id': 'b-2', 'version': 5}},
+    objects: {
+      '/branches/b-2': const {'id': 'b-2', 'version': 5},
+      '/attendance/workplace-authorizations/bulk': const {'created': 1, 'renewed': 0, 'unchanged': 0},
+    },
   );
   await tester.pumpWidget(ProviderScope(
     overrides: [
@@ -143,8 +146,12 @@ void main() {
     await tester.tap(find.text('Authorise'));
     await tester.pumpAndSettle();
     final call = api.calls.single;
-    expect(call.path, '/attendance/workplace-authorizations');
-    expect(call.body, {'employee_id': 'e-1', 'branch_id': 'b-1'});
+    expect(call.path, '/attendance/workplace-authorizations/bulk');
+    expect(call.body, {'employee_ids': ['e-1'], 'branch_ids': ['b-1']});
+    // The earlier reminder is still on screen; the next message follows it.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('can now punch there'), findsOneWidget);
   });
 
   testWidgets('removing an authorisation asks first', (tester) async {
@@ -156,6 +163,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.single.method, 'DELETE');
     expect(api.calls.single.path, '/attendance/workplace-authorizations/wa-1');
+  });
+
+  testWidgets('an authorisation that ended says so, with its dates', (tester) async {
+    await _pump(tester, auths: const [{'id': 'wa-1', 'employee_id': 'e-1', 'branch_id': 'b-1', 'effective_from': null, 'effective_to': '2026-11-05', 'status': 'EXPIRED', 'created_by_user_id': null, 'created_at': '2026-11-01T00:00:00+00:00'}]);
+    expect(find.text('Head Office · Until 5 Nov 2026 · Ended'), findsOneWidget);
   });
 
   testWidgets('attempts open on rejected only, and the switch shows all', (tester) async {

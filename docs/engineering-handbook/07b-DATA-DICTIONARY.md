@@ -652,6 +652,8 @@ Model `EmployeeWorkplaceAuthorization` — `modules/attendance/models.py`
 | `company_id` | `PG_UUID(as_uuid=True)` | NOT NULL | — | `company.id` |
 | `employee_id` | `PG_UUID(as_uuid=True)` | NOT NULL | — | — |
 | `branch_id` | `PG_UUID(as_uuid=True)` | NOT NULL | — | — |
+| `effective_from` | `Date` | NULL | — | — |
+| `effective_to` | `Date` | NULL | — | — |
 | `created_by_user_id` | `PG_UUID(as_uuid=True)` | NULL | — | `user.id` |
 | `created_at` | `DateTime(timezone=True)` | NOT NULL | — | — |
 
