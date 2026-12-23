@@ -122,6 +122,7 @@ describe("AttendanceGeofencesPage", () => {
         outcome: "OUTSIDE_GEOFENCE",
         accepted: false,
         branch_id: "b-1",
+        workplace_name: "Kochi Office",
         distance_m: "850.25",
         radius_m: "100.00",
         accuracy_m: "12.00",
@@ -137,6 +138,8 @@ describe("AttendanceGeofencesPage", () => {
     expect(await screen.findByText("Outside the workplace")).toBeInTheDocument();
     expect(screen.getByText("Rejected")).toBeInTheDocument();
     expect(screen.getByText("850 m / 100 m")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Nearest workplace" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Kochi Office" })).toBeInTheDocument();
     expect(screen.getByText(/never becomes attendance by itself/)).toBeInTheDocument();
     expect(mockedGetList).toHaveBeenCalledWith(
       "/attendance/geofence-attempts",

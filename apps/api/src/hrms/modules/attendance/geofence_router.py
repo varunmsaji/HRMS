@@ -184,8 +184,11 @@ async def list_geofence_attempts(
         limit=page.limit,
         offset=page.offset,
     )
+    names = await service.workplace_names(
+        tenant.company_id, {r.branch_id for r in rows if r.branch_id is not None}
+    )
     return ListEnvelope(
-        data=[attempt_to_read(r) for r in rows],
+        data=[attempt_to_read(r, names.get(r.branch_id) if r.branch_id else None) for r in rows],
         pagination=build_pagination_meta(page, total=total),
         meta=build_meta(current_request_id() or "unknown"),
     )

@@ -1145,6 +1145,31 @@ class PunchRepository:
         )
         return list((await session.execute(stmt)).scalars().all())
 
+    async def workplace_names_by_time(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        window_start: datetime,
+        window_end: datetime,
+    ) -> dict[tuple[UUID, str, datetime], str]:
+        """`(employee, direction, punch_time) -> workplace name` for the live punches in
+        `[window_start, window_end]` that have one. A day's first-in and last-out are exact punch
+        times, so a report looks its two workplaces up by them."""
+        stmt = select(
+            Punch.employee_id, Punch.direction, Punch.punch_time, Punch.workplace_name
+        ).where(
+            Punch.company_id == company_id,
+            Punch.punch_time >= window_start,
+            Punch.punch_time <= window_end,
+            Punch.workplace_name.is_not(None),
+            _punch_not_superseded(),
+        )
+        return {
+            (r.employee_id, r.direction, r.punch_time): r.workplace_name
+            for r in await session.execute(stmt)
+        }
+
     async def list_for_company_window(
         self,
         session: AsyncSession,

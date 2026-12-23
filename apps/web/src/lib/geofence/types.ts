@@ -29,6 +29,8 @@ export interface GeofenceAttempt {
   outcome: string;
   accepted: boolean;
   branch_id: string | null;
+  /** The workplace nearest to the reported position, not necessarily one the employee was in. */
+  workplace_name?: string | null;
   distance_m: string | null;
   radius_m: string | null;
   accuracy_m: string | null;

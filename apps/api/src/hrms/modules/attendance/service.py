@@ -3177,10 +3177,13 @@ class PunchService:
         )
         await _ensure_punch_date_open(self._session, company_id, employee_id, punch_time)
         punch_id = uuid4()
+        workplace = geofence.punched_at if geofence is not None else None
         data = {
             "id": punch_id,
             "company_id": company_id,
             "employee_id": employee_id,
+            "workplace_branch_id": workplace[0] if workplace else None,
+            "workplace_name": workplace[1] if workplace else None,
             "punch_time": punch_time,
             "direction": direction,
             # F-11 — server-assigned from the authenticated route, never a request field. There

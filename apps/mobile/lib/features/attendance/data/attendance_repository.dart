@@ -168,7 +168,7 @@ class DaysCoverage {
 
 /// `PunchRead`.
 class Punch {
-  Punch({required this.id, required this.employeeId, required this.punchTime, required this.direction, required this.source, this.reference, this.supersedesPunchId});
+  Punch({required this.id, required this.employeeId, required this.punchTime, required this.direction, required this.source, this.reference, this.supersedesPunchId, this.workplaceName});
   final String id;
   final String employeeId;
   final String punchTime;
@@ -179,6 +179,9 @@ class Punch {
   /// The earlier punch a correction replaced with this one.
   final String? supersedesPunchId;
 
+  /// The workplace the punch was made at; null when its location was not checked or not inside one.
+  final String? workplaceName;
+
   factory Punch.fromJson(Map<String, dynamic> json) => Punch(
         id: json['id'] as String,
         employeeId: json['employee_id'] as String,
@@ -187,6 +190,7 @@ class Punch {
         source: json['source'] as String,
         reference: json['reference'] as String?,
         supersedesPunchId: json['supersedes_punch_id'] as String?,
+        workplaceName: json['workplace_name'] as String?,
       );
 }
 
@@ -222,6 +226,7 @@ class FacePunchResult {
     required this.punchTime,
     required this.similarity,
     this.livenessScore,
+    this.workplaceName,
   });
 
   final String punchId;
@@ -232,6 +237,9 @@ class FacePunchResult {
   /// server-side liveness existed). Informational only — the server already decided.
   final double? livenessScore;
 
+  /// See [Punch.workplaceName].
+  final String? workplaceName;
+
   factory FacePunchResult.fromJson(Map<String, dynamic> json) {
     final punch = json['punch'] as Map<String, dynamic>;
     return FacePunchResult(
@@ -240,6 +248,7 @@ class FacePunchResult {
       punchTime: punch['punch_time'] as String,
       similarity: double.parse(json['similarity'].toString()),
       livenessScore: json['liveness_score'] == null ? null : double.parse(json['liveness_score'].toString()),
+      workplaceName: punch['workplace_name'] as String?,
     );
   }
 }
@@ -490,7 +499,9 @@ class AttendanceRepository {
   /// [location] / [locationError] are sent only when the employee's policy asks for a location
   /// check; the server ignores them (and stores nothing) when geofencing is off, and decides for
   /// itself whether the position is acceptable.
-  Future<void> punchMe({
+  ///
+  /// Returns the name of the workplace the punch was made at, or null when there is none.
+  Future<String?> punchMe({
     required String direction,
     String? reference,
     String? idempotencyKey,
@@ -506,7 +517,7 @@ class AttendanceRepository {
           if (location != null) 'location': location.toJson(),
           if (location == null && locationError?.serverCode != null) 'location_error': locationError!.serverCode,
         },
-        parse: (_) {},
+        parse: (d) => d is Map<String, dynamic> ? d['workplace_name'] as String? : null,
       );
 
   /// `GET /attendance/geofence-policy/me` — whether the caller's attendance policy asks for a

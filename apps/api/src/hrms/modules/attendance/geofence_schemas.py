@@ -59,6 +59,8 @@ class GeofenceAttemptRead(BaseModel):
     outcome: str
     accepted: bool
     branch_id: UUID | None
+    #: Name of `branch_id`, the workplace nearest to the reported position.
+    workplace_name: str | None = None
     distance_m: Decimal | None
     radius_m: Decimal | None
     accuracy_m: Decimal | None
@@ -74,7 +76,7 @@ def _ts(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def attempt_to_read(row: Any) -> GeofenceAttemptRead:
+def attempt_to_read(row: Any, workplace_name: str | None = None) -> GeofenceAttemptRead:
     return GeofenceAttemptRead(
         id=row.id,
         employee_id=row.employee_id,
@@ -85,6 +87,7 @@ def attempt_to_read(row: Any) -> GeofenceAttemptRead:
         outcome=row.outcome,
         accepted=row.accepted,
         branch_id=row.branch_id,
+        workplace_name=workplace_name,
         distance_m=row.distance_m,
         radius_m=row.radius_m,
         accuracy_m=row.accuracy_m,

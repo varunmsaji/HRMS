@@ -531,6 +531,11 @@ class Punch(Base):
     supersedes_punch_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("punch.id"), nullable=True
     )
+    # The workplace whose geofence the punch was INSIDE, and its name at that moment. Both NULL when
+    # the location was not checked (HR entries, corrections, policy DISABLED) or not inside one. The
+    # composite tenant FK `(company_id, workplace_branch_id) -> branch` lives in the migration.
+    workplace_branch_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    workplace_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -21,7 +21,7 @@ class _RecordingClient implements ApiClient {
       bodies.add(
         Map<String, dynamic>.from(invocation.namedArguments[#body] as Map),
       );
-      return Future<void>.value();
+      return Future<String?>.value();
     }
     return super.noSuchMethod(invocation);
   }

@@ -81,4 +81,24 @@ void main() {
     expect(items.map((i) => i.label), ['Punched in']);
     expect(items.single.source, 'Kiosk');
   });
+
+  test('shows the site of each punch, and says when one has none', () {
+    Punch at(String id, String time, String direction, String? site) =>
+        Punch(id: id, employeeId: 'e-1', punchTime: time, direction: direction, source: 'WEB', workplaceName: site);
+    final items = buildTimeline(
+      _day(),
+      [
+        at('1', '2026-08-10T09:00:00Z', 'IN', 'Site A'),
+        at('2', '2026-08-10T12:00:00Z', 'OUT', 'Site B'),
+        at('3', '2026-08-10T13:00:00Z', 'IN', null),
+      ],
+      const [],
+    );
+    expect(items.map((i) => i.site), ['Site A', 'Site B', 'No site recorded']);
+  });
+
+  test('says nothing about sites on a day without location checks', () {
+    final items = buildTimeline(_day(), [_punch('1', '2026-08-10T09:25:00Z', 'IN')], const []);
+    expect(items.single.site, isNull);
+  });
 }

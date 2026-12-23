@@ -18,6 +18,7 @@ NO_RETRY_TASKS: dict[str, str] = {
     "attendance.run_manager_daily_digest": "fan-out; Beat re-fires",
     "attendance.run_hr_weekly_digest": "fan-out; Beat re-fires",
     "attendance.run_face_cleanup": "fan-out; Beat re-fires",
+    "attendance.run_geofence_retention": "fan-out; Beat re-fires",
     "attendance.run_face_deletions": "fan-out; Beat re-fires every few minutes",
     "employee.run_termination_access_sweep": "fan-out; Beat re-fires",
     # Automation Centre (`modules/automation`): delivery is claimed per subject with a unique

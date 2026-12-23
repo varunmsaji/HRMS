@@ -146,6 +146,12 @@ def create_celery_app() -> Celery:
                 "task": "attendance.run_face_cleanup",
                 "schedule": crontab(minute=15, hour=3),
             },
+            # Deletes location attempts past GEOFENCE_ATTEMPT_RETENTION_DAYS. Idempotent, so a
+            # missed or repeated firing is harmless.
+            "attendance-run-geofence-retention": {
+                "task": "attendance.run_geofence_retention",
+                "schedule": crontab(minute=30, hour=3),
+            },
             # Post-commit deletion of Face++ FaceSets / review photos queued by face approve,
             # reject and revoke. Idempotent; overlapping or repeated runs are harmless.
             "attendance-run-face-deletions": {

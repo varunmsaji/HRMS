@@ -226,7 +226,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
               key: ValueKey(item.key),
               leading: Icon(look(item.kind).$1, color: look(item.kind).$2),
               title: Text(item.label, style: item.kind == TimelineKind.missingOut ? TextStyle(color: look(item.kind).$2, fontWeight: FontWeight.w600) : null),
-              subtitle: item.source == null ? null : Text(item.source!),
+              subtitle: item.source == null && item.site == null ? null : Text([item.site, item.source].nonNulls.join(' · ')),
               trailing: _timelineTrailing(day, item),
             ),
         ]),

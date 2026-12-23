@@ -631,6 +631,40 @@ def run_face_cleanup() -> int:
 
 
 # ---------------------------------------------------------------------------
+# Location-attempt retention (`geofence_service.py`)
+# ---------------------------------------------------------------------------
+
+
+async def _purge_geofence_attempts(company_id: UUID, retention_days: int) -> int:
+    from hrms.modules.attendance.geofence_service import GeofenceService
+
+    async with session_scope(company_id=str(company_id)) as session:
+        return await GeofenceService(session).purge_expired_attempts(company_id, retention_days)
+
+
+@celery_app.task(  # type: ignore[untyped-decorator]
+    name="attendance.purge_geofence_attempts_company",
+    **IDEMPOTENT_TASK_OPTIONS,
+    **COMPANY_TASK_LIMITS,
+)
+def purge_geofence_attempts_company(company_id: str) -> int:
+    from hrms.core.config.settings import get_settings
+
+    days = get_settings().geofence_attempt_retention_days
+    return run_task(_purge_geofence_attempts(UUID(company_id), days))
+
+
+@celery_app.task(name="attendance.run_geofence_retention", **FANOUT_TASK_LIMITS)  # type: ignore[untyped-decorator]
+def run_geofence_retention() -> int:
+    """Beat-scheduled, daily. Deletes location attempts (rounded coordinates included) older than
+    `GEOFENCE_ATTEMPT_RETENTION_DAYS`, for every company, active or not. The punch keeps its
+    workplace, so attendance history is unaffected."""
+    from hrms.modules.attendance.face_cleanup import _all_company_ids
+
+    return dispatch_per_company(purge_geofence_attempts_company, run_task(_all_company_ids()))
+
+
+# ---------------------------------------------------------------------------
 # External face-resource deletion outbox (`face_deletion.py`)
 # ---------------------------------------------------------------------------
 

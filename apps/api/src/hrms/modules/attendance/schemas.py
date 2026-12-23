@@ -1677,6 +1677,10 @@ class PunchRead(BaseModel):
     recorded_by_user_id: UUID | None
     reference: str | None
     supersedes_punch_id: UUID | None = None
+    #: The workplace the punch was made at: set only when the location check found it inside one.
+    #: (`geofence.workplace_name` is the *nearest* workplace, even for a punch outside it.)
+    workplace_branch_id: UUID | None = None
+    workplace_name: str | None = None
     created_at: str
     #: Present only when the punch was evaluated by a geofence policy (OPTIONAL/REQUIRED).
     geofence: GeofenceDecisionRead | None = None
@@ -1694,6 +1698,8 @@ def punch_to_read(row: "Punch") -> PunchRead:
         recorded_by_user_id=row.recorded_by_user_id,
         reference=row.reference,
         supersedes_punch_id=row.supersedes_punch_id,
+        workplace_branch_id=row.workplace_branch_id,
+        workplace_name=row.workplace_name,
         created_at=_format_timestamp(row.created_at) or "",
     )
 

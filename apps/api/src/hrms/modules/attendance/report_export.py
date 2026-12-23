@@ -22,6 +22,7 @@ from hrms.core.audit.service import AuditService
 from hrms.core.errors.base import ValidationError
 from hrms.modules.attendance.documents import ExportFile, ExportFormat, Table, render
 from hrms.modules.attendance.muster_export import BUCKET_LABELS, display_name
+from hrms.modules.attendance.repository import PunchRepository
 from hrms.modules.attendance.summary import AttendanceSummaryService, SummaryFilters
 from hrms.modules.employee.models import Employee
 from hrms.shared.timezone import resolve_zoneinfo
@@ -126,6 +127,8 @@ class ReportExportService:
         people = await self._people(company_id, {r.employee_id for r in rows})
         tz = resolve_zoneinfo(timezone)
         header, body = _REPORTS[report](rows, people, tz)
+        if report == "daily":
+            await self._add_workplaces(company_id, rows, header, body)
 
         table = Table(
             title=REPORT_TITLES[report],
@@ -156,6 +159,33 @@ class ReportExportService:
             user_agent=user_agent,
         )
         return file
+
+    async def _add_workplaces(
+        self, company_id: UUID, rows: Sequence[Any], header: list[str], body: list[list[Any]]
+    ) -> None:
+        """Appends where each day's first-in and last-out were punched. Left out altogether when no
+        day in the report has a workplace, so companies without location checks see no change."""
+        moments = [m for r in rows for m in (r.first_in, r.last_out) if m is not None]
+        if not moments:
+            return
+        names = await PunchRepository().workplace_names_by_time(
+            self._session,
+            company_id=company_id,
+            window_start=min(moments),
+            window_end=max(moments),
+        )
+        sites = [
+            (
+                names.get((r.employee_id, "IN", r.first_in), ""),
+                names.get((r.employee_id, "OUT", r.last_out), ""),
+            )
+            for r in rows
+        ]
+        if not any(site_in or site_out for site_in, site_out in sites):
+            return
+        header += ["In site", "Out site"]
+        for line, site in zip(body, sites, strict=True):
+            line.extend(site)
 
     async def _people(self, company_id: UUID, ids: set[UUID]) -> dict[UUID, _Person]:
         if not ids:

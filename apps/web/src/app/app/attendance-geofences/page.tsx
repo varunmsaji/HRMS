@@ -391,6 +391,7 @@ export default function AttendanceGeofencesPage() {
                       <TableHead>Employee</TableHead>
                       <TableHead>Punch</TableHead>
                       <TableHead>Result</TableHead>
+                      <TableHead>Nearest workplace</TableHead>
                       <TableHead>Distance / radius</TableHead>
                       <TableHead>GPS accuracy</TableHead>
                       <TableHead>Mode</TableHead>
@@ -415,6 +416,7 @@ export default function AttendanceGeofencesPage() {
                             </span>
                           ) : null}
                         </TableCell>
+                        <TableCell>{a.workplace_name ?? "—"}</TableCell>
                         <TableCell>
                           {formatMetres(a.distance_m)} / {formatMetres(a.radius_m)}
                         </TableCell>

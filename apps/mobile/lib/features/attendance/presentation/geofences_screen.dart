@@ -423,6 +423,7 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
                 ]),
                 const SizedBox(height: 4),
                 Text(geofenceOutcomeLabel(a.outcome)),
+                if (a.workplaceName != null) Text('Nearest workplace: ${a.workplaceName}', style: muted),
                 if (a.clientError != null) Text('Phone reported: ${a.clientError!.replaceAll('_', ' ').toLowerCase()}', style: muted),
                 const SizedBox(height: 4),
                 Text('${formatDateTime(a.createdAt, zone)} · Punch ${a.direction}', style: muted),

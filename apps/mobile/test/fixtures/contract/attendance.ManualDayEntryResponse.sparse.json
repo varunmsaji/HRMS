@@ -21,7 +21,9 @@
      "recorded_by_user_id": null,
      "reference": null,
      "source": null,
-     "supersedes_punch_id": null
+     "supersedes_punch_id": null,
+     "workplace_branch_id": null,
+     "workplace_name": null
     }
    ],
    "message": null,
@@ -39,7 +41,9 @@
      "recorded_by_user_id": null,
      "reference": null,
      "source": null,
-     "supersedes_punch_id": null
+     "supersedes_punch_id": null,
+     "workplace_branch_id": null,
+     "workplace_name": null
     }
    ],
    "replayed": true

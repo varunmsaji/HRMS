@@ -991,6 +991,8 @@ Model `Punch` — `modules/attendance/models.py`
 | `reference` | `String(200)` | NULL | — | — |
 | `raw_payload` | `JSONB` | NULL | — | — |
 | `supersedes_punch_id` | `PG_UUID(as_uuid=True)` | NULL | — | `punch.id` |
+| `workplace_branch_id` | `PG_UUID(as_uuid=True)` | NULL | — | `branch` (`company_id`, `id`) |
+| `workplace_name` | `String(200)` | NULL | — | — |
 | `created_at` | `DateTime(timezone=True)` | NOT NULL | — | — |
 
 ### `punch_dismissal`  

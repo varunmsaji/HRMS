@@ -172,6 +172,61 @@ async def test_each_report_has_its_columns_and_figures(
         await _cleanup_attendance_day(company_id=ctx["company_id"])
 
 
+async def test_daily_report_names_the_sites_of_the_first_in_and_last_out(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    ctx = await _company(client)
+    cid: UUID = ctx["company_id"]
+    window = {"date_from": ctx["week_ago"].isoformat(), "date_to": ctx["today"].isoformat()}
+    try:
+        async with get_session_factory()() as session:
+            await set_rls_company_id(session, str(cid))
+            branch = uuid4()
+            entity = uuid4()
+            await session.execute(
+                text(
+                    "INSERT INTO legal_entity (id, company_id, name, updated_at) "
+                    "VALUES (:i, :c, 'LE', now())"
+                ),
+                {"i": entity, "c": cid},
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO branch (id, company_id, legal_entity_id, name, updated_at) "
+                    "VALUES (:i, :c, :l, 'Site', now())"
+                ),
+                {"i": branch, "c": cid, "l": entity},
+            )
+            for direction, column, site in (
+                ("IN", "actual_first_in", "Site A"),
+                ("OUT", "actual_last_out", "Site B"),
+            ):
+                await session.execute(
+                    text(
+                        "INSERT INTO punch (id, company_id, employee_id, punch_time, direction, "  # noqa: S608
+                        "source, workplace_branch_id, workplace_name) "
+                        f"SELECT :i, company_id, employee_id, {column}, :d, 'WEB', :b, :s "
+                        "FROM attendance_day WHERE company_id = :c AND employee_id = :e "
+                        "AND attendance_date = :day"
+                    ),
+                    {
+                        "i": uuid4(), "d": direction, "b": branch, "s": site, "c": cid,
+                        "e": UUID(ctx["asha"]), "day": ctx["today"],
+                    },
+                )  # fmt: skip
+            await session.commit()
+
+        header, rows = _table(
+            await client.get(_url("daily"), headers=ctx["headers"], params=window)
+        )
+        assert header[-2:] == ["In site", "Out site"]
+        sited = {(r["Employee"], r["Date"]): (r["In site"], r["Out site"]) for r in rows}
+        assert sited.pop(("Asha", ctx["today"].isoformat())) == ("Site A", "Site B")
+        assert set(sited.values()) == {("", "")}
+    finally:
+        await _cleanup_attendance_day(company_id=cid)
+
+
 @pytest.mark.asyncio
 async def test_excel_and_pdf_hold_the_same_rows_as_the_csv(
     client: AsyncClient, seeded_plan_catalogue: None

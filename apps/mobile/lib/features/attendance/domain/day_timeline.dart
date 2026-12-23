@@ -6,7 +6,7 @@ import '../data/attendance_repository.dart';
 enum TimelineKind { punchIn, punchOut, breakStart, breakEnd, missingOut }
 
 class TimelineItem {
-  const TimelineItem({required this.key, required this.time, required this.kind, required this.label, this.source});
+  const TimelineItem({required this.key, required this.time, required this.kind, required this.label, this.source, this.site});
   final String key;
 
   /// UTC instant; null for the missing punch-out marker.
@@ -16,7 +16,13 @@ class TimelineItem {
 
   /// Where the record came from, e.g. "Web", "Regularization".
   final String? source;
+
+  /// The workplace of a punch. Set on a day where at least one punch has one; a punch without one
+  /// then says so, and days with no location check stay as they were.
+  final String? site;
 }
+
+const _noSite = 'No site recorded';
 
 /// `BreakEventRead` from `GET /attendance/breaks/day` — only what the timeline shows.
 class BreakEvent {
@@ -76,14 +82,17 @@ List<Punch> punchesForDay(List<Punch> punches, AttendanceDay day) {
 /// One chronological list of the day's punches and break events; a day flagged with a missing
 /// punch ends with an explicit gap marker instead of silently stopping.
 List<TimelineItem> buildTimeline(AttendanceDay day, List<Punch> punches, List<BreakEvent> breakEvents) {
+  final dayPunches = punchesForDay(punches, day);
+  final showSites = dayPunches.any((p) => p.workplaceName != null);
   final items = <TimelineItem>[
-    for (final p in punchesForDay(punches, day))
+    for (final p in dayPunches)
       TimelineItem(
         key: 'p-${p.id}',
         time: p.punchTime,
         kind: p.direction == 'IN' ? TimelineKind.punchIn : TimelineKind.punchOut,
         label: p.direction == 'IN' ? 'Punched in' : 'Punched out',
         source: sourceLabel(p.source),
+        site: showSites ? p.workplaceName ?? _noSite : null,
       ),
     // The API sends "" for an event with no time; there is nowhere to place it.
     for (final e in breakEvents)

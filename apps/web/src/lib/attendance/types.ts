@@ -17,6 +17,9 @@ export interface Punch {
   idempotency_key: string | null;
   recorded_by_user_id: string | null;
   reference: string | null;
+  /** The workplace the punch was made at; null when the location was not checked or not inside one. */
+  workplace_branch_id?: string | null;
+  workplace_name?: string | null;
   created_at: string;
 }
 

@@ -23,7 +23,7 @@ A workplace geofence is an existing **Branch** (latitude/longitude/radius). A ne
 | What is stored | Per evaluated punch: outcome, nearest workplace id, distance, radius, accuracy, the device's capture time, **coordinates rounded to 4 decimals (~11 m)**, client error code, direction/source/mode. Nothing is stored when the policy is `DISABLED`. |
 | Why | To explain a rejection or resolve a dispute without keeping a precise track. |
 | What is not stored | The raw fix, device identifiers, any movement history. |
-| Retention | `GEOFENCE_ATTEMPT_RETENTION_DAYS` (default 90). Purge with `GeofenceService.purge_expired_attempts(company_id, days)` per company — **schedule it (e.g. daily Celery beat) as part of rollout; it is not wired to a schedule yet.** The punch and its audit event are unaffected. Set the period with HR/legal for your jurisdiction; this document does not give legal advice. |
+| Retention | `GEOFENCE_ATTEMPT_RETENTION_DAYS` (default 90). Deleted daily at 03:30 by the Beat job `attendance.run_geofence_retention`, for every company. The punch (with the workplace saved on it) and its audit event are unaffected. Set the period with HR/legal for your jurisdiction; this document does not give legal advice. |
 | Logs / errors / URLs | Coordinates never appear in application logs (the operation logger uses an allow-list), error messages, audit events (`PUNCH_REJECTED_GEOFENCE` carries outcome and measurements only), notifications, or URLs. The employee sees distance/radius/accuracy, never coordinates. |
 | Who can see coordinates | `ATTENDANCE.VIEW_ALL` holders, within their data scope. |
 | Isolation | `ENABLE`+`FORCE ROW LEVEL SECURITY` with the standard `tenant_isolation` policy (USING + WITH CHECK) on both new tables; composite `(company_id, …)` foreign keys to `employee` and `branch` make cross-company rows impossible even for the owner role; every query also filters `company_id` explicitly. |
@@ -45,14 +45,13 @@ There is no separate flag: the **policy version is the flag**, per tenant, rever
 2. Configure branch coordinates/radius; add extra workplaces where needed; verify with the OpenStreetMap links.
 3. Pilot tenant/group: publish `OPTIONAL`. Watch *Location attempts* (share of `INSIDE`, poor accuracy, `NO_APPLICABLE_WORKPLACE`).
 4. Only when the pilot is clean **and the app version in the field supports location**, publish `REQUIRED`. Older app builds cannot send a location, so under `REQUIRED` their punches are refused with `PUNCH_LOCATION_REQUIRED`; the web has no self-punch location capture either (see limitations).
-5. Schedule the retention purge before enabling anywhere.
+5. Confirm Celery Beat is running: it deletes expired location attempts.
 Rollback: publish a policy version with `DISABLED` (effective immediately for new punches); data already recorded is retained until purged.
 
 ## 7. Known limitations
 * GPS spoofing cannot be ruled out (§5).
 * No map picker/address search/radius drawing; coordinates are typed in and previewed via an external map link.
 * The browser web app has no self-service punch location capture; under `REQUIRED`, a plain web self-punch is refused with `PUNCH_LOCATION_REQUIRED`. Use the mobile app, or HR on-behalf punches.
-* The retention purge is not scheduled by this change.
 * The policy is looked up by the UTC calendar date of the punch (the same documented approximation the punch path already uses before shift resolution, WD-30), so a version that becomes effective in the few hours between UTC and local midnight may apply slightly early/late.
 * A client clock far from real time can make `captured_at` look stale/future (a 30 s future skew is tolerated). The app uses the platform's fix timestamp, not the wall clock.
 * Geofence thresholds cannot differ per workplace — they are per policy version; the radius is per branch.

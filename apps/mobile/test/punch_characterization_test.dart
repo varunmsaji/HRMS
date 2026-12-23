@@ -33,12 +33,13 @@ class _Repo implements AttendanceRepository {
   }
 
   @override
-  Future<void> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
+  Future<String?> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
     punches.add((direction: direction, key: idempotencyKey));
     final g = gate;
     if (g != null) await g.future;
     final answer = answers.isEmpty ? null : answers.removeAt(0);
     if (answer != null) throw answer;
+    return null;
   }
 
   @override

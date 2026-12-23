@@ -67,6 +67,7 @@ class GeofenceAttempt {
     this.radiusM,
     this.accuracyM,
     this.clientError,
+    this.workplaceName,
   });
 
   factory GeofenceAttempt.fromJson(Map<String, dynamic> json) => GeofenceAttempt(
@@ -81,6 +82,7 @@ class GeofenceAttempt {
         radiusM: _decimal(json['radius_m']),
         accuracyM: _decimal(json['accuracy_m']),
         clientError: json['client_error'] as String?,
+        workplaceName: json['workplace_name'] as String?,
       );
 
   final String id;
@@ -94,6 +96,9 @@ class GeofenceAttempt {
   final double? radiusM;
   final double? accuracyM;
   final String? clientError;
+
+  /// The workplace nearest to the reported position, not necessarily one the employee was in.
+  final String? workplaceName;
 }
 
 /// Decimals arrive as strings.

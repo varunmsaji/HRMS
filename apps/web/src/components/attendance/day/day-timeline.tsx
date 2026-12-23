@@ -36,6 +36,7 @@ export function DayTimeline({ items, timezone }: { items: TimelineItem[] | null;
                   <p className={cn("text-sm font-medium", item.kind === "MISSING_OUT" ? "text-danger" : "text-foreground")}>
                     {item.label}
                   </p>
+                  {item.site ? <p className="break-words text-xs text-foreground-secondary">{item.site}</p> : null}
                   {item.source ? <p className="text-xs text-foreground-muted">{item.source}</p> : null}
                 </div>
                 <span className="shrink-0 text-sm tabular-nums text-foreground-secondary">

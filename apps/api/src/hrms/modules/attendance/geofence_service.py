@@ -24,6 +24,7 @@ from hrms.modules.attendance.exceptions import (
     WorkplaceAuthorizationExistsError,
 )
 from hrms.modules.attendance.geofence import (
+    INSIDE,
     GeofenceDecision,
     GeofencePolicy,
     ReportedLocation,
@@ -62,6 +63,16 @@ class GeofenceEvaluation:
     @property
     def active(self) -> bool:
         return self.policy.mode != "DISABLED"
+
+    @property
+    def punched_at(self) -> tuple[UUID, str] | None:
+        """The workplace (id, name) the punch was made at. Only an INSIDE decision has one: for
+        every other outcome `decision.branch_id` is merely the nearest workplace."""
+        if self.decision.outcome != INSIDE:
+            return None
+        if self.decision.branch_id is None or self.workplace_name is None:
+            return None
+        return self.decision.branch_id, self.workplace_name
 
     def to_read(self) -> GeofenceDecisionRead | None:
         if not self.active:
@@ -455,6 +466,19 @@ class GeofenceService:
         return await self._repo.purge_attempts_before(
             self._session, company_id=company_id, cutoff=cutoff
         )
+
+    async def workplace_names(self, company_id: UUID, branch_ids: set[UUID]) -> dict[UUID, str]:
+        """Current names of the given branches, for the attempt review list."""
+        from hrms.modules.organisation.models import Branch
+
+        if not branch_ids:
+            return {}
+        rows = await self._session.execute(
+            select(Branch.id, Branch.name).where(
+                Branch.company_id == company_id, Branch.id.in_(branch_ids)
+            )
+        )
+        return {row.id: row.name for row in rows}
 
     # -- admin: reads -----------------------------------------------------------------------
 
