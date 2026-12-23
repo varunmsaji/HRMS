@@ -83,17 +83,6 @@ ALLOWLIST: tuple[Allowed, ...] = (
         "('A frame could not be decoded.').",
     ),
     Allowed(
-        "modules/attendance/face_comparison_admin.py",
-        "f'The shadow provider rejected the first photo: {exc}'",
-        "FaceProviderError: every raise site in the three providers is a fixed sentence and "
-        "never carries the provider's own response (see FaceProviderFailedError's docstring).",
-    ),
-    Allowed(
-        "modules/attendance/face_comparison_admin.py",
-        "f'The shadow provider rejected a photo: {exc}'",
-        "Same FaceProviderError case as the previous entry (second photo of the enrolment).",
-    ),
-    Allowed(
         "modules/attendance/opensource_face/embedding_service.py",
         "str(exc)",
         "AssetError names a model asset file; wrapped in EmbeddingUnavailableError, which the "

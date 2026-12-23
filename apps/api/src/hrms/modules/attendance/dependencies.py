@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hrms.core.config.settings import get_settings
 from hrms.core.db.session import get_session
 from hrms.core.storage import DocumentStorageService
-from hrms.modules.attendance.face_comparison_admin import FaceComparisonAdminService
 from hrms.modules.attendance.face_policy import FacePolicyService
 from hrms.modules.attendance.face_service import (
     FaceEnrollmentService,
@@ -107,8 +106,9 @@ def get_face_enrollment_service(
     session: Annotated[AsyncSession, Depends(get_session, scope="function")],
     provider: Annotated[FaceVerificationProvider | None, Depends(get_face_provider)],
     storage: Annotated[FacePhotoStorage, Depends(get_face_photo_storage)],
+    shadow: Annotated[FaceVerificationProvider | None, Depends(get_shadow_face_provider)],
 ) -> FaceEnrollmentService:
-    return FaceEnrollmentService(session, provider, get_settings(), storage)
+    return FaceEnrollmentService(session, provider, get_settings(), storage, shadow)
 
 
 def get_face_punch_service(
@@ -118,10 +118,3 @@ def get_face_punch_service(
     shadow: Annotated[FaceVerificationProvider | None, Depends(get_shadow_face_provider)],
 ) -> FacePunchService:
     return FacePunchService(session, provider, get_settings(), liveness, shadow_provider=shadow)
-
-
-def get_face_comparison_admin_service(
-    session: Annotated[AsyncSession, Depends(get_session, scope="function")],
-    shadow: Annotated[FaceVerificationProvider | None, Depends(get_shadow_face_provider)],
-) -> FaceComparisonAdminService:
-    return FaceComparisonAdminService(session, shadow, get_settings())

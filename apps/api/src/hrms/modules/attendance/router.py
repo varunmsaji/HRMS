@@ -62,7 +62,6 @@ from hrms.modules.attendance.digest_settings import (
 )
 from hrms.modules.attendance.documents import ExportFormat
 from hrms.modules.attendance.exceptions import FaceImageInvalidError
-from hrms.modules.attendance.face_comparison_router import router as face_comparison_router
 from hrms.modules.attendance.face_policy import (
     FaceEnrollmentPolicyRead,
     FaceEnrollmentPolicyUpdate,
@@ -202,7 +201,6 @@ from hrms.shared.pagination import (
 )
 
 router = APIRouter(tags=["attendance"])
-router.include_router(face_comparison_router)
 
 
 # ---------------------------------------------------------------------------

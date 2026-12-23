@@ -78,6 +78,13 @@ from hrms.modules.attendance.face_comparison import (
     start_shadow,
 )
 from hrms.modules.attendance.face_policy import FacePolicyService, derive_enrollment_state
+from hrms.modules.attendance.face_shadow_enrollment import (
+    discard_quietly,
+    enroll_with_shadow,
+    enrollable_shadow,
+    record_shadow_enrollment,
+    remove_shadow_enrollments,
+)
 from hrms.modules.attendance.face_verification import (
     FaceProviderError,
     FaceProviderMultipleFacesError,
@@ -297,9 +304,12 @@ class FaceEnrollmentService:
         provider: FaceVerificationProvider | None,
         settings: Settings,
         storage: FacePhotoStorage,
+        shadow_provider: FaceVerificationProvider | None = None,
     ) -> None:
         self._session = session
         self._provider = provider
+        # Comparison only (`face_shadow_enrollment.py`); None unless shadow comparison is on.
+        self._shadow_provider = shadow_provider
         self._settings = settings
         self._storage = storage
         self._profiles = FaceProfileRepository()
@@ -947,7 +957,32 @@ class FaceEnrollmentService:
             raise
 
         assert person_id is not None
+        shadow = enrollable_shadow(self._shadow_provider, provider)
+        shadow_person_id: str | None = None
+
+        async def discard_shadow(shadow_person: str) -> None:
+            assert shadow is not None
+            await self._discard_provider_person(company_id, shadow, shadow_person)
+
+        async def guard_shadow(shadow_person: str) -> None:
+            assert shadow is not None
+            await self._guard_provider_person(company_id, shadow.provider_name, shadow_person)
+
+        async def undo() -> None:
+            await discard_quietly(shadow_person_id, discard_shadow)
+            await self._compensate(company_id, provider, person_id, review_key, photo_stored)
+
         try:
+            if shadow is not None:
+                shadow_person_id = await enroll_with_shadow(
+                    shadow,
+                    self._settings,
+                    employee_id=employee_id,
+                    images=images,
+                    content_types=content_types,
+                    guard=guard_shadow,
+                    discard=discard_shadow,
+                )
             async with session_scope(company_id=str(company_id)) as session:
                 row = await self._finalize_submission(
                     session,
@@ -961,13 +996,26 @@ class FaceEnrollmentService:
                     ip_address=ip_address,
                     user_agent=user_agent,
                 )
+                # Whatever an earlier enrollment left (either engine) goes with it.
+                await remove_shadow_enrollments(
+                    session, company_id=company_id, employee_id=employee_id, reason="REVOKED"
+                )
+                if shadow is not None and shadow_person_id is not None:
+                    await record_shadow_enrollment(
+                        session,
+                        company_id=company_id,
+                        employee_id=employee_id,
+                        provider=shadow.provider_name,
+                        person_id=shadow_person_id,
+                        consent_recorded_at=row.consent_recorded_at,
+                        actor_user_id=actor_user_id,
+                    )
                 read = face_profile_to_read(row)
         except BaseException:
             # Includes a failed COMMIT: session_scope has rolled back, so no profile references
             # the provider person or the photo any more.
-            await asyncio.shield(
-                self._compensate(company_id, provider, person_id, review_key, photo_stored)
-            )
+            # One shield over both: a second cancellation must not skip the later step.
+            await asyncio.shield(undo())
             raise
         return read
 
@@ -1401,6 +1449,9 @@ class FaceEnrollmentService:
             reason="REJECTED",
             provider=row.provider,
         )
+        await remove_shadow_enrollments(
+            self._session, company_id=company_id, employee_id=employee_id, reason="REJECTED"
+        )
         if review_key:
             # One row for the whole set: the worker deletes every angle's photo for it.
             await self._queue_deletion(
@@ -1458,6 +1509,9 @@ class FaceEnrollmentService:
             resource_ref=row.provider_person_id,
             reason="REVOKED",
             provider=row.provider,
+        )
+        await remove_shadow_enrollments(
+            self._session, company_id=company_id, employee_id=employee_id, reason="REVOKED"
         )
         await self._audit_profile(
             company_id,

@@ -38,7 +38,8 @@ this is why in-request execution was chosen over a background worker, which woul
 persisted). The tables hold decisions, scores, thresholds, latencies and error **codes** only: no
 images, embeddings, provider bodies, credentials. Logs carry the same fields. **Operational caveat:**
 with Face++ as primary or shadow, participants' frames are sent to a third party — only for
-consenting test participants. Shadow enrollment requires an explicit `consent_confirmed`.
+consenting test participants. Shadow enrollment reuses the consent given at enrollment and is
+limited to self-hosted engines (§4).
 
 ## 2. Configuration
 
@@ -74,22 +75,38 @@ shadow ≠ primary, and the shadow's own prerequisites (`FACEPP_API_KEY/SECRET`,
 * Retention: no retention job exists for these tables (no images, but they are personal data): purge
   manually after the trial. Downgrade drops both tables.
 
-## 4. API (all need `ATTENDANCE.FACE_ENROLLMENT_MANAGE`; employees get 403)
-* `GET  /v1/attendance/face-verification-comparisons` – paged rows. Filters: `date_from`, `date_to`,
-  `employee_id`, `primary_provider`, `shadow_provider`, `agreement=agree|disagree`, `errors_only`.
-* `GET  /v1/attendance/face-verification-comparisons/summary` – same filters. Totals; both matched /
-  both rejected / primary-only / shadow-only; agreement % (over rows where both gave a verdict);
-  per-provider latency (n, avg, p50, p95, p99), error + timeout counts and rate; labelled FAR/FRR.
-* `PATCH /v1/attendance/face-verification-comparisons/{id}/ground-truth` `{ground_truth: GENUINE|IMPOSTOR|null}`.
-* `POST/GET/DELETE /v1/attendance/face-shadow-enrollments[/{employee_id}]` – multipart `photos` (1–8) +
-  `consent_confirmed`. 409 if already enrolled; delete removes the provider-side person first.
+## 4. API and page (platform super admins only)
+No tenant role, HR included, can read comparison results; the former `/v1/attendance/face-*` routes
+for this were removed. The page is **Platform console → Face comparison** (`/platform/face-comparison`).
+Every route needs a platform `SUPER_ADMIN` session, and all but `/setup` require `company_id`: the
+tables are under row-level security, so results are read one company at a time.
+* `GET  /v1/platform/face-comparisons/setup` – whether comparison is on, and which engines are selected.
+* `GET  /v1/platform/face-comparisons` – paged rows with the employee's name and code. Filters:
+  `date_from`, `date_to`, `employee_id`, `primary_provider`, `shadow_provider`,
+  `agreement=agree|disagree`, `errors_only`.
+* `GET  /v1/platform/face-comparisons/summary` – same filters. Totals; both matched / both rejected /
+  primary-only / shadow-only; agreement % (over rows where both gave a verdict); per-provider latency
+  (n, avg, p50, p95, p99), error + timeout counts and rate; labelled FAR/FRR.
+* `PATCH /v1/platform/face-comparisons/{id}/ground-truth` `{ground_truth: GENUINE|IMPOSTOR|null}`
+  (logged as `security.platform.face_comparison_labelled`).
+
+### Shadow enrollment is automatic
+While comparison is on, an employee's normal enrollment also enrolls the same five photos with the
+shadow engine (`attendance/face_shadow_enrollment.py`), before the official profile is written.
+* A shadow failure never fails the enrollment; those punches record `NOT_ENROLLED`. An angle the
+  shadow cannot read is skipped; only the front photo is required.
+* Only self-hosted engines (`OPENSOURCE`, `COMPREFACE`) are enrolled this way. With Face++ or Azure as
+  the shadow nothing is sent, so its rows record `NOT_ENROLLED`: the employee's agreement to face
+  attendance is not taken as agreement to share photos with a further outside company.
+* Rejecting, revoking or re-enrolling removes the shadow enrollment and queues its deletion.
+* Someone enrolled before comparison was switched on (or with a different official engine) must have
+  their profile revoked by HR and enroll again; an `ENROLLED` profile blocks a new enrollment.
 
 ## 5. Testing protocol
-Identity (consenting participants only): enroll with both providers (production flow for the primary,
-shadow endpoint for the shadow). **Genuine:** each participant punches repeatedly across lighting,
+Identity (consenting participants only): one normal enrollment covers both engines (§4). **Genuine:** each participant punches repeatedly across lighting,
 distance, slight pose, time of day, glasses/no glasses, phones. **Impostor:** participant A punches
 while signed in as B (and B as C, …) — then label those rows `IMPOSTOR` and genuine rows `GENUINE`
-via the PATCH endpoint (unlabelled rows are excluded from FAR/FRR). Liveness/spoof testing is a
+on the platform page (or the PATCH endpoint) (unlabelled rows are excluded from FAR/FRR). Liveness/spoof testing is a
 separate exercise on the existing pipeline (`scripts/liveness/`): printed photo, phone-screen photo,
 video replay, varied quality/lighting; no claim beyond what is measured.
 
@@ -104,12 +121,13 @@ claimed more accurate until real labelled data exists. Provider agreement is *no
   disabled/duplicate; shadow match/reject/below-threshold/error/unexpected/timeout/not-enrolled;
   disabled starts nothing; agreement on binary outcome; `finish_comparison` never raises and returns
   None under shadow match/reject/error/timeout × persistence failure.
-* `tests/integration/modules/attendance/test_face_shadow_comparison.py` (13): through the real app/DB —
+* `tests/integration/modules/attendance/test_face_shadow_comparison.py` (20): through the real app/DB —
   shadow REJECT cannot change primary MATCH; shadow MATCH cannot change primary REJECT (attempt log
   has exactly the primary's single NO_MATCH row); shadow ERROR/exception/TIMEOUT cannot fail or alter
   a punch (timeout bounded); primary failure unchanged (502, PROVIDER_ERROR); not-enrolled; comparison
-  off never constructs the shadow; report filters/aggregates/FAR-FRR; employees get 403; shadow
-  enrollment lifecycle leaves the production profile untouched.
+  off never constructs the shadow; one enrollment covers both engines, and a shadow failure never
+  fails it; reject / revoke / re-enroll clean up; report filters/aggregates/FAR-FRR; company
+  isolation; HR and plain platform admins are refused.
 * Regression results and known limitations: see §8.
 
 ## 7. Performance

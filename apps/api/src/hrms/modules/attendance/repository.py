@@ -44,6 +44,7 @@ from hrms.modules.attendance.models import (
     FaceEnrollmentWindow,
     FaceExternalDeletion,
     FaceLivenessSession,
+    FaceShadowEnrollment,
     FaceVerificationAttempt,
     LeaveDayProjection,
     OvertimeAction,
@@ -2675,7 +2676,15 @@ class FaceProfileRepository:
     ) -> bool:
         """True when a profile that still needs the resource points at it. Guards the deletion
         worker: it must never delete a provider person or photo that a live (PENDING_APPROVAL or
-        ENROLLED) profile uses, whatever an older queued row says."""
+        ENROLLED) profile uses, or a shadow (comparison) enrollment points at, whatever an older
+        queued row says."""
+        if provider_person_id is not None:
+            shadow = select(FaceShadowEnrollment.id).where(
+                FaceShadowEnrollment.company_id == company_id,
+                FaceShadowEnrollment.provider_person_id == provider_person_id,
+            )
+            if (await session.execute(shadow.limit(1))).first() is not None:
+                return True
         stmt = select(EmployeeFaceProfile.id).where(
             EmployeeFaceProfile.company_id == company_id,
             EmployeeFaceProfile.status.in_(("PENDING_APPROVAL", "ENROLLED")),
