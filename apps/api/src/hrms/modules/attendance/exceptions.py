@@ -18,12 +18,13 @@ from hrms.core.errors.base import (
 
 
 class RosterShiftNotUsableError(ValidationError):
-    """SH-18 - a roster row names a shift that is inactive or has no published version on the
-    roster date, so the day could only calculate as a configuration error."""
+    """SH-18 - a roster row, or a shift correction that would write one, names a shift that is
+    inactive or has no published version on the date, so the day could only calculate as a
+    configuration error. `field` is the request field that carried the shift."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, field: str = "shift_id") -> None:
         self.code = code
-        super().__init__(message, details=[{"field": "shift_id", "code": code, "message": message}])
+        super().__init__(message, details=[{"field": field, "code": code, "message": message}])
 
 
 class PolicyCodeAlreadyExistsError(ConflictError):

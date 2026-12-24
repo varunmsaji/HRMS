@@ -29,6 +29,7 @@ from hrms.modules.attendance.permissions import ATTENDANCE_ROSTER_MANAGE
 from hrms.modules.attendance.service import (
     _ensure_date_open,
     _ensure_employee_visible,
+    _ensure_shift_usable_on,
     _resolve_visible_employee_ids,
 )
 from hrms.modules.attendance.work_schedule import shift_id_for
@@ -1062,6 +1063,10 @@ class RosterScheduleService:
                     "The roster changed since this swap was requested. "
                     "Decline it and raise a new one."
                 )
+            # The swap writes published roster rows, so both shifts must still be active and
+            # scheduled that day - either can be deactivated while the request waits.
+            for shift_id in (swap.requester_shift_id, swap.counterpart_shift_id):
+                await _ensure_shift_usable_on(self._session, company_id, shift_id, swap.swap_date)
             new_shift = {
                 swap.requester_employee_id: swap.counterpart_shift_id,
                 swap.counterpart_employee_id: swap.requester_shift_id,
