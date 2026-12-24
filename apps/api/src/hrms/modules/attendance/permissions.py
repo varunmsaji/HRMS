@@ -59,6 +59,11 @@ ATTENDANCE_LEAVE_PROJECTION_SYNC = "ATTENDANCE.LEAVE_PROJECTION_SYNC"
 # `PUNCH_ON_BEHALF`: the target employee must be inside the caller's scope.
 ATTENDANCE_FACE_ENROLLMENT_MANAGE = "ATTENDANCE.FACE_ENROLLMENT_MANAGE"
 
+# Which approved sites an employee may punch at. Its own code so HR can do it without
+# `POLICY_MANAGE`, which also opens every attendance policy. Data-scoped like `PUNCH_ON_BEHALF`: the
+# employee must be inside the caller's scope (an HR administrator covers assigned branches only).
+ATTENDANCE_WORKPLACE_ASSIGN = "ATTENDANCE.WORKPLACE_ASSIGN"
+
 ATTENDANCE_PERMISSIONS = [
     (
         ATTENDANCE_POLICY_MANAGE,
@@ -114,5 +119,10 @@ ATTENDANCE_PERMISSIONS = [
         ATTENDANCE_FACE_ENROLLMENT_MANAGE,
         "ATTENDANCE",
         "Enroll, add reference photos for, and revoke employee face profiles",
+    ),
+    (
+        ATTENDANCE_WORKPLACE_ASSIGN,
+        "ATTENDANCE",
+        "Assign the approved workplaces employees may punch at",
     ),
 ]

@@ -67,6 +67,7 @@ const attendanceOvertimeApprove = 'ATTENDANCE.OVERTIME_APPROVE';
 const attendanceLock = 'ATTENDANCE.LOCK';
 const attendanceUnlock = 'ATTENDANCE.UNLOCK';
 const attendanceFaceEnrollmentManage = 'ATTENDANCE.FACE_ENROLLMENT_MANAGE';
+const attendanceWorkplaceAssign = 'ATTENDANCE.WORKPLACE_ASSIGN';
 
 // Organisation (mirrors `apps/api/src/hrms/modules/organisation/permissions.py`).
 const orgCompanyManage = 'ORG.COMPANY.MANAGE';

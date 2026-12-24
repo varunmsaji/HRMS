@@ -442,7 +442,7 @@ Workplace geofences define the approved places employees may punch from. A workp
 
 ### Extra workplaces for individual employees
 
-- **Employee and workplace:** Employees can always punch at the branch on their assignment. Use this to let people work at other approved locations too: they can sign in at one and sign out at another. Pick several employees and several workplaces to assign them all at once. Employees cannot choose a workplace themselves.
+- **Employee and workplace:** Employees can always punch at the branch on their assignment. Use this to let people work at other approved locations too: they can sign in at one and sign out at another. Pick several employees and several workplaces to assign them all at once. Employees cannot choose a workplace themselves. Company Admins can do this for everyone, HR Admins for the branches they cover.
 - **Start date and last day:** Optional. Leave both blank for no end date. With a last day set, the access ends by itself. Someone who signed in on the last day can still sign out there after midnight.
 - **Assign workplaces:** Saves the choices. A workplace someone already has is left as it is, dates included. The same can be done for one person on the Attendance tab of their profile.
 

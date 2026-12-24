@@ -208,7 +208,7 @@ void main() {
   test("the settings menu follows web's sections and names", () {
     final all = visibleNavGroups(const [
       orgCompanyManage, orgLegalEntityManage, orgBranchManage, orgDepartmentManage, orgDesignationManage, orgGradeManage, //
-      orgShiftManage, orgCalendarManage, orgHolidayManage, attendancePolicyManage, attendanceLock, attendanceView, attendanceRosterManage,
+      orgShiftManage, orgCalendarManage, orgHolidayManage, attendancePolicyManage, attendanceWorkplaceAssign, attendanceLock, attendanceView, attendanceRosterManage,
       leaveTypeManage, leavePolicyManage, leaveYearSettingManage, leaveCombinationRuleManage, leaveStatutoryMinimumManage,
       settingsUserManage,
     ], payroll: false);

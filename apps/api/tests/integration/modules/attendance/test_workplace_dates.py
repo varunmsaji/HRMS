@@ -11,6 +11,9 @@ from tests.integration.modules.attendance.test_attendance_day import (
     _cleanup_attendance_day,
     _register_tenant,
 )
+from tests.integration.modules.attendance.test_attendance_security import (
+    _create_permission_scoped_user,
+)
 from tests.integration.modules.attendance.test_geofence import (
     KOCHI,
     RADIUS,
@@ -26,6 +29,10 @@ from tests.integration.modules.organisation.test_registration_flow import _clean
 
 from hrms.core.db.session import get_session_factory, set_rls_company_id
 from hrms.modules.attendance.geofence_service import GeofenceService
+from hrms.modules.attendance.permissions import (
+    ATTENDANCE_POLICY_MANAGE,
+    ATTENDANCE_WORKPLACE_ASSIGN,
+)
 from hrms.shared.business_time import business_today
 
 __all__ = ["tenant"]
@@ -352,3 +359,103 @@ async def test_only_unexpired_access_blocks_switching_a_branch_off(
     # Expired access at a closed branch cannot be brought back.
     revived = await client.patch(url, headers=admin, json={"effective_to": None})
     assert revived.status_code == 422
+
+
+async def test_hr_admin_assigns_workplaces_only_for_their_own_branch(
+    client: AsyncClient, tenant: TENANT
+) -> None:
+    """HR holds `WORKPLACE_ASSIGN`, not `POLICY_MANAGE`, and covers only the assigned branches. An
+    employee elsewhere looks exactly like one that does not exist, on every endpoint."""
+    admin, company_id = tenant
+    wired = await _wire(client, admin, mode="REQUIRED")
+    mine = wired["employee_id"]
+    site = await _site(client, admin, wired, "Site B", 5000)
+    created = await client.post("/v1/employees", headers=admin, json={"first_name": "Bala"})
+    other = created.json()["data"]["id"]
+    await _sql(
+        company_id, "UPDATE employee SET status='ACTIVE' WHERE company_id=:cid AND id=:e", e=other
+    )
+    foreign = await _grant(client, admin, employee_id=other, branch_id=site)
+    foreign_id = foreign.json()["data"]["id"]
+
+    # The real HR_ADMIN role, covering only the first employee's branch.
+    hr, hr_user = await _create_permission_scoped_user(
+        company_id=company_id, permission_codes=[ATTENDANCE_WORKPLACE_ASSIGN]
+    )
+    await _sql(
+        company_id,
+        "UPDATE user_role SET role_id = (SELECT id FROM role WHERE company_id = :cid "
+        "AND code = 'HR_ADMIN') WHERE user_company_id = "
+        "(SELECT id FROM user_company WHERE user_id = :u AND company_id = :cid)",
+        u=str(hr_user),
+    )
+    await _sql(
+        company_id,
+        "INSERT INTO user_branch_access (company_id, user_id, branch_id) VALUES (:cid, :u, :b)",
+        u=str(hr_user),
+        b=wired["branch_id"],
+    )
+    assert (await client.get("/v1/attendance-policies", headers=hr)).status_code == 403
+
+    # Their own employee: full control, at any approved site of the company.
+    assert await _bulk(client, hr, employee_ids=[mine], branch_ids=[site]) == {
+        "created": 1,
+        "renewed": 0,
+        "unchanged": 0,
+    }
+    rows = (await client.get(AUTH, headers=hr)).json()
+    assert [r["employee_id"] for r in rows["data"]] == [mine]
+    assert rows["pagination"]["total"] == 1
+    own_id = rows["data"][0]["id"]
+    assert (
+        await client.patch(f"{AUTH}/{own_id}", headers=hr, json={"effective_to": day(5)})
+    ).status_code == 200
+    assert (
+        await client.get(f"/v1/attendance/employees/{mine}/workplaces", headers=hr)
+    ).status_code == 200
+
+    # Someone outside the branch: refused everywhere, and a mixed batch changes nothing.
+    refused = [
+        await client.get(f"/v1/attendance/employees/{other}/workplaces", headers=hr),
+        await _grant(client, hr, employee_id=other, branch_id=wired["branch_id"]),
+        await client.post(
+            f"{AUTH}/bulk",
+            headers=hr,
+            json={"employee_ids": [mine, other], "branch_ids": [wired["branch_id"]]},
+        ),
+        await client.patch(f"{AUTH}/{foreign_id}", headers=hr, json={"effective_to": day(1)}),
+        await client.delete(f"{AUTH}/{foreign_id}", headers=hr),
+    ]
+    assert [r.status_code for r in refused] == [404] * 5
+    listed = await client.get(AUTH, headers=hr, params={"employee_id": other})
+    assert listed.json()["data"] == []
+    everyone = (await client.get(AUTH, headers=admin)).json()["data"]
+    assert {(r["employee_id"], r["branch_id"], r["effective_to"]) for r in everyone} == {
+        (mine, site, day(5)),
+        (other, site, None),
+    }
+
+    # Counts and the missing list leave out people HR does not cover.
+    def counts(response: Any) -> int:
+        (row,) = [g for g in response.json()["data"] if g["branch_id"] == site]
+        return int(row["authorized_employee_count"])
+
+    assert counts(await client.get("/v1/attendance/geofences", headers=hr)) == 1
+    assert counts(await client.get("/v1/attendance/geofences", headers=admin)) == 2
+    assert (await client.delete(f"{AUTH}/{foreign_id}", headers=admin)).status_code == 204
+    missing = "/v1/attendance/employees-without-workplace"
+    assert other in {
+        r["employee_id"] for r in (await client.get(missing, headers=admin)).json()["data"]
+    }
+    assert (await client.get(missing, headers=hr)).json()["data"] == []
+    await _sql(company_id, "DELETE FROM user_branch_access WHERE company_id = :cid")
+
+
+async def test_policy_manage_alone_no_longer_assigns_workplaces(
+    client: AsyncClient, tenant: TENANT
+) -> None:
+    _, company_id = tenant
+    policy_only, _ = await _create_permission_scoped_user(
+        company_id=company_id, permission_codes=[ATTENDANCE_POLICY_MANAGE]
+    )
+    assert (await client.get(AUTH, headers=policy_only)).status_code == 403

@@ -25,11 +25,11 @@ from tests.integration.modules.organisation.test_registration_flow import _clean
 from hrms.core.db.session import get_session_factory, set_rls_company_id
 from hrms.modules.attendance.geofence import EARTH_RADIUS_M
 from hrms.modules.attendance.permissions import (
-    ATTENDANCE_POLICY_MANAGE,
     ATTENDANCE_PUNCH,
     ATTENDANCE_PUNCH_ON_BEHALF,
     ATTENDANCE_VIEW,
     ATTENDANCE_VIEW_ALL,
+    ATTENDANCE_WORKPLACE_ASSIGN,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -566,7 +566,7 @@ async def test_employee_cannot_use_admin_or_review_routes(
     assert nobody.status_code in (401, 403)
 
 
-async def test_attempt_review_needs_view_all_not_policy_manage(
+async def test_attempt_review_needs_view_all_not_workplace_assign(
     client: AsyncClient, tenant: tuple[dict[str, str], UUID]
 ) -> None:
     admin, company_id = tenant
@@ -575,7 +575,7 @@ async def test_attempt_review_needs_view_all_not_policy_manage(
     await _punch(client, me, location=fix(north(900)))
 
     config_only, _ = await _create_permission_scoped_user(
-        company_id=company_id, permission_codes=[ATTENDANCE_POLICY_MANAGE]
+        company_id=company_id, permission_codes=[ATTENDANCE_WORKPLACE_ASSIGN]
     )
     reviewer, _ = await _create_permission_scoped_user(
         company_id=company_id, permission_codes=[ATTENDANCE_VIEW_ALL]

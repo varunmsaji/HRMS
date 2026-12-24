@@ -76,7 +76,7 @@ class _Gateway implements LocationGateway {
   Future<void> openLocationSettings() async {}
 }
 
-Future<FakeApiClient> _pump(WidgetTester tester, {List<String> permissions = const [attendancePolicyManage, attendanceViewAll, orgBranchManage], List<Map<String, dynamic>> auths = const [], LocationGateway? gateway}) async {
+Future<FakeApiClient> _pump(WidgetTester tester, {List<String> permissions = const [attendanceWorkplaceAssign, attendanceViewAll, orgBranchManage], List<Map<String, dynamic>> auths = const [], LocationGateway? gateway}) async {
   tester.view.physicalSize = const Size(600, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -210,7 +210,7 @@ void main() {
   });
 
   testWidgets('without branch permission there is no switch', (tester) async {
-    await _pump(tester, permissions: const [attendancePolicyManage]);
+    await _pump(tester, permissions: const [attendanceWorkplaceAssign]);
     expect(find.byKey(const ValueKey('workplace_active:b-2')), findsNothing);
   });
 
@@ -241,7 +241,7 @@ void main() {
   }
 
   testWidgets('without branch permission the location cannot be changed here', (tester) async {
-    await _pump(tester, permissions: const [attendancePolicyManage]);
+    await _pump(tester, permissions: const [attendanceWorkplaceAssign]);
     expect(find.text('Use my current location'), findsNothing);
     expect(find.text('Edit branch'), findsNothing);
   });
@@ -254,7 +254,7 @@ void main() {
   });
 
   testWidgets('configure-only access is not asked for attempts', (tester) async {
-    final api = await _pump(tester, permissions: const [attendancePolicyManage]);
+    final api = await _pump(tester, permissions: const [attendanceWorkplaceAssign]);
     expect(find.text('Location attempts'), findsNothing);
     expect(api.listCalls.map((c) => c.path), isNot(contains('/attendance/geofence-attempts')));
   });
@@ -267,7 +267,7 @@ void main() {
 
   test('it is in the menu for those who can use it', () {
     List<String> routes(List<String> p) => [for (final g in visibleNavGroups(p)) for (final e in g.items) e.route];
-    expect(routes(const [attendancePolicyManage]), contains('/app/attendance-geofences'));
+    expect(routes(const [attendanceWorkplaceAssign]), contains('/app/attendance-geofences'));
     expect(routes(const [attendanceViewAll]), contains('/app/attendance-geofences'));
     expect(routes(const [attendanceView]), isNot(contains('/app/attendance-geofences')));
   });

@@ -67,7 +67,7 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
 
   GeofenceRepository get _repo => ref.read(geofenceRepositoryProvider);
   List<String> get _permissions => ref.read(authControllerProvider).user?.permissions ?? const [];
-  bool get _canConfigure => _permissions.contains(attendancePolicyManage);
+  bool get _canConfigure => _permissions.contains(attendanceWorkplaceAssign);
   bool get _canReview => _permissions.contains(attendanceViewAll);
 
   @override
@@ -267,7 +267,7 @@ class _GeofencesScreenState extends ConsumerState<GeofencesScreen> {
           title: const Text('Workplace Geofences', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
           bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
         ),
-        body: const StateMessage(icon: Icons.location_off_outlined, title: 'No access', message: 'You need the attendance policy or attendance view-all permission to manage workplace geofences.'),
+        body: const StateMessage(icon: Icons.location_off_outlined, title: 'No access', message: 'You need permission to assign workplaces or to view all attendance.'),
       );
     }
     final muted = TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant);

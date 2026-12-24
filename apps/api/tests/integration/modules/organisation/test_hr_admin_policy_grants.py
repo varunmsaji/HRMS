@@ -32,6 +32,8 @@ _MIGRATION = (
     / "alembic/versions/20261026090000_hr_admin_attendance_onboarding_grants.py"
 )
 _PUNCH_MIGRATION = _MIGRATION.with_name("20261223090000_hr_admin_punch_on_behalf.py")
+_WORKPLACE_MIGRATION = _MIGRATION.with_name("20261225090000_workplace_assign_permission.py")
+WORKPLACE_ASSIGN = "ATTENDANCE.WORKPLACE_ASSIGN"
 PUNCH_GRANTS = {"ATTENDANCE.PUNCH_ON_BEHALF", "ATTENDANCE.REGULARIZATION_REQUEST_ON_BEHALF"}
 NEW_GRANTS = {
     "ATTENDANCE.VIEW",
@@ -188,6 +190,55 @@ async def test_hr_admin_punch_grants_for_new_and_existing_tenants(
         assert {r: await _role_grants(company_id, r) for r in others} == others
     finally:
         await _run("upgrade", _PUNCH_MIGRATION)
+        await teardown(tenant)
+
+
+async def test_workplace_assign_grants_for_new_and_existing_tenants(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """A role that could assign workplaces through `POLICY_MANAGE` keeps the ability, at its own
+    scope; HR_ADMIN gains it; nobody else does; nobody gains `POLICY_MANAGE`."""
+    tenant, company_id = await _new_tenant(client)
+    roles = ("COMPANY_ADMIN", "HR_ADMIN", "REPORTING_MANAGER", "BRANCH_MANAGER", "EMPLOYEE")
+    try:
+        async with get_session_factory()() as session:
+            await set_rls_company_id(session, str(company_id))
+            await session.execute(
+                text(
+                    "INSERT INTO role (id, company_id, code, name, is_system, updated_at) "
+                    "VALUES (gen_random_uuid(), :c, 'POLICY_CLERK', 'Policy clerk', false, now())"
+                ),
+                {"c": str(company_id)},
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO role_permission (role_id, permission_id, data_scope) "
+                    "SELECT r.id, p.id, 'BRANCH' FROM role r, permission p WHERE r.company_id = :c "
+                    "AND r.code = 'POLICY_CLERK' AND p.code = 'ATTENDANCE.POLICY_MANAGE'"
+                ),
+                {"c": str(company_id)},
+            )
+            await session.commit()
+        new = {r: await _role_grants(company_id, r) for r in roles}
+        assert {r: g.get(WORKPLACE_ASSIGN) for r, g in new.items()} == {
+            "COMPANY_ADMIN": "COMPANY",
+            "HR_ADMIN": "COMPANY",
+            "REPORTING_MANAGER": None,
+            "BRANCH_MANAGER": None,
+            "EMPLOYEE": None,
+        }
+
+        await _run("downgrade", _WORKPLACE_MIGRATION)
+        assert WORKPLACE_ASSIGN not in await _role_grants(company_id, "COMPANY_ADMIN")
+        await _run("upgrade", _WORKPLACE_MIGRATION)
+        await _run("upgrade", _WORKPLACE_MIGRATION)  # idempotent
+        assert {r: await _role_grants(company_id, r) for r in roles} == new
+        assert await _role_grants(company_id, "POLICY_CLERK") == {
+            "ATTENDANCE.POLICY_MANAGE": "BRANCH",
+            WORKPLACE_ASSIGN: "BRANCH",
+        }
+    finally:
+        await _run("upgrade", _WORKPLACE_MIGRATION)
         await teardown(tenant)
 
 

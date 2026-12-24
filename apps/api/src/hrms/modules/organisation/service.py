@@ -494,6 +494,7 @@ class OrganisationService:
             ATTENDANCE_REGULARIZATION_REQUEST_ON_BEHALF,
             ATTENDANCE_VIEW,
             ATTENDANCE_VIEW_ALL,
+            ATTENDANCE_WORKPLACE_ASSIGN,
         )
 
         attendance_permission_rows = [
@@ -699,6 +700,8 @@ class OrganisationService:
             # HR adds a missing punch and raises a correction for a wrong one.
             attendance_permission_by_code[ATTENDANCE_PUNCH_ON_BEHALF],
             attendance_permission_by_code[ATTENDANCE_REGULARIZATION_REQUEST_ON_BEHALF],
+            # HR decides which approved sites their employees may punch at.
+            attendance_permission_by_code[ATTENDANCE_WORKPLACE_ASSIGN],
             leave_permission_by_code[LEAVE_APPLICATION_APPROVE],
             leave_permission_by_code[LEAVE_APPLICATION_CANCEL_APPROVED],
             # Decision 12 - normal company-level Leave administration: see every application and
