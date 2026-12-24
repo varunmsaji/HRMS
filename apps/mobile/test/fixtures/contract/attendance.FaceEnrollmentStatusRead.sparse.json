@@ -1,7 +1,9 @@
 {
+ "attempts_remaining": null,
  "company_requires_enrollment": true,
  "enrollment_state": "x",
  "face_verification_required": true,
+ "max_attempts": null,
  "open_window": null,
  "profile": null
 }

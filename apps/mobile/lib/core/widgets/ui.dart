@@ -479,11 +479,11 @@ class HeroCard extends StatelessWidget {
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(12),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppBrand.navy, Color(0xFF1E3A8A)],
+          colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
         ),
       ),
       child: child,

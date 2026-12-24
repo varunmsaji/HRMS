@@ -6,7 +6,7 @@ enum AuthStatus { loading, authenticated, unauthenticated }
 
 /// Mirrors `apps/web/src/lib/auth/auth-context.tsx`'s `AuthState`.
 class AuthState {
-  const AuthState({required this.status, this.session, this.user, this.sessionExpired = false, this.expiredUserId});
+  const AuthState({required this.status, this.session, this.user, this.sessionExpired = false, this.expiredUserId, this.profileLoadFailed = false});
 
   final AuthStatus status;
   final StoredSession? session;
@@ -18,6 +18,11 @@ class AuthState {
 
   /// Who was signed in when the session expired, so only that person is sent back to their screen.
   final String? expiredUserId;
+
+  /// Signed in, but loading the profile (`/auth/me`) failed for a reason other than the session
+  /// ending (no signal, a slow server). The app cannot pick a landing page or a theme without the
+  /// profile, so the router shows a retry screen instead (MOB-003).
+  final bool profileLoadFailed;
 
   static const initial = AuthState(status: AuthStatus.loading);
 }

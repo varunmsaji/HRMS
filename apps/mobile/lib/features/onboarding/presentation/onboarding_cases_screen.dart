@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
-import '../../../core/widgets/ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/diagnostics/app_diagnostics.dart';
 import '../../../core/forms/choice_sources.dart';
 import '../../../core/forms/spec_form_screen.dart';
+import '../../../core/icons/app_icon.dart';
+import '../../../core/icons/app_icon_widget.dart';
 import '../../../core/providers.dart';
 import '../../../core/widgets/async_list_screen.dart';
+import '../../../core/widgets/stitch_widgets.dart';
+import '../../../core/widgets/ui.dart';
 import '../data/onboarding_repository.dart';
-import '../domain/onboarding_invitation.dart';
 import '../domain/onboarding_form_spec.dart';
+import '../domain/onboarding_invitation.dart';
 import 'onboarding_case_detail_screen.dart';
-import '../../../core/diagnostics/app_diagnostics.dart';
 
 final onboardingRepositoryProvider = Provider<OnboardingRepository>((ref) => OnboardingRepository(ref.watch(apiClientProvider)));
 
@@ -58,14 +61,23 @@ class _OnboardingCasesScreenState extends ConsumerState<OnboardingCasesScreen> {
           for (final (label, status) in onboardingStatusTabs)
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(counts == null ? label : '$label (${status == null ? counts.total : counts.byStatus[status] ?? 0})'),
-                selected: _status == status,
-                onSelected: (_) {
-                  setState(() => _status = status);
-                  _reload();
-                },
-              ),
+              child: Builder(builder: (context) {
+                final selected = _status == status;
+                return ChoiceChip(
+                  label: Text(counts == null ? label : '$label (${status == null ? counts.total : counts.byStatus[status] ?? 0})'),
+                  selected: selected,
+                  showCheckmark: false,
+                  shape: const StadiumBorder(),
+                  backgroundColor: Colors.white,
+                  selectedColor: const Color(0xFFEFF6FF),
+                  side: BorderSide(color: selected ? Sp.primary : const Color(0xFFE4E7EB)),
+                  labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: selected ? Sp.primary : Sp.ink),
+                  onSelected: (_) {
+                    setState(() => _status = status);
+                    _reload();
+                  },
+                );
+              }),
             ),
         ],
       ),
@@ -102,15 +114,40 @@ class _OnboardingCasesScreenState extends ConsumerState<OnboardingCasesScreen> {
       onCreate: _openWizard,
       emptyLabel: 'No onboarding cases yet.',
       searchText: (c) => '${c.candidateName} ${c.personalEmail} ${c.status}',
-      itemBuilder: (context, onboardingCase) => ListRowCard(
-        title: onboardingCase.candidateName,
-        subtitle: onboardingCase.personalEmail,
-        leading: InitialsAvatar(name: onboardingCase.candidateName),
-        trailing: StatusChip.status(onboardingCase.status),
-        onTap: () async {
-          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => OnboardingCaseDetailScreen(caseSummary: onboardingCase)));
-          _reload();
-        },
+      itemBuilder: (context, onboardingCase) => Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE4E7EB))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () async {
+            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => OnboardingCaseDetailScreen(caseSummary: onboardingCase)));
+            _reload();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(color: Color(0xFFEFF6FF), shape: BoxShape.circle),
+                child: Text(initialsOf(onboardingCase.candidateName), style: const TextStyle(color: Sp.primary, fontWeight: FontWeight.w700, fontSize: 14)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(onboardingCase.candidateName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Sp.ink)),
+                  const SizedBox(height: 2),
+                  Text(onboardingCase.personalEmail, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Sp.slate500)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              StatusChip.status(onboardingCase.status),
+              const SizedBox(width: 4),
+              const AppIconView(AppIcon.chevronRight, color: Sp.slate400),
+            ]),
+          ),
+        ),
       ),
     );
   }

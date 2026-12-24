@@ -127,8 +127,8 @@ void main() {
       await _pump(tester);
       await tester.tap(find.bySemanticsLabel(RegExp(r'^Monday, 9 November 2026')));
       await tester.pumpAndSettle();
-      expect(find.text('Monday, 9 November 2026'), findsOneWidget);
-      expect(find.text('Holiday'), findsOneWidget);
+      expect(find.text('Monday, Nov 9, 2026'), findsOneWidget);
+      expect(find.text('Public Holiday'), findsOneWidget);
       expect(find.text('Founders Day'), findsOneWidget);
     });
 

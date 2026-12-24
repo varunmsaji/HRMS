@@ -1,4 +1,8 @@
+import 'stitch_widgets.dart';
 import 'package:flutter/material.dart';
+import '../icons/app_icon.dart';
+import '../icons/app_icon_set.dart';
+import '../icons/app_icon_widget.dart';
 
 import '../api/api_error.dart';
 import 'ui.dart';
@@ -85,7 +89,7 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
     } else if (_error != null) {
       final forbidden = _error!.status == 403;
       body = StateMessage(
-        icon: forbidden ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
+        icon: forbidden ? AppIcon.accessDenied.data() : AppIcon.loadError.data(),
         tone: forbidden ? Tone.warning : Tone.danger,
         title: forbidden ? 'No access' : 'Couldn\'t load this',
         message: forbidden ? 'You do not have permission to view this.' : describeApiError(_error!),
@@ -94,7 +98,7 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
       );
     } else if (visible.isEmpty) {
       body = StateMessage(
-        icon: query.isEmpty ? Icons.inbox_outlined : Icons.search_off_rounded,
+        icon: query.isEmpty ? AppIcon.emptyList.data() : AppIcon.noResults.data(),
         title: query.isEmpty ? widget.emptyLabel : 'No matches',
         message: query.isEmpty
             ? (widget.onCreate != null ? 'Tap "${widget.createLabel ?? 'New'}" to add the first one.' : null)
@@ -110,7 +114,13 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title), actions: widget.actions),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+        actions: widget.actions,
+      ),
       body: Column(
         children: [
           if (widget.header != null) widget.header!,
@@ -122,11 +132,12 @@ class AsyncListScreenState<T> extends State<AsyncListScreen<T>> {
           Expanded(child: RefreshIndicator(onRefresh: reload, child: body)),
         ],
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: widget.onCreate == null
           ? null
-          : FloatingActionButton.extended(
+          : StitchFab(
               onPressed: widget.onCreate,
-              icon: const Icon(Icons.add_rounded),
+              icon: const AppIconView(AppIcon.add),
               label: Text(widget.createLabel ?? 'New'),
             ),
     );
@@ -142,14 +153,13 @@ class _RowShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (child is AppCard || child is ListRowCard) return child;
-    final scheme = Theme.of(context).colorScheme;
+    if (child is AppCard || child is ListRowCard || child is Material || child is SpCard) return child;
     return Material(
-      color: scheme.brightness == Brightness.dark ? scheme.surfaceContainer : scheme.surfaceContainerLowest,
+      color: Colors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE4E7EB)),
       ),
       child: child,
     );

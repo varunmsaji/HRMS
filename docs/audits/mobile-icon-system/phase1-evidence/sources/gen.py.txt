@@ -1,0 +1,75 @@
+import os
+# AppIcon (from apps/mobile/lib/core/icons) -> Material (current), Phosphor name, Lucide name, fill-capable
+T=[
+('home','Icons.home_outlined','Icons.home_rounded','house','house',1),
+('attendance','Icons.schedule_outlined','Icons.schedule_rounded','clock','clock',1),
+('leave','Icons.event_available_outlined','Icons.event_available_rounded','calendarCheck','calendarCheck',1),
+('payslips','Icons.receipt_long_outlined','Icons.receipt_long_rounded','receipt','receipt',1),
+('more','Icons.more_horiz_rounded','Icons.more_horiz_rounded','dotsThree','ellipsis',0),
+('approvals','Icons.inbox_outlined','Icons.inbox_outlined','tray','inbox',0),
+('employees','Icons.people_outline','Icons.people_outline','users','users',1),
+('teamAttendance','Icons.groups_outlined','Icons.groups_outlined','usersThree','usersRound',1),
+('shiftRosters','Icons.calendar_view_week_outlined','Icons.calendar_view_week_outlined','calendarDots','calendarRange',1),
+('shiftSwaps','Icons.swap_horiz_rounded','Icons.swap_horiz_rounded','arrowsLeftRight','arrowLeftRight',0),
+('payroll','Icons.payments_outlined','Icons.payments_outlined','money','banknote',1),
+('attendanceInsights','Icons.insights_outlined','Icons.insights_outlined','chartLineUp','chartLine',0),
+('companyProfile','Icons.apartment_outlined','Icons.apartment_outlined','buildingApartment','building2',1),
+('users','Icons.manage_accounts_outlined','Icons.manage_accounts_outlined','userGear','userCog',1),
+('setup','Icons.settings_outlined','Icons.settings_outlined','gear','settings',1),
+('geofences','Icons.location_on_outlined','Icons.location_on_outlined','mapPin','mapPin',1),
+('notifications','Icons.notifications_none_rounded','Icons.notifications_rounded','bell','bell',1),
+('statusSuccess','Icons.check_circle_outline_rounded','Icons.check_circle_rounded','checkCircle','circleCheck',1),
+('statusWarning','Icons.warning_amber_rounded','Icons.warning_rounded','warning','triangleAlert',1),
+('statusDanger','Icons.cancel_outlined','Icons.cancel_rounded','xCircle','circleX',1),
+('statusError','Icons.error_outline_rounded','Icons.error_rounded','warningCircle','circleAlert',1),
+('statusNeutral','Icons.remove_rounded','Icons.remove_rounded','minus','minus',0),
+('statusHoliday','Icons.circle_outlined','Icons.circle','circle','circle',1),
+('add','Icons.add_rounded','Icons.add_rounded','plus','plus',0),
+('edit','Icons.edit_outlined','Icons.edit_rounded','pencilSimple','pencil',1),
+('delete','Icons.delete_outline_rounded','Icons.delete_rounded','trash','trash2',1),
+('search','Icons.search_rounded','Icons.search_rounded','magnifyingGlass','search',0),
+('chevronRight','Icons.chevron_right_rounded','Icons.chevron_right_rounded','caretRight','chevronRight',0),
+]
+nav=['home','attendance','leave','payslips','more']
+def wr(p,s):
+    os.makedirs(os.path.dirname(p),exist_ok=True);open(p,'w').write(s)
+names=[t[0] for t in T]
+# ---- shared compare data (all three libs) for cmp project
+cmp="import 'package:flutter/material.dart';\nimport 'package:lucide_icons_flutter/lucide_icons_weights.dart';\nimport 'package:phosphor_flutter/phosphor_flutter.dart';\n\nclass Row_ { const Row_(this.name, this.mat, this.matFill, this.phR, this.phF, this.phD, this.luc, this.lucBold, this.fillCapable); final String name; final IconData mat, matFill, phR, phF, luc, lucBold; final IconData phD; final bool fillCapable; }\nconst rows = <Row_>[\n"
+for n,m,mf,p,l,f in T:
+    cmp+=f"  Row_('{n}', {m}, {mf}, PhosphorIconsRegular.{p}, PhosphorIconsFill.{p}, PhosphorIconsDuotone.{p}, LucideIcons400.{l}, LucideIcons600.{l}, {'true' if f else 'false'}),\n"
+cmp+="];\n"
+wr('cmp/lib/rows.dart',cmp)
+# ---- size apps: each uses a const list so the tree-shaker sees every glyph
+def app(imports, items, extra=''):
+    return f"""import 'package:flutter/material.dart';
+{imports}
+const _icons = <IconData>[
+{items}];
+void main() => runApp(const MaterialApp(home: Scaffold(body: _Grid())));
+class _Grid extends StatelessWidget {{
+  const _Grid();
+  @override
+  Widget build(BuildContext context) => Wrap(children: [for (final i in _icons) Padding(padding: const EdgeInsets.all(6), child: Icon(i, size: 24))]);
+}}
+"""
+mat=''.join(f"  {m},\n  {mf},\n" if m!=mf else f"  {m},\n" for n,m,mf,p,l,f in T)
+wr('base/lib/main.dart',app('',mat))
+def phos_items(styles):
+    s=''
+    for n,m,mf,p,l,f in T:
+        s+=f"  PhosphorIconsRegular.{p},\n"
+        if 'F' in styles and (f or n in ('statusNeutral',)): s+=f"  PhosphorIconsFill.{p},\n"
+    return s
+wr('phos/lib/main_full.dart',app("import 'package:phosphor_flutter/phosphor_flutter.dart';\n",''.join(f"  PhosphorIconsRegular.{p},\n  PhosphorIconsFill.{p},\n  PhosphorIconsDuotone.{p},\n" for n,m,mf,p,l,f in T)))
+# lean: Regular all, Fill only for nav+status, Duotone only for 4 hero
+fillset={'home','attendance','leave','payslips','statusSuccess','statusWarning','statusDanger','statusError','notifications'}
+duo={'attendance','statusSuccess','statusError','approvals'}
+lean=''
+for n,m,mf,p,l,f in T:
+    lean+=f"  PhosphorIconsRegular.{p},\n"
+    if n in fillset: lean+=f"  PhosphorIconsFill.{p},\n"
+    if n in duo: lean+=f"  PhosphorIconsDuotone.{p},\n"
+wr('phos/lib/main_lean.dart',app("import 'package:phosphor_flutter/phosphor_flutter.dart';\n",lean))
+wr('lucide/lib/main_full.dart',app("import 'package:lucide_icons_flutter/lucide_icons_weights.dart';\n",''.join(f"  LucideIcons400.{l},\n  LucideIcons600.{l},\n" for n,m,mf,p,l,f in T)))
+wr('lucide/lib/main_lean.dart',app("import 'package:lucide_icons_flutter/lucide_icons_weights.dart';\n",''.join(f"  LucideIcons400.{l},\n" for n,m,mf,p,l,f in T)))

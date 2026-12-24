@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_error.dart';
 import '../../../core/format.dart';
 import '../../../core/providers.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../domain/payroll_resources.dart';
 import 'structure_lines_editor.dart';
 
@@ -334,7 +335,7 @@ class _SalarySetupScreenState extends ConsumerState<SalarySetupScreen> {
       final breakup = _preview?['breakup'] as Rec?;
       final shownError = _shownError;
       const dense = InputDecoration(isDense: true, border: OutlineInputBorder());
-      final border = BoxDecoration(border: Border.all(color: scheme.outlineVariant), borderRadius: BorderRadius.circular(12));
+      final border = BoxDecoration(color: Colors.white, border: Border.all(color: const Color(0xFFE4E7EB)), borderRadius: BorderRadius.circular(12));
       body = ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
@@ -463,7 +464,15 @@ class _SalarySetupScreenState extends ConsumerState<SalarySetupScreen> {
         ],
       );
     }
-    return Scaffold(appBar: AppBar(title: const Text('Salary setup')), body: body);
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Salary setup', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+      ),
+      body: body,
+    );
   }
 }
 

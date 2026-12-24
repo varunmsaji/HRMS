@@ -35,7 +35,7 @@ class _Repo implements AttendanceRepository {
   Future<List<AttendanceDay>> listAttendanceDays({String? employeeId, required String dateFrom, required String dateTo, String? attendanceStatus}) async => [];
 
   @override
-  Future<void> punchMe({
+  Future<String?> punchMe({
     required String direction,
     String? reference,
     String? idempotencyKey,
@@ -45,6 +45,7 @@ class _Repo implements AttendanceRepository {
     punches.add((direction: direction, key: idempotencyKey, location: location, error: locationError));
     final answer = answers.isEmpty ? null : answers.removeAt(0);
     if (answer != null) throw answer;
+    return null;
   }
 
   @override

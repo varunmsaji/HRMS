@@ -80,7 +80,7 @@ String? scheduleCaption(AttendanceDay? day, String zone, {bool compact = false})
   final start = day?.raw['scheduled_start'] as String?;
   final end = day?.raw['scheduled_end'] as String?;
   if (start == null || end == null) return null;
-  if (compact) return 'Shift ${formatClock24(start, zone)} – ${formatClock24(end, zone)}';
+  if (compact) return 'Shift ${formatClockTime(start, zone, withZone: false)} – ${formatClockTime(end, zone, withZone: false)}';
   final zoneText = ' ${zoneLabel(zone)}';
   final s = formatClockTime(start, zone);
   final e = formatClockTime(end, zone);
@@ -139,10 +139,10 @@ class TodayStatusPanel extends StatelessWidget {
       _ => null,
     };
     final large = MediaQuery.textScalerOf(context).scale(16) / 16 >= 1.4;
-    final firstIn = (day != null && state.showRowStatus && day.actualFirstIn != null) ? formatClock24(day.actualFirstIn, day.timezone) : null;
+    final firstIn = (day != null && state.showRowStatus && day.actualFirstIn != null) ? formatClockTime(day.actualFirstIn, day.timezone, withZone: false) : null;
 
     if (hero && firstIn != null) {
-      final lastOut = (day != null && state.showRowStatus && day.actualLastOut != null) ? formatClock24(day.actualLastOut, day.timezone) : null;
+      final lastOut = (day != null && state.showRowStatus && day.actualLastOut != null) ? formatClockTime(day.actualLastOut, day.timezone, withZone: false) : null;
       final worked = (day != null && state.showWorked && day.workedMinutes != null) ? formatMinutes(day.workedMinutes) : null;
       return _shell(
         t,

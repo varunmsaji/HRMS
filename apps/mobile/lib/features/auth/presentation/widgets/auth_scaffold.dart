@@ -238,11 +238,11 @@ class _TrustFooter extends StatelessWidget {
           children: [
             Icon(Icons.verified_user_outlined, size: 14, color: theme.colorScheme.onSurfaceVariant),
             const SizedBox(width: 6),
-            Flexible(child: Text('Protected by enterprise grade 256-bit encryption', style: muted)),
+            Flexible(child: Text('Secured with 256-bit encryption', style: muted)),
           ],
         ),
         const SizedBox(height: 4),
-        Text('© ${DateTime.now().year} Krewoxa. All rights reserved.', style: muted, textAlign: TextAlign.center),
+        Text('© ${DateTime.now().year} Krewoxa', style: muted?.copyWith(fontSize: 12, color: const Color(0xFF94A3B8)), textAlign: TextAlign.center),
       ],
     );
   }

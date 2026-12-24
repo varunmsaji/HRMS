@@ -438,7 +438,7 @@ class _ShiftCard extends StatelessWidget {
             for (final p in cell.people)
               Chip(
                 visualDensity: VisualDensity.compact,
-                avatar: CircleAvatar(radius: 11, child: Text(p.initials, style: const TextStyle(fontSize: 10))),
+                avatar: CircleAvatar(radius: 11, child: Text(p.initials, style: const TextStyle(fontSize: 11))),
                 label: Text(p.name),
               ),
             if (cell.hidden > 0) Chip(visualDensity: VisualDensity.compact, label: Text('+${cell.hidden} more')),

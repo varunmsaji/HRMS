@@ -44,6 +44,9 @@ class ClientErrorReport(BaseModel):
     error_class: str = Field(max_length=120)
     frames: list[str] = Field(default_factory=list, max_length=5)
     path: str | None = Field(default=None, max_length=200)
+    #: The API call that failed, if the failure came from one (`POST`, `/punches`).
+    method: str | None = Field(default=None, max_length=8)
+    api_path: str | None = Field(default=None, max_length=200)
     request_id: str | None = Field(default=None, max_length=64)
     reference: str | None = Field(default=None, max_length=24)
     status: int | None = Field(default=None, ge=0, le=599)
@@ -69,6 +72,8 @@ async def report_client_error(body: ClientErrorReport) -> Response:
         # The page path can carry a bearer token (`/reset-password/<token>`); mask it like every
         # other logged path.
         page_path=redact_path(body.path) if body.path else None,
+        api_method=body.method,
+        api_path=redact_path(body.api_path) if body.api_path else None,
         client_request_id=body.request_id,
         reference=body.reference,
         http_status=body.status,

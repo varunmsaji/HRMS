@@ -8,7 +8,6 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/api/api_error.dart';
 import '../../../core/auth/permissions.dart';
 import '../../../core/format.dart';
-import '../../../core/theme/app_theme.dart' show AppBrand;
 import '../../../core/widgets/ui.dart';
 import '../../auth/presentation/widgets/auth_form_field.dart';
 import '../../auth/state/auth_controller.dart';
@@ -318,7 +317,7 @@ class _PayRunDetailScreenState extends ConsumerState<PayRunDetailScreen> {
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
-                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [AppBrand.navy, Color(0xFF1E3A8A)]),
+                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)]),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [

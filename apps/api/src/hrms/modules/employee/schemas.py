@@ -247,6 +247,7 @@ class EmployeeRead(BaseModel):
     status: str
     custom_fields: dict[str, Any] | None
     is_active: bool
+    scheduled_deactivation_date: date | None = None
     version: int
     created_at: str
     updated_at: str
@@ -309,6 +310,7 @@ def employee_to_read(employee: "Employee", employment: "Employment | None" = Non
         status=employee.status,
         custom_fields=employee.custom_fields,
         is_active=employee.is_active,
+        scheduled_deactivation_date=employee.scheduled_deactivation_date,
         version=employee.version,
         created_at=_format_timestamp(employee.created_at) or "",
         updated_at=_format_timestamp(employee.updated_at) or "",

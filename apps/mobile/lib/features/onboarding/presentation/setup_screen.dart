@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/api/api_error.dart';
 import '../data/onboarding_repository.dart' show SetupChecklist;
 import 'onboarding_cases_screen.dart' show onboardingRepositoryProvider;
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 
@@ -96,7 +97,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     final next = _currentStep == null ? null : setupStepDestinations[_currentStep];
     final nextLabel = _steps.where((s) => s.code == _currentStep).map((s) => s.label).firstOrNull;
     return Scaffold(
-      appBar: AppBar(title: const Text('Company setup')),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Company setup', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+      ),
       body: _loading
           ? const ListSkeleton()
           : _error != null
@@ -131,9 +137,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                       if (!complete && next != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
-                          child: AppCard(
+                          child: SpCard(
+                            padding: const EdgeInsets.all(16),
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              const Text('Next step', style: TextStyle(fontWeight: FontWeight.w700)),
+                              const Text('Next step', style: TextStyle(fontWeight: FontWeight.w700, color: Sp.ink)),
                               const SizedBox(height: 4),
                               Text('Finish setting up “${nextLabel ?? _currentStep}” to keep onboarding moving.', style: TextStyle(color: scheme.onSurfaceVariant)),
                               const SizedBox(height: 12),

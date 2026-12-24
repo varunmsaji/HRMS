@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/icons/app_icon.dart';
+import '../../../core/icons/app_icon_widget.dart';
 import '../../../core/time.dart' show relativeTime;
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/state/auth_controller.dart';
 import '../data/approvals_repository.dart';
@@ -30,6 +33,7 @@ class ApprovalsScreen extends ConsumerStatefulWidget {
 class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
   List<ApprovalQueue>? _queues;
   bool _loading = true;
+  ApprovalKind? _kind;
 
   @override
   void initState() {
@@ -81,15 +85,51 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
                 padding: EdgeInsets.only(top: 48),
                 child: StateMessage(icon: Icons.task_alt_rounded, tone: Tone.success, title: 'You\'re all caught up', message: 'Nothing is waiting for your decision.'),
               )
-            else
-              for (final q in queues) ...[
-                if (q.failed || q.total > 0) _Section(queue: q, onOpen: _open, onRetry: _load),
-              ],
+            else ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Row(children: [
+                  for (final q in queues.where((q) => q.failed || q.total > 0))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Builder(builder: (context) {
+                        final selected = (_kind ?? queues.firstWhere((x) => x.failed || x.total > 0).kind) == q.kind;
+                        return ChoiceChip(
+                          label: Text('${_kindTitle(q.kind)}${q.failed ? '' : ' (${q.total})'}'),
+                          selected: selected,
+                          showCheckmark: false,
+                          shape: const StadiumBorder(),
+                          backgroundColor: Colors.white,
+                          selectedColor: const Color(0xFFEFF6FF),
+                          side: BorderSide(color: selected ? Sp.primary : const Color(0xFFE4E7EB)),
+                          labelStyle: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: selected ? Sp.primary : Sp.ink,
+                          ),
+                          onSelected: (_) => setState(() => _kind = q.kind),
+                        );
+                      }),
+                    ),
+                ]),
+              ),
+              for (final q in queues.where((q) => (q.failed || q.total > 0) && q.kind == (_kind ?? queues.firstWhere((x) => x.failed || x.total > 0).kind)))
+                _Section(queue: q, onOpen: _open, onRetry: _load),
+            ],
           ],
         ),
       );
     }
-    return Scaffold(appBar: AppBar(title: const Text('Approvals')), body: body);
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Approvals', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+      ),
+      body: body,
+    );
   }
 }
 
@@ -123,22 +163,29 @@ class _Section extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Icon(_kindIcon(queue.kind), size: 20, color: theme.colorScheme.primary),
+          Icon(_kindIcon(queue.kind), size: 20, color: Sp.primary),
           const SizedBox(width: 8),
           Expanded(
             child: Semantics(
               header: true,
               child: Text(
                 queue.failed ? _kindTitle(queue.kind) : '${_kindTitle(queue.kind)} · ${queue.total}',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: Sp.ink),
               ),
             ),
           ),
-          if (!queue.failed) TextButton(onPressed: () => onOpen(listRouteFor(queue.kind)), child: const Text('See all')),
+          if (!queue.failed)
+            TextButton(
+              onPressed: () => onOpen(listRouteFor(queue.kind)),
+              style: TextButton.styleFrom(foregroundColor: Sp.primary),
+              child: const Text('See all', style: TextStyle(fontWeight: FontWeight.w600)),
+            ),
         ]),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         if (queue.failed)
-          AppCard(
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE4E7EB))),
             child: Row(children: [
               Expanded(child: Text('Couldn\'t load these requests.', style: TextStyle(color: muted))),
               TextButton(onPressed: onRetry, child: const Text('Try again')),
@@ -148,11 +195,45 @@ class _Section extends StatelessWidget {
           for (final item in queue.items)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: ListRowCard(
-                leading: InitialsAvatar(name: item.name ?? item.title),
-                title: item.name == null || item.name!.isEmpty ? item.title : '${item.name} · ${item.title}',
-                subtitle: [item.subtitle, if (item.at.isNotEmpty) relativeTime(item.at)].where((s) => s.isNotEmpty).join(' · '),
-                onTap: () => onOpen(item.route),
+              child: Material(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE4E7EB))),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onOpen(item.route),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(color: Color(0xFFEFF6FF), shape: BoxShape.circle),
+                        child: Text(initialsOf(item.name ?? item.title), style: const TextStyle(color: Sp.primary, fontWeight: FontWeight.w700, fontSize: 14)),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(
+                            item.name == null || item.name!.isEmpty ? item.title : '${item.name} · ${item.title}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Sp.ink),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [item.subtitle, if (item.at.isNotEmpty) relativeTime(item.at)].where((s) => s.isNotEmpty).join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, color: Sp.slate500),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(width: 8),
+                      const AppIconView(AppIcon.chevronRight, color: Sp.slate400),
+                    ]),
+                  ),
+                ),
               ),
             ),
           if (queue.total > shown && shown > 0)

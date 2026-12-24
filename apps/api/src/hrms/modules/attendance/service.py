@@ -3086,6 +3086,9 @@ class PunchService:
         await _ensure_employee_visible(
             self._session, company_id, employee_id, scope, caller_employee_id
         )
+        if requested_punch_time is not None:
+            # Only an on-behalf punch carries a chosen time, so nobody may name themselves on it.
+            _ensure_not_self_entry(employee_id, caller_employee_id)
         # Every punch writer takes the employee's punch-write lock, so HR's "no punch on this day
         # yet" check in `record_manual_days` holds until it commits against an ordinary punch too
         # (review finding on PR 61). It is re-entrant: a day entry already holds it for each of its
@@ -3174,10 +3177,13 @@ class PunchService:
         )
         await _ensure_punch_date_open(self._session, company_id, employee_id, punch_time)
         punch_id = uuid4()
+        workplace = geofence.punched_at if geofence is not None else None
         data = {
             "id": punch_id,
             "company_id": company_id,
             "employee_id": employee_id,
+            "workplace_branch_id": workplace[0] if workplace else None,
+            "workplace_name": workplace[1] if workplace else None,
             "punch_time": punch_time,
             "direction": direction,
             # F-11 — server-assigned from the authenticated route, never a request field. There
@@ -3990,7 +3996,7 @@ class _ExistingPunchesError(ConflictError):
 
 
 class _SelfEntryNotAllowedError(PermissionDeniedError):
-    """Internal to manual day entry; surfaces only as a `BLOCKED` line."""
+    """A 403 on the single on-behalf punch; a `BLOCKED` line in manual day entry."""
 
     code = "SELF_ENTRY_NOT_ALLOWED"
 
@@ -4002,8 +4008,7 @@ class _SelfEntryNotAllowedError(PermissionDeniedError):
 
 def _ensure_not_self_entry(employee_id: UUID, caller_employee_id: UUID | None) -> None:
     """Separation of duties: HR backdating their own attendance is the case this whole path most
-    needs to prevent, so it is refused even though the caller holds the permission. (The single
-    on-behalf punch still accepts self; tightening that is a separate decision.)"""
+    needs to prevent, so it is refused even though the caller holds the permission."""
     if caller_employee_id is not None and employee_id == caller_employee_id:
         raise _SelfEntryNotAllowedError()
 

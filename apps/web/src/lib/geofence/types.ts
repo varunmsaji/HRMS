@@ -11,12 +11,80 @@ export interface GeofenceWorkplace {
   authorized_employee_count: number;
 }
 
+/** Decided by the server from the company's date, so the browser never works out "today". */
+export type WorkplaceStatus = "ACTIVE" | "UPCOMING" | "EXPIRED";
+
 export interface WorkplaceAuthorization {
   id: string;
   employee_id: string;
   branch_id: string;
+  /** Inclusive company dates (YYYY-MM-DD); null = no start / no end. */
+  effective_from: string | null;
+  effective_to: string | null;
+  status: WorkplaceStatus;
   created_by_user_id: string | null;
   created_at: string;
+}
+
+/** One workplace an employee may punch at (`GET /attendance/employees/{id}/workplaces`). */
+export interface EmployeeWorkplace {
+  branch_id: string;
+  name: string;
+  city: string | null;
+  address_line1: string | null;
+  is_assigned_branch: boolean;
+  authorization_id: string | null;
+  effective_from: string | null;
+  effective_to: string | null;
+  status: WorkplaceStatus;
+  usable: boolean;
+}
+
+export interface EmployeeWorkplaces {
+  mode: string;
+  workplaces: EmployeeWorkplace[];
+}
+
+export interface EmployeeWithoutWorkplace {
+  employee_id: string;
+  employee_code: string;
+  name: string;
+  reason: "NO_WORKPLACE" | "WORKPLACE_NOT_USABLE";
+  mode: string;
+}
+
+export interface BulkAssignResult {
+  created: number;
+  renewed: number;
+  unchanged: number;
+}
+
+/** What a bulk assignment did. Workplaces someone already had are left alone, dates included. */
+export function describeBulkResult({ created, renewed, unchanged }: BulkAssignResult): string {
+  const parts = [
+    created ? `${created} added` : "",
+    renewed ? `${renewed} renewed` : "",
+    unchanged ? `${unchanged} already in place (dates not changed)` : "",
+  ].filter(Boolean);
+  return `Workplaces: ${parts.join(", ")}.`;
+}
+
+export const WORKPLACE_STATUS_LABELS: Record<WorkplaceStatus, string> = {
+  ACTIVE: "Active",
+  UPCOMING: "Not started",
+  EXPIRED: "Ended",
+};
+
+/** "No end date", "From 1 Jan", "Until 5 Jan" or "1 Jan to 5 Jan", with `format` applied to each date. */
+export function workplacePeriod(
+  from: string | null,
+  to: string | null,
+  format: (iso: string) => string,
+): string {
+  if (from && to) return from === to ? format(from) : `${format(from)} to ${format(to)}`;
+  if (from) return `From ${format(from)}`;
+  if (to) return `Until ${format(to)}`;
+  return "No end date";
 }
 
 export interface GeofenceAttempt {
@@ -29,6 +97,8 @@ export interface GeofenceAttempt {
   outcome: string;
   accepted: boolean;
   branch_id: string | null;
+  /** The workplace nearest to the reported position, not necessarily one the employee was in. */
+  workplace_name?: string | null;
   distance_m: string | null;
   radius_m: string | null;
   accuracy_m: string | null;

@@ -4,13 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/auth/auth_types.dart';
+import '../../core/auth/permissions.dart';
 import '../../core/auth/surface.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/icons/app_icon.dart';
+import '../../core/icons/app_icon_widget.dart';
 import '../auth/state/auth_controller.dart';
 
 /// Bottom navigation chrome for the authenticated app — mirrors the Stitch
-/// "Mobile Dashboard" screen's tab bar (Dashboard / Attendance / Leave /
-/// Profile). Used as a `StatefulShellRoute.indexedStack` branch container so
+/// "Mobile Dashboard" screen's tab bar (Home / Attendance / Leave / Payslips / More). Used as a `StatefulShellRoute.indexedStack` branch container so
 /// each tab keeps its own navigation state across switches.
 class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
@@ -42,9 +43,7 @@ class AppShell extends ConsumerWidget {
         ),
         bottomNavigationBar: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5))),
-            // The navy lift belongs to the administrator chrome; the employee surface is flat.
-            boxShadow: employee ? null : [BoxShadow(color: AppBrand.navy.withValues(alpha: 0.06), blurRadius: 20, offset: const Offset(0, -4))],
+            border: Border(top: BorderSide(color: employee ? scheme.outlineVariant.withValues(alpha: 0.5) : const Color(0xFFE4E7EB))),
           ),
           // Tab labels are one short word each: past about 1.15x they break mid-word on a 320 dp phone, so
           // the bar (only) stops growing there. Every screen's own text keeps the full scale.
@@ -66,24 +65,32 @@ class AppShell extends ConsumerWidget {
 
 /// Branch indexes of the `StatefulShellRoute` in `app_router.dart`, in tab order.
 const shellHomeBranch = 0;
-const _shellBranchCount = 4;
+/// The Employees directory branch: appended after the original five so their indexes never move.
+const shellEmployeesBranch = 5;
 
 const _destinations = [
   NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-  NavigationDestination(icon: Icon(Icons.fingerprint_rounded), selectedIcon: Icon(Icons.fingerprint_rounded), label: 'Attendance'),
+  NavigationDestination(icon: Icon(Icons.schedule_outlined), selectedIcon: Icon(Icons.schedule_rounded), label: 'Attendance'),
   NavigationDestination(icon: Icon(Icons.event_available_outlined), selectedIcon: Icon(Icons.event_available_rounded), label: 'Leave'),
-  NavigationDestination(icon: Icon(Icons.account_circle_outlined), selectedIcon: Icon(Icons.account_circle_rounded), label: 'Profile'),
+  NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long_rounded), label: 'Payslips'),
+  NavigationDestination(icon: Icon(Icons.more_horiz_rounded), selectedIcon: Icon(Icons.more_horiz_rounded), label: 'More'),
+  NavigationDestination(icon: AppIconView(AppIcon.employees), selectedIcon: AppIconView(AppIcon.employees, style: AppIconStyle.fill), label: 'Employees'),
 ];
 
-/// The same four tabs, names and glyphs on both surfaces, so "tap Home" means one thing in training
+/// The same five tabs, names and glyphs on both surfaces, so "tap Home" means one thing in training
 /// and support (audit MOB-UX-005).
 const _employeeDestinations = _destinations;
 
-/// The shell branch indexes to show as tabs, in order. All four, for everyone: the Home tab is
-/// the company dashboard for an administrator, the employee Home for a user with an employee
-/// record, and the existing explanatory page for a user with neither (`app_router.dart` decides
-/// which route inside branch 0 applies).
-List<int> visibleShellBranches(UserProfile? user) => [for (var i = 0; i < _shellBranchCount; i++) i];
+/// The shell branch indexes to show as tabs, in order. The five core tabs for everyone: the Home
+/// tab is the company dashboard for an administrator, the employee Home for a user with an
+/// employee record, and the existing explanatory page for a user with neither (`app_router.dart`
+/// decides which route inside branch 0 applies). Employees sits before More for a user who may
+/// view the whole directory (`EMPLOYEE.VIEW_ALL`). UX only; the API enforces the permission.
+List<int> visibleShellBranches(UserProfile? user) => [
+      0, 1, 2, 3,
+      if (user != null && user.permissions.contains(employeeViewAll)) shellEmployeesBranch,
+      4,
+    ];
 
 /// Read-only notice for a company the platform has not (yet) cleared for changes. The API
 /// enforces it regardless of what this shows.

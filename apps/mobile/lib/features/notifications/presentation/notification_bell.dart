@@ -53,7 +53,7 @@ class _NotificationBellState extends ConsumerState<NotificationBell> with Widget
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(color: const Color(0xFFDC2626), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.white, width: 1.5)),
               alignment: Alignment.center,
-              child: Text(unread > 99 ? '99+' : '$unread', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, height: 1.1)),
+              child: Text(unread > 99 ? '99+' : '$unread', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700, height: 1.1)),
             ),
           ),
       ]),

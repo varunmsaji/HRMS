@@ -1,3 +1,4 @@
+import '../../../core/widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -167,8 +168,9 @@ class _RostersScreenState extends ConsumerState<RostersScreen> {
         bottom: const RosterViewSwitcher(current: RosterView.list),
         actions: const [MoreAction()],
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: canManage
-          ? FloatingActionButton.extended(
+          ? StitchFab(
               onPressed: () async {
                 if (await openRosterForm(context, ref) && mounted) _load();
               },

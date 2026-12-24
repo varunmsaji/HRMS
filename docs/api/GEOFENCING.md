@@ -4,7 +4,7 @@ Hand-written (the generator in `tools/build_api_docs.py` currently aborts on an 
 
 ## Concepts
 * **Workplace geofence = a `Branch`** that has `latitude`, `longitude` and `geofence_radius_m` (no second location model). Edited through the existing branch API/screen.
-* **Applicable workplaces** for a punch are resolved on the server only: the branch on the employee's assignment as of today (UTC date) **plus** administrator-created *workplace authorisations*. Inactive branches and branches without coordinates/radius are ignored. Nothing about the workplace, company, employee or thresholds is read from the request.
+* **Applicable workplaces** for a punch are resolved on the server only: the branch on the employee's assignment **plus** administrator-created *workplace authorisations*, both as of today in the **company's timezone**. An authorisation may have `effective_from` / `effective_to` (inclusive, null = open-ended). A punch **OUT** may also use a workplace that applied yesterday, so a night shift that began on the last day can end there after midnight. Inactive branches and branches without coordinates/radius are ignored. Nothing about the workplace, company, employee or thresholds is read from the request.
 * **Policy** — three new fields on each *attendance policy version* (versioned/immutable once published, like every other policy field):
 
 | Field | Values | Default |
@@ -46,7 +46,9 @@ Hand-written (the generator in `tools/build_api_docs.py` currently aborts on an 
 { "mode": "REQUIRED", "outcome": "INSIDE", "accepted": true,
   "workplace_name": "Kochi Office", "distance_m": 42.7, "radius_m": 100, "accuracy_m": 12.5 }
 ```
-(no coordinates are ever returned to the employee).
+(no coordinates are ever returned to the employee). `geofence.workplace_name` is the *nearest* workplace, even when an `OPTIONAL` punch was outside it.
+
+**The workplace is saved on the punch.** `PunchRead.workplace_branch_id` / `workplace_name` are set only when the outcome was `INSIDE`, and are returned wherever a punch is (create, replay, list, day). Sign-in and sign-out are independent, so one day can hold two workplaces. The name is a snapshot: renaming the branch does not change past punches. Both are `null` for HR entries, corrections, punches outside every workplace, and when the policy is `DISABLED`. The daily attendance export (`/attendance/reports/daily/export`) adds `In site` / `Out site` columns when at least one day in it has a workplace.
 
 ### Refusal
 `422`, `error.code` = `PUNCH_<OUTCOME>`, `error.details[0] = { field: "location", code: "<OUTCOME>", message, context: { distance_m, radius_m, accuracy_m, workplace_name } }`. Codes: `PUNCH_OUTSIDE_GEOFENCE`, `PUNCH_OUTSIDE_GEOFENCE_UNCERTAIN`, `PUNCH_LOCATION_TOO_INACCURATE`, `PUNCH_LOCATION_STALE`, `PUNCH_LOCATION_INVALID`, `PUNCH_LOCATION_REQUIRED`, `PUNCH_LOCATION_UNAVAILABLE_CLIENT`, `PUNCH_NO_APPLICABLE_WORKPLACE`. A refusal **creates no punch**, does not consume the `idempotency_key` (retry with the same key and a better fix), records one `geofence_attempt` row and one `PUNCH_REJECTED_GEOFENCE` audit event. A replay of an already-recorded key returns the original punch without re-evaluating the location.
@@ -56,12 +58,17 @@ Hand-written (the generator in `tools/build_api_docs.py` currently aborts on an 
 |---|---|---|
 | `GET /v1/attendance/geofence-policy/me` | `ATTENDANCE.PUNCH` | `{mode, max_accuracy_m, max_age_seconds}` for the caller's own resolved policy. Informational: lets the app decide whether to capture a location. |
 | `GET /v1/attendance/geofences` | `ATTENDANCE.POLICY_MANAGE` | Every branch with coordinates, radius, `configured`, `assigned_employee_count`, `authorized_employee_count`. |
-| `GET /v1/attendance/workplace-authorizations` | `ATTENDANCE.POLICY_MANAGE` | Filters `employee_id`, `branch_id`; paginated. |
-| `POST /v1/attendance/workplace-authorizations` | `ATTENDANCE.POLICY_MANAGE` | `{employee_id, branch_id}`. 404 for an employee/branch of another company, 422 if the branch is inactive or lacks coordinates/radius, 409 if it already exists. Audited `WORKPLACE_AUTHORIZATION_ADDED`. |
+| `GET /v1/attendance/workplace-authorizations` | `ATTENDANCE.POLICY_MANAGE` | Filters `employee_id`, `branch_id`; paginated. `status` is `ACTIVE`, `UPCOMING` or `EXPIRED`, worked out by the server. |
+| `POST /v1/attendance/workplace-authorizations` | `ATTENDANCE.POLICY_MANAGE` | `{employee_id, branch_id, effective_from?, effective_to?}`. 422 if the end date is before today or before the start. 404 for an employee/branch of another company, 422 if the branch is inactive or lacks coordinates/radius, 409 if it already exists, even if it has ended (change its dates instead). Audited `WORKPLACE_AUTHORIZATION_ADDED`. |
+| `POST /v1/attendance/workplace-authorizations/bulk` | `ATTENDANCE.POLICY_MANAGE` | `{employee_ids (1-200), branch_ids (1-20), effective_from?, effective_to?}`: every employee gets every workplace, all or nothing. Returns `{created, renewed, unchanged}`: missing ones are created, ended ones get the new dates, and current or upcoming ones are **never changed**, so a bulk action cannot shorten access. Safe to repeat. Audited per employee as `WORKPLACE_AUTHORIZATION_BULK_ADDED`. |
+| `PATCH /v1/attendance/workplace-authorizations/{id}` | `ATTENDANCE.POLICY_MANAGE` | Dates only: a field left out keeps its value, null clears it. An end date of yesterday stops punch IN now; punch OUT is still accepted today. To stop both at once, delete the authorisation. Audited `WORKPLACE_AUTHORIZATION_UPDATED`. |
+| `GET /v1/attendance/employees/{employee_id}/workplaces` | `ATTENDANCE.POLICY_MANAGE` | One employee's own branch and extra workplaces, ended ones included, with `status`, `usable` and the policy `mode`. |
+| `GET /v1/attendance/workplaces/me` | `ATTENDANCE.PUNCH` | The same for the caller, without ended ones. No coordinates. |
+| `GET /v1/attendance/employees-without-workplace` | `ATTENDANCE.POLICY_MANAGE` | Working employees (active, probation, on notice) with nowhere usable to punch today; `reason` is `NO_WORKPLACE` or `WORKPLACE_NOT_USABLE`, `mode` says whether it blocks them (`REQUIRED`). Paginated. |
 | `DELETE /v1/attendance/workplace-authorizations/{id}` | `ATTENDANCE.POLICY_MANAGE` | 204. Audited `WORKPLACE_AUTHORIZATION_REMOVED`. |
-| `GET /v1/attendance/geofence-attempts` | `ATTENDANCE.VIEW_ALL` (data-scoped) | Filters `employee_id`, `accepted`, `outcome`, `since`, `until`; newest first; limited to employees in the caller's data scope. Coordinates are rounded to 4 dp. |
+| `GET /v1/attendance/geofence-attempts` | `ATTENDANCE.VIEW_ALL` (data-scoped) | Filters `employee_id`, `accepted`, `outcome`, `since`, `until`; newest first; limited to employees in the caller's data scope. Coordinates are rounded to 4 dp. `workplace_name` is the nearest workplace. |
 
-`PATCH /v1/branches/{id}` with `is_active=false` now also fails with `409 BRANCH_HAS_WORKPLACE_AUTHORIZATIONS` while employees are authorised to punch there (it already failed while employees or departments are assigned).
+`PATCH /v1/branches/{id}` with `is_active=false` now also fails with `409 BRANCH_HAS_WORKPLACE_AUTHORIZATIONS` while employees are authorised to punch there now or from a later date; ended authorisations do not block it (it already failed while employees or departments are assigned).
 
 ## Exceptions and corrections
 There is no new approval system. A rejected attempt stays on record as rejected; an employee who was genuinely at work uses the existing regularization workflow (`POST /regularizations`, reason mandatory, approval and audit as before) or HR records an on-behalf punch (`POST /attendance/punches`, `ATTENDANCE.PUNCH_ON_BEHALF`, reference mandatory).
@@ -70,4 +77,4 @@ There is no new approval system. A rejected attempt stays on record as rejected;
 `POST /attendance/punches/me` now has a per-tenant-per-IP flood ceiling (`PUNCH_REQUESTS_PER_MINUTE_PER_IP`, default 600 — same shape as the face-punch ceiling). The face endpoint keeps its own.
 
 ## Settings
-`GEOFENCE_ATTEMPT_RETENTION_DAYS` (default 90, 1–3650) — attempts older than this are purged by `GeofenceService.purge_expired_attempts`. **Scheduling that purge is a deployment step** (see the operations doc).
+`GEOFENCE_ATTEMPT_RETENTION_DAYS` (default 90, 1–3650) — attempts older than this are deleted daily at 03:30 by the Beat job `attendance.run_geofence_retention`. The workplace saved on the punch is kept.

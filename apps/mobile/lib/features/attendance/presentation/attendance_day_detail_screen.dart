@@ -8,6 +8,7 @@ import '../../../core/forms/spec_form_screen.dart';
 import '../../../core/providers.dart';
 import '../../../core/requests/request_screens.dart';
 import '../../../core/theme/employee_theme_scope.dart';
+import '../../../core/format.dart';
 import '../../../core/time.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../leave/presentation/leave_application_detail_screen.dart';
@@ -29,6 +30,11 @@ import 'raise_correction.dart';
 import 'employee_attendance_profile_screen.dart';
 import '../../../core/widgets/ui.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
+import '../domain/punch_change.dart';
+import 'punch_change_form.dart';
+import 'team_attendance_screen.dart' show openPunchOnBehalf;
+import '../../../core/icons/app_icon.dart';
+import '../../../core/icons/app_icon_widget.dart';
 
 /// Mirrors `apps/web/src/app/app/attendance/[id]/page.tsx` — one computed attendance day:
 /// who and which shift, previous/next day, the punch timeline (web `day-timeline.tsx`), schedule,
@@ -220,11 +226,63 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
               key: ValueKey(item.key),
               leading: Icon(look(item.kind).$1, color: look(item.kind).$2),
               title: Text(item.label, style: item.kind == TimelineKind.missingOut ? TextStyle(color: look(item.kind).$2, fontWeight: FontWeight.w600) : null),
-              subtitle: item.source == null ? null : Text(item.source!),
-              trailing: Text(item.time == null ? '—' : formatClockTime(item.time, day.timezone)),
+              subtitle: item.source == null && item.site == null ? null : Text([item.site, item.source].nonNulls.join(' · ')),
+              trailing: _timelineTrailing(day, item),
             ),
         ]),
+      if (_canAddPunch(day))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: OutlinedButton.icon(key: const Key('day-add-punch'), onPressed: () => _addPunch(day), icon: const AppIconView(AppIcon.add), label: const Text('Add punch')),
+        ),
     ];
+  }
+
+  /// Manual punches are for someone else's open day: the server refuses your own.
+  bool _canAddPunch(AttendanceDay day) {
+    final user = ref.read(authControllerProvider).user;
+    return user != null && user.permissions.contains(attendancePunchOnBehalf) && user.employeeId != day.employeeId && !day.isLocked;
+  }
+
+  /// A recorded punch can be changed while no other correction is open. It needs the day's own
+  /// punch list, which is what a change is matched against.
+  bool _canChangePunches(AttendanceDay day) {
+    final user = ref.read(authControllerProvider).user;
+    return user != null &&
+        user.permissions.contains(attendanceRegularizationRequestOnBehalf) &&
+        user.employeeId != day.employeeId &&
+        !day.isLocked &&
+        ownedPunchIds(day) != null &&
+        _corrections != null &&
+        !_corrections!.any((r) => r['status'] == 'SUBMITTED');
+  }
+
+  Widget _timelineTrailing(AttendanceDay day, TimelineItem item) {
+    final time = Text(item.time == null ? '—' : formatClockOnDay(item.time, day.timezone, day.attendanceDate));
+    if (!_canChangePunches(day)) return time;
+    final dayPunches = punchesForDay(_punches ?? const [], day);
+    final punch = livePunches(dayPunches).where((p) => item.key == 'p-${p.id}').firstOrNull;
+    if (punch == null) return time;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      time,
+      IconButton(key: Key('change-punch-${punch.id}'), tooltip: 'Change time', icon: const AppIconView(AppIcon.edit), onPressed: () => _changePunch(day, punch, dayPunches)),
+    ]);
+  }
+
+  Future<void> _addPunch(AttendanceDay day) async {
+    final zone = ref.read(authControllerProvider).user?.companyTimezone ?? 'Asia/Kolkata';
+    final direction = day.actualFirstIn != null && day.actualLastOut == null ? 'OUT' : 'IN';
+    if (await openPunchOnBehalf(context, ref, employeeId: day.employeeId, direction: direction, punchTime: suggestedPunchTime(day, direction, zone)) && mounted) {
+      _toast('Punch recorded.');
+      await _load();
+    }
+  }
+
+  Future<void> _changePunch(AttendanceDay day, Punch punch, List<Punch> dayPunches) async {
+    final outcome = await openPunchChange(context, ref, day: day, punch: punch, dayPunches: dayPunches);
+    if (outcome == null || !mounted) return;
+    _toast(outcome.message);
+    await _load();
   }
 
   /// `SELF` on the viewer's own day, `ON_BEHALF` for someone else's, null when they can't raise one.
@@ -441,8 +499,8 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
       // A worked-time figure only for a closed work period; an open or empty day says what is missing.
       final closed = day.actualFirstIn != null && day.actualLastOut != null && (day.workedMinutes ?? 0) > 0;
       final punchLine = [
-        if (day.actualFirstIn != null) 'First in ${formatClockTime(day.actualFirstIn, tz)}',
-        if (day.actualLastOut != null) 'Last out ${formatClockTime(day.actualLastOut, tz)}',
+        if (day.actualFirstIn != null) 'First in ${formatClockOnDay(day.actualFirstIn, tz, day.attendanceDate)}',
+        if (day.actualLastOut != null) 'Last out ${formatClockOnDay(day.actualLastOut, tz, day.attendanceDate)}',
       ].join(' · ');
       final headerCaption = closed
           ? 'Worked · $punchLine'
@@ -454,7 +512,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
           children: [
             EmployeeStatusHeader(
               status: headerStatus,
-              title: day.attendanceDate,
+              title: formatDayDateFull(day.attendanceDate),
               subtitle: '$tz (${zoneLabel(tz)})',
               figure: closed ? formatMinutes(day.workedMinutes) : null,
               figureCaption: headerCaption,
@@ -481,12 +539,12 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
               ('Calendar day type', _pretty(s('calendar_day_type'))),
               ('Holiday', s('holiday_name')),
               ('Shift', _shiftName ?? '—'),
-              ('Scheduled', r['scheduled_start'] == null ? '—' : '${formatClockTime(r['scheduled_start'] as String?, tz)} – ${formatClockTime(r['scheduled_end'] as String?, tz)}'),
+              ('Scheduled', r['scheduled_start'] == null ? '—' : '${formatClockTime(r['scheduled_start'] as String?, tz, withZone: false)} – ${formatClockTime(r['scheduled_end'] as String?, tz, withZone: false)}'),
               ('Scheduled time', _nonZero(mins('scheduled_minutes'))),
             ]),
             ..._facts('Actual', [
-              ('First in', formatDateTime(day.actualFirstIn, tz)),
-              ('Last out', day.actualLastOut == null && flag('missing_punch') ? 'Missing' : formatDateTime(day.actualLastOut, tz)),
+              ('First in', formatClockOnDay(day.actualFirstIn, tz, day.attendanceDate)),
+              ('Last out', day.actualLastOut == null && flag('missing_punch') ? 'Missing' : formatClockOnDay(day.actualLastOut, tz, day.attendanceDate)),
               ('Worked', closed ? mins('worked_minutes') : '—'),
               ('Late', _nonZero(mins('late_minutes'))),
               ('Early departure', _nonZero(mins('early_departure_minutes'))),
@@ -498,7 +556,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
               for (final b in breaks)
                 (
                   'Break',
-                  '${formatClockTime(b['break_start'] as String?, tz)} – ${formatClockTime(b['break_end'] as String?, tz)} · ${formatMinutes(b['minutes'] as int?)}${b['is_paid'] == true ? ' · paid' : ''}${b['is_excess'] == true ? ' · excess' : ''}',
+                  '${formatClockTime(b['break_start'] as String?, tz, withZone: false)} – ${formatClockTime(b['break_end'] as String?, tz, withZone: false)} · ${formatMinutes(b['minutes'] as int?)}${b['is_paid'] == true ? ' · paid' : ''}${b['is_excess'] == true ? ' · excess' : ''}',
                 ),
             ]),
             ..._facts('Overtime and pay', [

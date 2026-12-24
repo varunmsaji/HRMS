@@ -138,3 +138,9 @@ async def test_a_report_has_no_field_that_could_carry_a_message_or_a_payload(
     )
     fields = recorder.events[0][1]
     assert not {"message", "stack", "body", "headers", "payload", "response"} & set(fields)
+
+
+async def test_the_failed_api_call_is_logged(client: AsyncClient, recorder: _Recorder) -> None:
+    await client.post("/v1/client-errors", json={**GOOD, "method": "POST", "api_path": "/punches"})
+    fields = recorder.events[0][1]
+    assert fields["api_method"] == "POST" and fields["api_path"] == "/punches"

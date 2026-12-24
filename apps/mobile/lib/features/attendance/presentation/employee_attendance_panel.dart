@@ -115,7 +115,7 @@ class _EmployeeAttendancePanelState extends ConsumerState<EmployeeAttendancePane
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             if (permissions.contains(attendanceViewAll)) OutlinedButton(onPressed: _busy ? null : _calculateToday, child: const Text('Calculate today')),
-            if (permissions.contains(attendancePunchOnBehalf))
+            if (permissions.contains(attendancePunchOnBehalf) && widget.employeeId != ref.watch(authControllerProvider).user?.employeeId)
               OutlinedButton(
                 onPressed: () async {
                   if (await openPunchOnBehalf(context, ref, employeeId: widget.employeeId) && mounted) _load();

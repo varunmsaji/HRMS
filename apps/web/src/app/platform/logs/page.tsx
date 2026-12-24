@@ -161,7 +161,7 @@ export default function PlatformLogsPage() {
             </NativeSelect>
             <Input
               className="w-56"
-              placeholder="Search text"
+              placeholder="ERR- reference or text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               aria-label="Search text"
@@ -193,7 +193,11 @@ export default function PlatformLogsPage() {
           </TableHeader>
           <TableBody>
             {entries.map((e, i) => {
-              const id = (e.request_id ?? e.task_id) as string | undefined;
+              // A `client_error` record's own request_id is the report's; the failed call is in
+              // client_request_id.
+              const id = (
+                e.event === "client_error" ? e.client_request_id : (e.request_id ?? e.task_id)
+              ) as string | undefined;
               const hasPointer = e.exception === TRACEBACK_POINTER;
               return (
                 <Fragment key={`${e.timestamp}-${i}`}>

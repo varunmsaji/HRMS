@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/errors";
 import {
@@ -6,6 +6,7 @@ import {
   isReportable,
   reportClientError,
   resetReportedErrors,
+  safeApiPath,
   topFrames,
 } from "@/lib/observability/report-client-error";
 
@@ -50,6 +51,22 @@ describe("client error reports", () => {
   it("never throws, even for odd values", () => {
     expect(() => reportClientError(undefined, "uncaught")).not.toThrow();
     expect(() => reportClientError({ weird: true }, "unhandled_rejection")).not.toThrow();
+  });
+
+  it("keeps ids and the query out of the API path", () => {
+    expect(safeApiPath("/employees/3f2a9c10-aaaa-bbbb-cccc-000000000001/documents?q=priya")).toBe(
+      "/employees/:id/documents",
+    );
+  });
+
+  it("sends one report for one error, however many places pass it on", () => {
+    const send = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", send);
+    const error = new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "x" });
+    reportClientError(error, "api");
+    reportClientError(error, "handled");
+    expect(send).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it("returns no frames for a missing stack", () => {

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/icons/app_icon.dart';
+import '../../../core/icons/app_icon_widget.dart';
 import '../../../core/theme/employee_tokens.dart';
+import '../../../core/time.dart';
 import '../../../core/widgets/employee/layout.dart';
 import '../../leave/data/leave_repository.dart';
 import '../state/home_providers.dart';
@@ -53,6 +56,75 @@ class DecisionBanner extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// What the shift pill on Home shows when tapped: the shift in full (the pill itself only has room
+/// for the hours), where the employee works, and a way on to My Calendar for days off and changes.
+/// Everything here comes from `GET /employee-work-profile/me`, which an employee may read.
+Future<void> showShiftSheet(BuildContext context, HomeWorkProfile profile, {required String fallbackZone, VoidCallback? onOpenCalendar, VoidCallback? onOpenRoster}) {
+  final zone = profile.shiftTimezone ?? fallbackZone;
+  final start = formatHhmm12(profile.shiftStart), end = formatHhmm12(profile.shiftEnd);
+  final hours = start != null && end != null ? '$start – $end ${zoneLabel(zone)}' : null;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      final t = EmployeeTokens.of(sheetContext);
+      final theme = Theme.of(sheetContext);
+      return SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('YOUR SHIFT', style: theme.textTheme.labelSmall?.copyWith(color: t.inkSecondary)),
+            const SizedBox(height: 6),
+            Text(profile.shiftName ?? 'Shift', key: const Key('shift-sheet-name'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: t.ink)),
+            if (hours != null) ...[
+              const SizedBox(height: 4),
+              Text(hours, key: const Key('shift-sheet-hours'), style: theme.textTheme.titleMedium?.copyWith(color: t.ink)),
+            ],
+            if (profile.locationName != null) ...[
+              const SizedBox(height: 16),
+              Text('WORK LOCATION', style: theme.textTheme.labelSmall?.copyWith(color: t.inkSecondary)),
+              const SizedBox(height: 6),
+              Text(profile.locationName!, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600, color: t.ink)),
+              if (profile.locationDetail != null) Text(profile.locationDetail!, style: theme.textTheme.bodyMedium?.copyWith(color: t.inkSecondary)),
+            ],
+            const SizedBox(height: 16),
+            Text('Days off, holidays and any change to your shift are in My Calendar.', style: theme.textTheme.bodyMedium?.copyWith(color: t.inkSecondary)),
+            if (onOpenCalendar != null) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: const Text('Open My Calendar'),
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onOpenCalendar();
+                  },
+                ),
+              ),
+            ],
+            if (onOpenRoster != null) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const AppIconView(AppIcon.shiftRosters),
+                  label: const Text('Open My Roster'),
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    onOpenRoster();
+                  },
+                ),
+              ),
+            ],
+          ]),
+        ),
+      );
+    },
+  );
 }
 
 /// "Shift assigned" and "Work location", side by side. A card whose fact is unknown is omitted.

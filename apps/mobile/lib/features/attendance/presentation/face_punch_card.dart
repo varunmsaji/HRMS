@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_error.dart';
 import '../../../core/time.dart';
+import '../../../core/widgets/employee/today_status_panel.dart' show scheduleCaption;
+import '../state/today_provider.dart';
 import '../../auth/state/auth_controller.dart';
 import '../data/attendance_repository.dart';
 import '../domain/face_liveness_capture.dart';
@@ -20,8 +22,15 @@ typedef FaceLivenessCapture = Future<FaceCaptureOutcome> Function(BuildContext c
 final faceLivenessCaptureProvider = Provider<FaceLivenessCapture>((ref) {
   final liveness = ref.watch(activeLivenessConfigProvider);
   return (context, session) async {
+    String? shiftText;
+    final user = ref.read(authControllerProvider).user;
+    final employeeId = user?.employeeId;
+    if (employeeId != null) {
+      final zone = user?.companyTimezone ?? 'Asia/Kolkata';
+      shiftText = scheduleCaption(ref.read(todayDataProvider((employeeId: employeeId, zone: zone))).valueOrNull?.todayRow, zone, compact: true);
+    }
     final outcome = await Navigator.of(context).push<FaceCaptureOutcome>(
-      MaterialPageRoute(fullscreenDialog: true, builder: (_) => FaceLivenessCaptureScreen(session: session, liveness: liveness)),
+      MaterialPageRoute(fullscreenDialog: true, builder: (_) => FaceLivenessCaptureScreen(session: session, liveness: liveness, shiftText: shiftText)),
     );
     return outcome ?? const FaceCaptureCancelled();
   };

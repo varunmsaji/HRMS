@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hrms_mobile/core/theme/app_theme.dart';
 
-/// `AppTheme` builds its text theme with `google_fonts`, which tries to download Inter and fails
+/// `AppTheme` builds its text theme with `google_fonts`, which tries to download the font and fails
 /// asynchronously in a test sandbox (the fallback font is used). Build the themes once here with
 /// that failure absorbed so tests can use them.
 Future<void> primeThemes() async {

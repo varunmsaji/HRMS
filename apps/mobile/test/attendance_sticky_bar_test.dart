@@ -39,8 +39,9 @@ class _Repo implements AttendanceRepository {
   }
 
   @override
-  Future<void> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
+  Future<String?> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
     punched.add(direction);
+    return null;
   }
 
   @override
@@ -116,14 +117,14 @@ void main() {
     expect(repo.punchReads, greaterThan(before));
   });
 
-  testWidgets('employees reach More from the Attendance tab too (MOB-UX-004)', (tester) async {
+  testWidgets('More is a bottom-bar tab, so the Attendance bar carries no More pill', (tester) async {
     await _pump(tester, _Repo());
-    expect(find.byTooltip('More: settings and tools'), findsOneWidget);
+    expect(find.byTooltip('More: settings and tools'), findsNothing);
   });
 
-  testWidgets('...and stays for an administrator', (tester) async {
+  testWidgets('...and for an administrator for an administrator', (tester) async {
     await _pump(tester, _Repo(), permissions: const [dashboardCompanyView, attendancePunch, attendanceView]);
-    expect(find.byTooltip('More: settings and tools'), findsOneWidget);
+    expect(find.byTooltip('More: settings and tools'), findsNothing);
   });
 
   testWidgets('at 320 px and 2x text the punch labels are not clipped (the buttons grow)', (tester) async {

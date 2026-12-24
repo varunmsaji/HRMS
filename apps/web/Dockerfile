@@ -21,6 +21,9 @@ COPY . .
 # start — the image must be rebuilt (not just restarted with a new env var) to change this.
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# Optional: which build a browser error report came from (for example the git commit).
+ARG NEXT_PUBLIC_APP_VERSION
+ENV NEXT_PUBLIC_APP_VERSION=${NEXT_PUBLIC_APP_VERSION}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

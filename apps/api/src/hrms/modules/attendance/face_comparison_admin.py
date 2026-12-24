@@ -1,57 +1,32 @@
-"""Admin / test-operator side of shadow comparison: shadow enrollment of consenting test
-participants, the comparison report, and ground-truth labelling for FAR/FRR.
+"""Shadow face-provider comparison report and ground-truth labelling for FAR/FRR.
 
-Everything here needs `ATTENDANCE.FACE_ENROLLMENT_MANAGE` (HR) - the same grant that already
-guards face profiles - and none of it is reachable by an ordinary employee. Nothing here touches
-`employee_face_profile`, a punch or an attempt row."""
+Served only by the platform console (`platform/face_comparison_router.py`, super admins): no tenant
+role, HR included, can read it. The caller must have set the row-level-security company on the
+session. Nothing here touches `employee_face_profile`, a punch or an attempt row."""
 
-from datetime import UTC, datetime
+from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select, and_, delete, func, select
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
-from hrms.core.config.settings import Settings
-from hrms.core.errors.base import ConflictError, NotFoundError, ValidationError
-from hrms.core.observability.logging import get_logger, safe_error, safe_log
-from hrms.core.rbac.types import DataScope
-from hrms.modules.attendance.exceptions import (
-    FaceConsentRequiredError,
-    FaceVerificationUnavailableError,
-)
-from hrms.modules.attendance.face_service import sniff_face_image
-from hrms.modules.attendance.face_verification import FaceProviderError, FaceVerificationProvider
-from hrms.modules.attendance.models import FaceShadowEnrollment, FaceVerificationComparison
-from hrms.modules.attendance.schemas import FACE_IMAGE_MAX_BYTES
-from hrms.modules.attendance.service import (
-    _ensure_employee_visible,
-    _resolve_visible_employee_ids,
-)
+from hrms.core.errors.base import NotFoundError
+from hrms.modules.attendance.models import FaceVerificationComparison
+from hrms.modules.employee.models import Employee
 from hrms.shared.pagination import PageParams
-
-_logger = get_logger(__name__)
-
-MAX_SHADOW_PHOTOS = 8
-
-
-class ShadowEnrollmentRead(BaseModel):
-    """Never exposes `provider_person_id` (a handle into a biometric store)."""
-
-    id: UUID
-    employee_id: UUID
-    provider: str
-    consent_recorded_at: datetime
-    enrolled_by_user_id: UUID | None
 
 
 class ComparisonRead(BaseModel):
     id: UUID
     employee_id: UUID
+    employee_code: str | None = None
+    employee_name: str | None = None
     liveness_session_id: UUID | None
     primary_provider: str
     shadow_provider: str
@@ -143,145 +118,8 @@ class FaceComparisonAdminService:
     def __init__(
         self,
         session: AsyncSession,
-        shadow_provider: FaceVerificationProvider | None,
-        settings: Settings,
     ) -> None:
         self._session = session
-        self._shadow = shadow_provider
-        self._settings = settings
-
-    def _require_shadow(self) -> FaceVerificationProvider:
-        if self._shadow is None:
-            raise FaceVerificationUnavailableError(
-                "Shadow comparison is not enabled for this deployment"
-            )
-        return self._shadow
-
-    # -- shadow enrollment -------------------------------------------------------------------
-
-    async def enroll_shadow(
-        self,
-        company_id: UUID,
-        employee_id: UUID,
-        *,
-        photos: list[bytes],
-        consent_confirmed: bool,
-        scope: DataScope,
-        caller_employee_id: UUID | None,
-        actor_user_id: UUID | None,
-    ) -> ShadowEnrollmentRead:
-        provider = self._require_shadow()
-        if not consent_confirmed:
-            raise FaceConsentRequiredError()
-        if not 1 <= len(photos) <= MAX_SHADOW_PHOTOS:
-            raise ValidationError(f"Between 1 and {MAX_SHADOW_PHOTOS} photos are required")
-        content_types = [
-            sniff_face_image(p, field=f"photo {i + 1}", max_bytes=FACE_IMAGE_MAX_BYTES)
-            for i, p in enumerate(photos)
-        ]
-        await _ensure_employee_visible(
-            self._session, company_id, employee_id, scope, caller_employee_id
-        )
-        name = provider.provider_name
-        existing = await self._get(company_id, employee_id, name)
-        if existing is not None:
-            raise ConflictError(
-                "This employee already has a shadow enrollment; delete it to enroll again"
-            )
-        try:
-            person_id = await provider.enroll(
-                label=str(employee_id), image=photos[0], content_type=content_types[0]
-            )
-        except FaceProviderError as exc:
-            raise ValidationError(f"The shadow provider rejected the first photo: {exc}") from exc
-        try:
-            for photo, content_type in zip(photos[1:], content_types[1:], strict=True):
-                await provider.add_reference_photo(
-                    person_id=person_id, image=photo, content_type=content_type
-                )
-        except FaceProviderError as exc:
-            await self._discard(provider, person_id)
-            raise ValidationError(f"The shadow provider rejected a photo: {exc}") from exc
-        row = FaceShadowEnrollment(
-            id=uuid4(),
-            company_id=company_id,
-            employee_id=employee_id,
-            provider=name,
-            provider_person_id=person_id,
-            consent_recorded_at=datetime.now(UTC),
-            enrolled_by_user_id=actor_user_id,
-        )
-        try:
-            self._session.add(row)
-            await self._session.flush()
-        except Exception:
-            await self._discard(provider, person_id)
-            raise
-        return self._enrollment_read(row)
-
-    async def delete_shadow(
-        self,
-        company_id: UUID,
-        employee_id: UUID,
-        *,
-        scope: DataScope,
-        caller_employee_id: UUID | None,
-    ) -> None:
-        provider = self._require_shadow()
-        await _ensure_employee_visible(
-            self._session, company_id, employee_id, scope, caller_employee_id
-        )
-        row = await self._get(company_id, employee_id, provider.provider_name)
-        if row is None:
-            raise NotFoundError("No shadow enrollment for this employee")
-        # Provider first: if it fails the row (and so the handle) is kept and the call can be
-        # retried, instead of stranding a biometric record nobody can find.
-        try:
-            await provider.delete_person(person_id=row.provider_person_id)
-        except FaceProviderError as exc:
-            raise ValidationError("The shadow provider could not delete the enrollment") from exc
-        await self._session.execute(
-            delete(FaceShadowEnrollment).where(FaceShadowEnrollment.id == row.id)
-        )
-
-    async def list_shadow(
-        self, company_id: UUID, *, scope: DataScope, caller_employee_id: UUID | None
-    ) -> list[ShadowEnrollmentRead]:
-        visible = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
-        )
-        stmt = select(FaceShadowEnrollment).where(FaceShadowEnrollment.company_id == company_id)
-        if visible is not None:
-            stmt = stmt.where(FaceShadowEnrollment.employee_id.in_(visible))
-        rows = (await self._session.execute(stmt)).scalars().all()
-        return [self._enrollment_read(r) for r in rows]
-
-    async def _get(
-        self, company_id: UUID, employee_id: UUID, provider: str
-    ) -> FaceShadowEnrollment | None:
-        stmt = select(FaceShadowEnrollment).where(
-            FaceShadowEnrollment.company_id == company_id,
-            FaceShadowEnrollment.employee_id == employee_id,
-            FaceShadowEnrollment.provider == provider,
-        )
-        return (await self._session.execute(stmt)).scalar_one_or_none()
-
-    @staticmethod
-    async def _discard(provider: FaceVerificationProvider, person_id: str) -> None:
-        try:
-            await provider.delete_person(person_id=person_id)
-        except Exception as exc:  # noqa: BLE001 - best-effort cleanup of a half-made enrollment
-            safe_log(_logger.warning, "face_shadow_discard_failed", **safe_error(exc))
-
-    @staticmethod
-    def _enrollment_read(row: FaceShadowEnrollment) -> ShadowEnrollmentRead:
-        return ShadowEnrollmentRead(
-            id=row.id,
-            employee_id=row.employee_id,
-            provider=row.provider,
-            consent_recorded_at=row.consent_recorded_at,
-            enrolled_by_user_id=row.enrolled_by_user_id,
-        )
 
     # -- report ------------------------------------------------------------------------------
 
@@ -297,12 +135,9 @@ class FaceComparisonAdminService:
         shadow_provider: str | None,
         agreement: Literal["agree", "disagree"] | None,
         errors_only: bool,
-        visible: frozenset[UUID] | None = None,
     ) -> Select:  # type: ignore[type-arg]
         c = FaceVerificationComparison
         stmt = stmt.where(c.company_id == company_id)
-        if visible is not None:
-            stmt = stmt.where(c.employee_id.in_(visible))
         if date_from is not None:
             stmt = stmt.where(c.created_at >= date_from)
         if date_to is not None:
@@ -325,15 +160,9 @@ class FaceComparisonAdminService:
         self,
         company_id: UUID,
         page: PageParams,
-        *,
-        scope: DataScope,
-        caller_employee_id: UUID | None,
         **filters: object,
     ) -> tuple[list[ComparisonRead], int]:
         c = FaceVerificationComparison
-        filters["visible"] = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
-        )
         base = self._filtered(select(c), company_id, **filters)  # type: ignore[arg-type]
         total = (
             await self._session.execute(
@@ -349,20 +178,14 @@ class FaceComparisonAdminService:
             .scalars()
             .all()
         )
-        return [ComparisonRead.model_validate(r) for r in rows], total
+        return await self._with_employees(company_id, rows), total
 
     async def summary(
         self,
         company_id: UUID,
-        *,
-        scope: DataScope,
-        caller_employee_id: UUID | None,
         **filters: object,
     ) -> ComparisonSummary:
         c = FaceVerificationComparison
-        filters["visible"] = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
-        )
 
         def count(*conditions: ColumnElement[bool]) -> ColumnElement[int]:
             return func.count().filter(and_(*conditions)) if conditions else func.count()
@@ -493,21 +316,46 @@ class FaceComparisonAdminService:
         company_id: UUID,
         comparison_id: UUID,
         ground_truth: Literal["GENUINE", "IMPOSTOR"] | None,
-        *,
-        scope: DataScope,
-        caller_employee_id: UUID | None,
     ) -> ComparisonRead:
         c = FaceVerificationComparison
-        visible = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
-        )
         row = (
             await self._session.execute(
                 select(c).where(c.company_id == company_id, c.id == comparison_id)
             )
         ).scalar_one_or_none()
-        if row is None or (visible is not None and row.employee_id not in visible):
+        if row is None:
             raise NotFoundError("Comparison not found")
         row.ground_truth = ground_truth
         await self._session.flush()
-        return ComparisonRead.model_validate(row)
+        return (await self._with_employees(company_id, [row]))[0]
+
+    async def _with_employees(
+        self, company_id: UUID, rows: Sequence[FaceVerificationComparison]
+    ) -> list[ComparisonRead]:
+        """Adds who each attempt was made as: a row cannot be judged genuine or not without it."""
+        ids = {r.employee_id for r in rows}
+        employees = (
+            (
+                await self._session.execute(
+                    select(Employee).where(Employee.company_id == company_id, Employee.id.in_(ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        names = {
+            e.id: (
+                e.employee_code,
+                e.display_name or " ".join(p for p in (e.first_name, e.last_name) if p),
+            )
+            for e in employees
+        }
+        out = []
+        for row in rows:
+            code, name = names.get(row.employee_id, (None, None))
+            out.append(
+                ComparisonRead.model_validate(row).model_copy(
+                    update={"employee_code": code, "employee_name": name}
+                )
+            )
+        return out

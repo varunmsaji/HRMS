@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
+import '../icons/app_icon.dart';
+import '../icons/app_icon_set.dart';
 
 import '../auth/auth_types.dart';
 import '../auth/permissions.dart';
@@ -21,10 +24,15 @@ const kPayrollInRelease = true;
 bool isPayrollRoute(String route) => route == '/app/payroll' || route.startsWith('/app/payroll/') || route == '/app/me/payslips' || route.startsWith('/app/me/payslips/');
 
 class NavEntry {
-  const NavEntry(this.label, this.icon, this.route, {this.anyOf = const [], this.allOf = const [], this.employeeLabel, this.guarded = true, this.requiresEmployee = false, this.inMenu = true});
+  const NavEntry(this.label, this.appIcon, this.route, {this.anyOf = const [], this.allOf = const [], this.employeeLabel, this.guarded = true, this.requiresEmployee = false, this.inMenu = true});
 
   final String label;
-  final IconData icon;
+  /// What the destination means; the glyph comes from the icon registry.
+  final AppIcon appIcon;
+
+  /// The registry's glyph for [appIcon], for widgets that take an [IconData].
+  IconData get icon => appIcon.data();
+
   final String route;
 
   /// The user needs at least one of these. Empty means anyone signed in.
@@ -66,13 +74,16 @@ const attendanceCalendarReads = [attendanceView, employeeViewAll];
 /// The employee destinations (the entire employee menu besides Sign out), with web's employee-menu
 /// names (`nav-items.ts` `EMPLOYEE_NAV_ITEMS`).
 const employeeNavEntries = [
-  NavEntry('Leave Balances', Icons.account_balance_wallet_outlined, '/app/leave-balances',
+  NavEntry('Leave Balances', AppIcon.leaveBalances, '/app/leave-balances',
       anyOf: [leaveBalanceView, leaveBalanceViewAll], guarded: false),
-  NavEntry('My Calendar', Icons.calendar_month_outlined, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
-  NavEntry('Attendance Corrections', Icons.edit_note, '/app/regularizations', anyOf: [attendanceView], employeeLabel: 'Corrections', guarded: false),
-  NavEntry('Overtime', Icons.alarm_on_outlined, '/app/overtime', anyOf: [attendanceView], guarded: false),
-  NavEntry('Shift Swaps', Icons.swap_horiz_rounded, '/app/shift-swaps', anyOf: [attendanceView], guarded: false),
-  NavEntry('My Payslips', Icons.description_outlined, '/app/me/payslips', anyOf: [payrollPayslipViewOwn], guarded: false),
+  NavEntry('My Calendar', AppIcon.myCalendar, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  NavEntry('My Roster', AppIcon.shiftRosters, '/app/my-roster', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  // GET /attendance/workplaces/me checks ATTENDANCE.PUNCH.
+  NavEntry('My Sites', AppIcon.geofences, '/app/my-sites', anyOf: [attendancePunch], guarded: false, requiresEmployee: true),
+  NavEntry('Attendance Corrections', AppIcon.corrections, '/app/regularizations', anyOf: [attendanceView], employeeLabel: 'Corrections', guarded: false),
+  NavEntry('Overtime', AppIcon.overtime, '/app/overtime', anyOf: [attendanceView], guarded: false),
+  NavEntry('Shift Swaps', AppIcon.shiftSwaps, '/app/shift-swaps', anyOf: [attendanceView], guarded: false),
+  NavEntry('My Payslips', AppIcon.payslips, '/app/me/payslips', anyOf: [payrollPayslipViewOwn], guarded: false),
 ];
 
 /// Mirrors `apps/web/src/components/layout/nav-items.ts`'s `NAV_ITEMS` (the items not already in
@@ -80,30 +91,34 @@ const employeeNavEntries = [
 const navQuickLinks = NavGroup('Quick links', [
   // Every request this user may decide, in one place (MOB-UX-001). Each queue still checks its own
   // approve permission, so holding any one of these is enough to open the screen.
-  NavEntry('Approvals', Icons.inbox_outlined, '/app/approvals',
+  NavEntry('Approvals', AppIcon.approvals, '/app/approvals',
       anyOf: [leaveApplicationApprove, attendanceRegularizationApprove, attendanceOvertimeApprove, onboardingReview]),
-  NavEntry('My Calendar', Icons.calendar_month_outlined, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
-  NavEntry('Employees', Icons.people_outline, '/app/employees', anyOf: [employeeViewAll]),
-  NavEntry('Onboarding', Icons.person_add_alt, '/app/onboarding', anyOf: [onboardingView, onboardingCreate, onboardingReview, onboardingActivate]),
-  NavEntry('Team Attendance', Icons.groups_outlined, '/app/team-attendance', anyOf: _teamView),
+  NavEntry('My Calendar', AppIcon.myCalendar, '/app/me/calendar', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  NavEntry('My Roster', AppIcon.shiftRosters, '/app/my-roster', anyOf: [attendanceView], guarded: false, requiresEmployee: true),
+  // GET /attendance/workplaces/me checks ATTENDANCE.PUNCH.
+  NavEntry('My Sites', AppIcon.geofences, '/app/my-sites', anyOf: [attendancePunch], guarded: false, requiresEmployee: true),
+  NavEntry('Employees', AppIcon.employees, '/app/employees', anyOf: [employeeViewAll]),
+  NavEntry('Onboarding', AppIcon.onboarding, '/app/onboarding', anyOf: [onboardingView, onboardingCreate, onboardingReview, onboardingActivate]),
+  NavEntry('Team Attendance', AppIcon.teamAttendance, '/app/team-attendance', anyOf: _teamView),
+  NavEntry('Attendance Changes', AppIcon.attendanceChanges, '/app/attendance/changes', anyOf: [attendanceViewAll, attendancePunchOnBehalf], allOf: [attendanceView]),
   // Also reads /employees (EMPLOYEE.VIEW_ALL) and /attendance/days (ATTENDANCE.VIEW).
-  NavEntry('Attendance Calendar', Icons.calendar_view_month_outlined, '/app/attendance/calendar', anyOf: [attendanceViewAll], allOf: attendanceCalendarReads),
-  NavEntry('Attendance Insights', Icons.insights_outlined, '/app/attendance-insights', anyOf: _teamView),
+  NavEntry('Attendance Calendar', AppIcon.attendanceCalendar, '/app/attendance/calendar', anyOf: [attendanceViewAll], allOf: attendanceCalendarReads),
+  NavEntry('Attendance Insights', AppIcon.attendanceInsights, '/app/attendance-insights', anyOf: _teamView),
   // Roster reads (/rosters, /rosters/weekly-schedule) check ATTENDANCE.VIEW, not ROSTER_MANAGE.
-  // One entry, as on web: it opens on Coverage, and the other views (Week, Month, Day, List) are
-  // chosen with the switcher on every Shift Rosters screen. Those routes stay in the table, out of
+  // One entry, as on web: it opens on the roster planner, and the other views (Week, Month, Day,
+  // List) are chosen from its view menu or the switcher on each of those screens. Those routes stay in the table, out of
   // the menu, so the route guard still covers them.
-  NavEntry('Shift Rosters', Icons.event_available, '/app/schedule', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView]),
-  NavEntry('Shift Rosters list', Icons.event_available, '/app/rosters', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView], inMenu: false),
-  NavEntry('Roster Calendar', Icons.calendar_view_month_outlined, '/app/roster-calendar', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView], inMenu: false),
-  NavEntry('Shift Swaps', Icons.swap_horiz_rounded, '/app/shift-swaps', anyOf: [attendanceView], guarded: false),
-  NavEntry('Attendance Corrections', Icons.edit_note, '/app/regularizations', anyOf: [attendanceView], guarded: false),
-  NavEntry('Overtime', Icons.alarm_on_outlined, '/app/overtime', anyOf: [attendanceView], guarded: false),
-  NavEntry('Leave Balances', Icons.account_balance_wallet_outlined, '/app/leave-balances', anyOf: [leaveBalanceView, leaveBalanceViewAll], guarded: false),
-  NavEntry('Payroll', Icons.payments_outlined, '/app/payroll/pay-runs', anyOf: [payrollRunView, payrollRunProcess]),
+  NavEntry('Shift Rosters', AppIcon.shiftRosters, '/app/schedule', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView]),
+  NavEntry('Shift Rosters list', AppIcon.shiftRosters, '/app/rosters', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView], inMenu: false),
+  NavEntry('Roster Calendar', AppIcon.rosterCalendar, '/app/roster-calendar', anyOf: [attendanceRosterManage, ..._teamView], allOf: [attendanceView], inMenu: false),
+  NavEntry('Shift Swaps', AppIcon.shiftSwaps, '/app/shift-swaps', anyOf: [attendanceView], guarded: false),
+  NavEntry('Attendance Corrections', AppIcon.corrections, '/app/regularizations', anyOf: [attendanceView], guarded: false),
+  NavEntry('Overtime', AppIcon.overtime, '/app/overtime', anyOf: [attendanceView], guarded: false),
+  NavEntry('Leave Balances', AppIcon.leaveBalances, '/app/leave-balances', anyOf: [leaveBalanceView, leaveBalanceViewAll], guarded: false),
+  NavEntry('Payroll', AppIcon.payroll, '/app/payroll/pay-runs', anyOf: [payrollRunView, payrollRunProcess]),
   // Under Payroll on web, next to the pay runs it feeds; also listed under Settings > Closing the month.
-  NavEntry('Attendance Periods', Icons.lock_clock_outlined, '/app/attendance-periods', anyOf: [attendanceLock, attendanceUnlock, ..._teamView]),
-  NavEntry('My Payslips', Icons.description_outlined, '/app/me/payslips', anyOf: [payrollPayslipViewOwn], guarded: false),
+  NavEntry('Attendance Periods', AppIcon.attendancePeriods, '/app/attendance-periods', anyOf: [attendanceLock, attendanceUnlock, ..._teamView]),
+  NavEntry('My Payslips', AppIcon.payslips, '/app/me/payslips', anyOf: [payrollPayslipViewOwn], guarded: false),
 ]);
 
 /// Mirrors `SETTINGS_NAV_GROUPS` in full: web's Settings sections in setup order, area by area
@@ -111,51 +126,51 @@ const navQuickLinks = NavGroup('Quick links', [
 /// "Who follows what" screens.
 const navSettingsGroups = [
   NavGroup('Company', [
-    NavEntry('Company Profile', Icons.apartment_outlined, '/app/company', anyOf: [orgCompanyManage]),
-    NavEntry('Legal Entities', Icons.gavel_outlined, '/app/legal-entities', anyOf: [orgLegalEntityManage]),
-    NavEntry('Branches', Icons.business_outlined, '/app/branches', anyOf: [orgBranchManage]),
+    NavEntry('Company Profile', AppIcon.companyProfile, '/app/company', anyOf: [orgCompanyManage]),
+    NavEntry('Legal Entities', AppIcon.legalEntities, '/app/legal-entities', anyOf: [orgLegalEntityManage]),
+    NavEntry('Branches', AppIcon.branches, '/app/branches', anyOf: [orgBranchManage]),
   ]),
   NavGroup('People structure', [
-    NavEntry('Departments', Icons.account_tree_outlined, '/app/departments', anyOf: [orgDepartmentManage]),
-    NavEntry('Designations', Icons.work_outline, '/app/designations', anyOf: [orgDesignationManage]),
-    NavEntry('Grades', Icons.layers_outlined, '/app/grades', anyOf: [orgGradeManage]),
+    NavEntry('Departments', AppIcon.departments, '/app/departments', anyOf: [orgDepartmentManage]),
+    NavEntry('Designations', AppIcon.designations, '/app/designations', anyOf: [orgDesignationManage]),
+    NavEntry('Grades', AppIcon.grades, '/app/grades', anyOf: [orgGradeManage]),
   ]),
   NavGroup('When people work', [
-    NavEntry('Shifts', Icons.schedule_outlined, '/app/shifts', anyOf: [orgShiftManage]),
-    NavEntry('Work Calendars', Icons.date_range_outlined, '/app/work-calendars', anyOf: [orgCalendarManage]),
-    NavEntry('Holiday Calendars', Icons.calendar_month_outlined, '/app/holiday-calendars', anyOf: [orgHolidayManage]),
-    NavEntry('Weekly-Off Patterns', Icons.event_busy_outlined, '/app/weekly-off-patterns', anyOf: [orgCalendarManage]),
+    NavEntry('Shifts', AppIcon.shifts, '/app/shifts', anyOf: [orgShiftManage]),
+    NavEntry('Work Calendars', AppIcon.workCalendars, '/app/work-calendars', anyOf: [orgCalendarManage]),
+    NavEntry('Holiday Calendars', AppIcon.holidayCalendars, '/app/holiday-calendars', anyOf: [orgHolidayManage]),
+    NavEntry('Weekly-Off Patterns', AppIcon.weeklyOffPatterns, '/app/weekly-off-patterns', anyOf: [orgCalendarManage]),
   ]),
   NavGroup('Where people punch', [
-    NavEntry('Workplace Geofences', Icons.location_on_outlined, '/app/attendance-geofences', anyOf: [attendancePolicyManage, attendanceViewAll]),
+    NavEntry('Workplace Geofences', AppIcon.geofences, '/app/attendance-geofences', anyOf: [attendancePolicyManage, attendanceViewAll]),
   ]),
   NavGroup('Attendance rules', [
-    NavEntry('Attendance Policies', Icons.assignment_outlined, '/app/attendance-policies', anyOf: [attendancePolicyManage]),
-    NavEntry('Overtime Policies', Icons.timer_outlined, '/app/overtime-policies', anyOf: [attendancePolicyManage]),
-    NavEntry('Correction Policies', Icons.history_edu_outlined, '/app/regularization-policies', anyOf: [attendancePolicyManage]),
+    NavEntry('Attendance Policies', AppIcon.attendancePolicies, '/app/attendance-policies', anyOf: [attendancePolicyManage]),
+    NavEntry('Overtime Policies', AppIcon.overtimePolicies, '/app/overtime-policies', anyOf: [attendancePolicyManage]),
+    NavEntry('Correction Policies', AppIcon.correctionPolicies, '/app/regularization-policies', anyOf: [attendancePolicyManage]),
   ]),
   NavGroup('Closing the month', [
-    NavEntry('Attendance Periods', Icons.lock_clock_outlined, '/app/attendance-periods', anyOf: [attendanceLock, attendanceUnlock, ..._teamView]),
+    NavEntry('Attendance Periods', AppIcon.attendancePeriods, '/app/attendance-periods', anyOf: [attendanceLock, attendanceUnlock, ..._teamView]),
   ]),
   NavGroup('Leave types and rules', [
-    NavEntry('Leave Types', Icons.sell_outlined, '/app/leave-types', anyOf: [leaveTypeManage]),
-    NavEntry('Leave Policies', Icons.assignment_turned_in_outlined, '/app/leave-policies', anyOf: [leavePolicyManage]),
-    NavEntry('Leave Year', Icons.event_repeat_outlined, '/app/leave-year-setting', anyOf: [leaveYearSettingManage]),
-    NavEntry('Leave Combination Rules', Icons.merge_type_outlined, '/app/leave-combination-rules', anyOf: [leaveCombinationRuleManage]),
-    NavEntry('Statutory Minimums', Icons.balance_outlined, '/app/statutory-leave-minimums', anyOf: [leaveStatutoryMinimumManage]),
+    NavEntry('Leave Types', AppIcon.leaveTypes, '/app/leave-types', anyOf: [leaveTypeManage]),
+    NavEntry('Leave Policies', AppIcon.leavePolicies, '/app/leave-policies', anyOf: [leavePolicyManage]),
+    NavEntry('Leave Year', AppIcon.leaveYear, '/app/leave-year-setting', anyOf: [leaveYearSettingManage]),
+    NavEntry('Leave Combination Rules', AppIcon.leaveCombinationRules, '/app/leave-combination-rules', anyOf: [leaveCombinationRuleManage]),
+    NavEntry('Statutory Minimums', AppIcon.statutoryMinimums, '/app/statutory-leave-minimums', anyOf: [leaveStatutoryMinimumManage]),
   ]),
   NavGroup('Pay setup', [
-    NavEntry('Salary Components', Icons.attach_money_outlined, '/app/payroll/salary-components', anyOf: [payrollSetupManage]),
-    NavEntry('Salary Structures', Icons.view_list_outlined, '/app/payroll/salary-structures', anyOf: [payrollSetupManage]),
-    NavEntry('Statutory Rates', Icons.account_balance_outlined, '/app/payroll/statutory-rates', anyOf: [payrollStatutoryManage]),
+    NavEntry('Salary Components', AppIcon.salaryComponents, '/app/payroll/salary-components', anyOf: [payrollSetupManage]),
+    NavEntry('Salary Structures', AppIcon.salaryStructures, '/app/payroll/salary-structures', anyOf: [payrollSetupManage]),
+    NavEntry('Statutory Rates', AppIcon.statutoryRates, '/app/payroll/statutory-rates', anyOf: [payrollStatutoryManage]),
   ]),
   NavGroup('Access & setup', [
-    NavEntry('Users', Icons.manage_accounts_outlined, '/app/users', anyOf: [settingsUserManage, settingsRoleManage]),
-    NavEntry('Setup', Icons.checklist_outlined, '/app/setup', anyOf: [orgCompanyManage]),
+    NavEntry('Users', AppIcon.users, '/app/users', anyOf: [settingsUserManage, settingsRoleManage]),
+    NavEntry('Setup', AppIcon.setup, '/app/setup', anyOf: [orgCompanyManage]),
   ]),
   NavGroup('Who follows what', [
-    NavEntry('Rules by Group', Icons.link_outlined, '/app/policy-assignments', anyOf: [orgCalendarManage, attendancePolicyManage]),
-    NavEntry("Check a Person's Rules", Icons.search_outlined, '/app/policy-resolution', anyOf: [orgCalendarManage, attendancePolicyManage]),
+    NavEntry('Rules by Group', AppIcon.rulesByGroup, '/app/policy-assignments', anyOf: [orgCalendarManage, attendancePolicyManage]),
+    NavEntry("Check a Person's Rules", AppIcon.checkPersonRules, '/app/policy-resolution', anyOf: [orgCalendarManage, attendancePolicyManage]),
   ]),
 ];
 

@@ -5,6 +5,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/api_error.dart';
 import '../../../core/providers.dart';
 import '../../../core/time.dart' show formatMinutes;
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../data/attendance_repository.dart';
 import '../domain/attendance_pulse.dart';
@@ -150,7 +151,7 @@ class _AttendanceReportsPanelState extends ConsumerState<AttendanceReportsPanel>
   Widget _row(ReportDef def, dynamic row) {
     final theme = Theme.of(context);
     final title = def.columns.take(def.titleColumns).map((c) => c.render(row)).join(' · ');
-    return AppCard(
+    return SpCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -309,7 +310,12 @@ class AttendanceReportsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Reports')),
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Reports', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+          bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+        ),
         body: AttendanceReportsPanel(days: days, overtime: overtime, overtimeError: overtimeError, periods: periods, name: name, zone: zone, today: today, rangeLabel: rangeLabel),
       );
 }

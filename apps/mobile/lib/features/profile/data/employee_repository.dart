@@ -65,6 +65,13 @@ class Employee {
   /// The wire JSON, so edit forms can diff against exactly what the server sent.
   final Map<String, dynamic> raw;
 
+  /// ISO date a scheduled deactivation takes effect, or null. While it is set the employee is still
+  /// active (`is_active` stays true) until the server's hourly sweep reaches that date.
+  String? get scheduledDeactivationDate {
+    final v = raw['scheduled_deactivation_date'];
+    return v is String && v.isNotEmpty ? v : null;
+  }
+
   /// Mirrors `employee-overview.tsx`'s name resolution:
   /// `display_name?.trim() || [first, middle, last].filter(Boolean).join(' ')`.
   String get fullName {
@@ -125,9 +132,19 @@ class EmployeeRepository {
         parse: (data) => Employee.fromJson(data as Map<String, dynamic>),
       );
 
-  /// `DELETE /employees/{id}` deactivates (soft) — reactivation is `PATCH {is_active: true}`.
-  Future<Employee> deactivateEmployee(String employeeId, {required int version}) => _client.delete(
-        '/employees/$employeeId',
+  /// `DELETE /employees/{id}` deactivates (soft) — reactivation is `PATCH {is_active: true}`. With a
+  /// future [effectiveDate] (`yyyy-mm-dd`, company-local) the server only records a schedule: the
+  /// employee stays active until that date. Null, today or a past date deactivates now.
+  Future<Employee> deactivateEmployee(String employeeId, {required int version, String? effectiveDate}) => _client.delete(
+        effectiveDate == null ? '/employees/$employeeId' : '/employees/$employeeId?effective_date=$effectiveDate',
+        ifMatch: version.toString(),
+        parse: (data) => Employee.fromJson(data as Map<String, dynamic>),
+      );
+
+  /// `DELETE /employees/{id}/scheduled-deactivation` — clears a pending schedule; the employee
+  /// carries on as active. 409 when nothing is scheduled or they are already deactivated.
+  Future<Employee> cancelScheduledDeactivation(String employeeId, {required int version}) => _client.delete(
+        '/employees/$employeeId/scheduled-deactivation',
         ifMatch: version.toString(),
         parse: (data) => Employee.fromJson(data as Map<String, dynamic>),
       );

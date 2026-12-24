@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../icons/app_icon.dart';
+import '../../icons/app_icon_set.dart';
 import '../../status_words.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/employee_tokens.dart';
@@ -11,13 +13,15 @@ enum StatusKind { success, warning, danger, info, onLeave, holiday, wfh, neutral
 typedef EmployeeStatus = ({StatusKind kind, String label, IconData glyph});
 
 IconData glyphFor(StatusKind kind) => switch (kind) {
-      StatusKind.success => Icons.check_rounded,
-      StatusKind.warning => Icons.schedule_rounded,
-      StatusKind.danger => Icons.close_rounded,
-      StatusKind.info => Icons.work_outline_rounded,
-      StatusKind.onLeave => Icons.event_busy_outlined,
-      StatusKind.holiday || StatusKind.neutral => Icons.circle,
-      StatusKind.wfh => Icons.home_outlined,
+      StatusKind.success => AppIcon.statusSuccess.data(),
+      StatusKind.warning => AppIcon.statusWarning.data(),
+      StatusKind.danger => AppIcon.statusDanger.data(),
+      StatusKind.info => AppIcon.statusInfo.data(),
+      StatusKind.onLeave => AppIcon.statusOnLeave.data(),
+      StatusKind.holiday => AppIcon.statusHoliday.data(),
+      StatusKind.wfh => AppIcon.statusWfh.data(),
+      // A dash, not the Holiday dot: the two used to share one glyph.
+      StatusKind.neutral => AppIcon.statusNeutral.data(),
     };
 
 EmployeeStatus _s(StatusKind kind, String label) => (kind: kind, label: label, glyph: glyphFor(kind));

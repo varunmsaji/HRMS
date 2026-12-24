@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { EmployeeAttendancePanel } from "@/components/attendance/employee-attendance-panel";
 import { EmployeeInsights } from "@/components/attendance/employee-insights";
+import { DeactivateEmployeeDialog } from "@/components/employee/deactivate-employee-dialog";
 import { ConcurrencyConflictBanner } from "@/components/employee/concurrency-conflict-banner";
 import { AssignmentChangeDialog } from "@/components/employee/assignment-change-dialog";
 import { AssignmentPanel } from "@/components/employee/assignment-panel";
@@ -214,16 +215,45 @@ export default function EmployeeDetailPage() {
     }
   }
 
-  async function handleToggleStatus() {
+  async function handleCancelScheduledDeactivation() {
+    if (!employee) return;
+    setStatusChanging(true);
+    try {
+      const updated = await apiClient.delete<Employee>(
+        `/employees/${employee.id}/scheduled-deactivation`,
+        { ifMatch: String(employee.version) },
+      );
+      setEmployee(updated);
+      toast({ title: "Scheduled deactivation cancelled", variant: "success" });
+    } catch (err) {
+      toast({
+        title: "Could not cancel the scheduled deactivation",
+        description:
+          err instanceof ApiError && err.status === 409 && err.code === "STALE_RESOURCE"
+            ? "This employee record was changed by someone else. Reload and try again."
+            : describeApiError(err),
+        variant: "danger",
+      });
+    } finally {
+      setStatusChanging(false);
+    }
+  }
+
+  /** `effectiveDate` (ISO) schedules the deactivation for that day; omitted deactivates now. */
+  async function handleToggleStatus(effectiveDate?: string | null) {
     if (!employee) return;
     setStatusChanging(true);
     try {
       if (employee.is_active) {
-        const updated = await apiClient.delete<Employee>(`/employees/${employee.id}`, {
+        const query = effectiveDate ? `?effective_date=${encodeURIComponent(effectiveDate)}` : "";
+        const updated = await apiClient.delete<Employee>(`/employees/${employee.id}${query}`, {
           ifMatch: String(employee.version),
         });
         setEmployee(updated);
-        toast({ title: "Employee deactivated", variant: "success" });
+        toast({
+          title: updated.is_active ? "Deactivation scheduled" : "Employee deactivated",
+          variant: "success",
+        });
       } else {
         const updated = await apiClient.patch<Employee>(
           `/employees/${employee.id}`,
@@ -384,13 +414,26 @@ export default function EmployeeDetailPage() {
                           {inviting ? "Inviting…" : "Invite to log in"}
                         </DropdownMenuItem>
                       ) : null}
+                      {canDeactivate && employee.is_active && employee.scheduled_deactivation_date ? (
+                        <DropdownMenuItem
+                          disabled={statusChanging}
+                          onSelect={() => void handleCancelScheduledDeactivation()}
+                        >
+                          <Power className="h-4 w-4" aria-hidden="true" />
+                          Cancel scheduled deactivation
+                        </DropdownMenuItem>
+                      ) : null}
                       {canDeactivate ? (
                         <DropdownMenuItem
                           onSelect={() => setConfirmOpen(true)}
                           className={employee.is_active ? "text-danger focus:text-danger" : undefined}
                         >
                           <Power className="h-4 w-4" aria-hidden="true" />
-                          {employee.is_active ? "Deactivate" : "Reactivate"}
+                          {employee.is_active
+                            ? employee.scheduled_deactivation_date
+                              ? "Change deactivation date"
+                              : "Deactivate"
+                            : "Reactivate"}
                         </DropdownMenuItem>
                       ) : null}
                     </DropdownMenuContent>
@@ -508,45 +551,44 @@ export default function EmployeeDetailPage() {
         />
       ) : null}
 
-      <Dialog
-        open={confirmOpen}
-        onOpenChange={(open) => (!statusChanging ? setConfirmOpen(open) : null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {employee?.is_active ? "Deactivate employee?" : "Reactivate employee?"}
-            </DialogTitle>
-            <DialogDescription>
-              {employee?.is_active
-                ? "This employee will no longer be active in the system. You can reactivate them later."
-                : "This employee will become active again."}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setConfirmOpen(false)}
-              disabled={statusChanging}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant={employee?.is_active ? "destructive" : "default"}
-              onClick={() => void handleToggleStatus()}
-              disabled={statusChanging}
-            >
-              {statusChanging
-                ? "Saving…"
-                : employee?.is_active
-                  ? "Deactivate"
-                  : "Reactivate"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {employee?.is_active ? (
+        <DeactivateEmployeeDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          scheduledDate={employee.scheduled_deactivation_date}
+          busy={statusChanging}
+          onConfirm={(effectiveDate) => void handleToggleStatus(effectiveDate)}
+        />
+      ) : (
+        <Dialog
+          open={confirmOpen}
+          onOpenChange={(open) => (!statusChanging ? setConfirmOpen(open) : null)}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Reactivate employee?</DialogTitle>
+              <DialogDescription>This employee will become active again.</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConfirmOpen(false)}
+                disabled={statusChanging}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void handleToggleStatus()}
+                disabled={statusChanging}
+              >
+                {statusChanging ? "Saving…" : "Reactivate"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <Dialog
         open={confirmProbationOpen}

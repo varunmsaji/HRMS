@@ -158,7 +158,7 @@ void weeklyOffTests() {
         {'id': 'r2', 'weekday': 6, 'nth_in_month': null, 'cycle_start_date': null, 'off_fraction': '1.00', 'week_parity': null},
       ],
     };
-    final client = FakeApiClient(objects: {'/weekly-off-patterns/w1': row});
+    final client = FakeApiClient(objects: {'/weekly-off-patterns/w1': row, '/work-calendar-changes/preview': _noImpactPreview});
     await tester.pumpWidget(ProviderScope(
       overrides: [apiClientProvider.overrideWithValue(client), fakeAuth([orgCalendarManage])],
       child: MaterialApp(home: ResourceDetailScreen(config: weeklyOffPatternResource, initial: row)),
@@ -186,15 +186,44 @@ void weeklyOffTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Save changes'));
     await tester.pumpAndSettle();
-    final call = client.calls.single;
-    expect(call.method, 'PATCH');
-    expect(call.ifMatch, '2');
-    final rules = (call.body as Map)['rules'] as List;
+    // Changing the rules shows what it would do to attendance first; nothing is saved yet (as on web).
+    expect(find.text('Save weekly-off pattern: review impact'), findsOneWidget);
+    expect(client.calls.single.path, '/work-calendar-changes/preview');
+    await tester.tap(find.text('Confirm change'));
+    await tester.pumpAndSettle();
+
+    expect(client.calls.where((c) => c.method == 'PATCH'), isEmpty);
+    final call = client.calls.last;
+    expect(call.path, '/work-calendar-changes/confirm');
+    final change = (call.body as Map)['change'] as Map;
+    expect(change['change_type'], 'WEEKLY_OFF_PATTERN_UPDATE');
+    expect(change['pattern_id'], 'w1');
+    expect(change['expected_version'], 2);
+    final rules = (change['patch'] as Map)['rules'] as List;
     expect(rules.length, 3);
     expect(rules.map((r) => r['weekday']), [5, 6, 4]); // integers, in order
     expect(rules.last['off_fraction'], '1.00');
   });
 }
+
+/// A preview with no effect on any day: enough for the review screen to enable Confirm.
+const _noImpactPreview = {
+  'window_from': '2026-12-16',
+  'window_to': '2027-06-13',
+  'population': {'employees_in_scope': 3, 'employees_analysed': 3, 'groups_analysed': 1, 'complete': true},
+  'changed_date_count': 0,
+  'affected_employee_count': 0,
+  'rows': [],
+  'rows_truncated': false,
+  'employee_samples': [],
+  'excluded_not_employed_employee_dates': 0,
+  'incomplete_configuration': {'employees': 0, 'dates': 0},
+  'leave_impact': {'approved_day_records': 0, 'pending_day_records': 0, 'applications': 0, 'employees': 0, 'items': [], 'items_truncated': false, 'records_modified': 0},
+  'protected_periods': [],
+  'warnings': [],
+  'requires_acknowledgement': false,
+  'impact_digest': 'abc',
+};
 
 // ---- create-and-delete-only records (hard delete, no edit) ------------------------------------
 

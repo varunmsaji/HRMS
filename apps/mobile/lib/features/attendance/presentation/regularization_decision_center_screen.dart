@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/icons/app_icon.dart';
 import '../../../core/api/api_error.dart' show describeApiError;
 import '../../../core/providers.dart';
 import '../../../core/requests/decision_center_view.dart';
@@ -35,9 +36,9 @@ class RegularizationDecisionCenterPanel extends ConsumerWidget {
       pendingHint: 'Tip: swipe a request right to approve or left to reject. You are asked to confirm first.',
       emptyIcon: Icons.edit_note,
       stats: (d) => [
-        DecisionStat('Awaiting your decision', '${d.pendingCount}', needsAction: d.pendingCount > 0, note: d.oldestPendingAt == null ? 'Nothing waiting' : 'Oldest submitted ${relativeTime(d.oldestPendingAt!, now: now)}'),
-        DecisionStat('Correction rate (last 30 days)', d.windowRatePct == null ? '—' : '${d.windowRatePct}%', note: '${d.windowRegularizedDays} of ${d.windowExpectedDays} working days corrected'),
-        DecisionStat('Approved / declined', '${d.counts['approved'] ?? 0} / ${d.counts['declined'] ?? 0}', note: 'All time, within your access'),
+        DecisionStat('Awaiting your decision', '${d.pendingCount}', icon: AppIcon.pendingActions, needsAction: d.pendingCount > 0, note: d.oldestPendingAt == null ? 'Nothing waiting' : 'Oldest submitted ${relativeTime(d.oldestPendingAt!, now: now)}'),
+        DecisionStat('Correction rate (last 30 days)', d.windowRatePct == null ? '—' : '${d.windowRatePct}%', icon: AppIcon.correctionRate, note: '${d.windowRegularizedDays} of ${d.windowExpectedDays} working days corrected'),
+        DecisionStat('Approved / declined', '${d.counts['approved'] ?? 0} / ${d.counts['declined'] ?? 0}', icon: AppIcon.approvedDeclined, accent: const Color(0xFF16A34A), note: 'All time, within your access'),
       ],
       cards: (context, d, reload) => [for (final item in d.items) _RegularizationCard(item: item, canReview: item.employeeId != me, zone: item.timezone ?? zone, now: now, reload: reload)],
     );
@@ -78,21 +79,24 @@ class _RegularizationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final where = [item.designation, item.department].whereType<String>().join(' • ');
     final reqIn = item.requestedTime('IN');
     final reqOut = item.requestedTime('OUT');
     final status = item.recordedStatus == null ? 'not recorded' : item.recordedStatus!.replaceAll('_', ' ').toLowerCase();
     final late = (item.recordedLateMinutes ?? 0) > 0 ? ' · ${item.recordedLateMinutes}m late' : '';
-    Widget cells(List<(String, String, Color?)> values) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final (label, value, color) in values)
+    Widget cells(List<(String, String, Color?)> values, {bool accent = false}) => Row(children: [
+          for (var i = 0; i < values.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
-                const SizedBox(height: 2),
-                Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
-              ]),
+              child: DecisionCell(
+                label: values[i].$1,
+                value: values[i].$2,
+                fg: values[i].$3,
+                bg: values[i].$3 == null ? Colors.white : (values[i].$3 == const Color(0xFFB91C1C) ? const Color(0x99FEE2E2) : Colors.white),
+                border: values[i].$3 == null ? const Color(0xFFE4E7EB) : (values[i].$3 == const Color(0xFFB91C1C) ? const Color(0x33EF4444) : const Color(0x4D2563EB)),
+              ),
             ),
+          ],
         ]);
     return SwipeToDecide(
       id: item.id,
@@ -100,9 +104,8 @@ class _RegularizationCard extends StatelessWidget {
       approveLabel: 'Approve',
       onApprove: () => _decide(context, approve: true),
       onReject: () => _decide(context, approve: false),
-      child: AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        DecisionCardHeader(
+      child: DecisionCardShell(
+        header: DecisionCardHeader(
           name: item.employeeName,
           code: item.employeeCode,
           lines: [
@@ -112,39 +115,40 @@ class _RegularizationCard extends StatelessWidget {
           ],
           status: item.isPending ? StatusChip(label: item.stageLabel, tone: Tone.warning) : StatusChip.request(item.status),
         ),
-        const SizedBox(height: 12),
-        DecisionBlock(title: 'Recorded by system', children: [
-          cells([
-            ('Punch in', formatClockTime(item.recordedFirstIn, zone), null),
-            ('Punch out', item.recordedLastOut == null ? 'Missing' : formatClockTime(item.recordedLastOut, zone), item.recordedLastOut == null ? scheme.error : null),
-            ('Worked', formatMinutes(item.recordedWorkedMinutes), null),
+        children: [
+          DecisionBlock(title: 'Recorded by system', children: [
+            cells([
+              ('Punch in', formatClockTime(item.recordedFirstIn, zone), null),
+              ('Punch out', item.recordedLastOut == null ? 'Missing' : formatClockTime(item.recordedLastOut, zone), item.recordedLastOut == null ? const Color(0xFFB91C1C) : null),
+              ('Worked', formatMinutes(item.recordedWorkedMinutes), null),
+            ]),
+            const SizedBox(height: 10),
+            const Divider(height: 1, color: Color(0xFFE4E7EB)),
+            const SizedBox(height: 8),
+            Text('Status $status$late', style: const TextStyle(fontSize: 12, color: Color(0xFF52606D))),
           ]),
-          const SizedBox(height: 6),
-          Text('Status $status$late', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-        ]),
-        const SizedBox(height: 8),
-        DecisionBlock(title: 'Requested correction', trailing: regularizationTypeLabels[item.requestType] ?? item.requestType, children: [
-          cells([
-            ('Punch in', reqIn == null ? 'No change' : formatClockTime(reqIn, zone), null),
-            ('Punch out', reqOut == null ? 'No change' : formatClockTime(reqOut, zone), null),
-            ('Projected', item.requestedSpanMinutes == null ? '—' : formatMinutes(item.requestedSpanMinutes), null),
+          const SizedBox(height: 14),
+          DecisionBlock(title: 'Requested correction', accent: true, trailing: regularizationTypeLabels[item.requestType] ?? item.requestType, children: [
+            cells([
+              ('Punch in', reqIn == null ? 'No change' : formatClockTime(reqIn, zone), null),
+              ('Punch out', reqOut == null ? 'No change' : formatClockTime(reqOut, zone), reqOut == null ? null : const Color(0xFF2563EB)),
+              ('Projected', item.requestedSpanMinutes == null ? '—' : formatMinutes(item.requestedSpanMinutes), null),
+            ]),
+            const SizedBox(height: 10),
+            const Divider(height: 1, color: Color(0x262563EB)),
+            const SizedBox(height: 8),
+            const Text('Projected is the span between the first in and last out; final hours are recalculated on approval.', style: TextStyle(fontSize: 12, color: Color(0xFF52606D))),
           ]),
-          const SizedBox(height: 6),
-          Text('Projected is the span between the first in and last out; final hours are recalculated on approval.', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-        ]),
-        if (item.reason != null) ...[
-          const SizedBox(height: 8),
-          Text('Employee reason: “${item.reason}”', style: const TextStyle(fontSize: 13)),
+          if (item.reason != null) ...[const SizedBox(height: 14), DecisionQuote(text: item.reason!)],
+          const SizedBox(height: 14),
+          DecisionCardFooter(
+            detailsLabel: 'View full audit trail',
+            onDetails: () => _open(context),
+            approveLabel: 'Approve',
+            onDecline: item.isPending && canReview ? () => _decide(context, approve: false) : null,
+            onApprove: item.isPending && canReview ? () => _decide(context, approve: true) : null,
+          ),
         ],
-        const SizedBox(height: 8),
-        DecisionCardFooter(
-          detailsLabel: 'View full audit trail',
-          onDetails: () => _open(context),
-          approveLabel: 'Approve',
-          onDecline: item.isPending && canReview ? () => _decide(context, approve: false) : null,
-          onApprove: item.isPending && canReview ? () => _decide(context, approve: true) : null,
-        ),
-      ]),
       ),
     );
   }

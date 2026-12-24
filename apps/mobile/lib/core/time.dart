@@ -24,6 +24,34 @@ tz.Location _location(String zone) {
   }
 }
 
+var _deviceUses24Hour = false;
+
+/// Whether the device is set to a 24-hour clock. Synced from the platform setting at the app root
+/// (see `DeviceClockSync`); every clock time this file renders follows it unless the caller passes
+/// `use24Hour` explicitly. It changes only how an hour is *written*, never which instant or zone.
+bool get deviceUses24HourClock => _deviceUses24Hour;
+set deviceUses24HourClock(bool value) => _deviceUses24Hour = value;
+
+/// The one place an hour and minute become text: "9:30 am" (12-hour) or "09:30" (24-hour).
+/// Null [use24Hour] follows the device. [hour] must be 0-23 and [minute] 0-59.
+String formatHourMinute(int hour, int minute, {bool? use24Hour}) {
+  final mm = minute.toString().padLeft(2, '0');
+  if (use24Hour ?? _deviceUses24Hour) return '${hour.toString().padLeft(2, '0')}:$mm';
+  final h12 = hour % 12 == 0 ? 12 : hour % 12;
+  return '$h12:$mm ${hour < 12 ? 'am' : 'pm'}';
+}
+
+/// "09:30" or "09:30:00" -> "9:30 am" (or "09:30" on a 24-hour device); null when [hhmm] is missing
+/// or not a time. For a shift's start and end, which the API sends as plain wall-clock "HH:mm" in
+/// the shift's own zone, so no zone conversion happens here.
+String? formatHhmm12(String? hhmm, {bool? use24Hour}) {
+  final m = hhmm == null ? null : RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(hhmm);
+  if (m == null) return null;
+  final h = int.parse(m[1]!), min = int.parse(m[2]!);
+  if (h > 23 || min > 59) return null;
+  return formatHourMinute(h, min, use24Hour: use24Hour);
+}
+
 /// "5h 30m" style duration; null -> "—".
 String formatMinutes(int? minutes) {
   if (minutes == null) return '—';
@@ -38,10 +66,7 @@ String zoneLabel(String zone) => (zone == 'Asia/Kolkata' || zone == 'Asia/Calcut
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-String _clock(tz.TZDateTime t) {
-  final h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
-  return '$h12:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'am' : 'pm'}';
-}
+String _clock(tz.TZDateTime t, {bool? use24Hour}) => formatHourMinute(t.hour, t.minute, use24Hour: use24Hour);
 
 tz.TZDateTime? _inZone(String? iso, String zone) {
   if (iso == null || iso.isEmpty) return null;
@@ -66,22 +91,35 @@ String relativeTime(String iso, {DateTime? now}) {
   return '${d.day} ${_months[d.month - 1]} ${d.year}';
 }
 
-/// "5:30 am IST"; null/empty -> "—".
-String formatClockTime(String? iso, String zone) {
+/// "5:30 am IST"; null/empty -> "—". Pass `withZone: false` on a screen that already says which
+/// zone it is in (its header does), so "IST" is not repeated on every time.
+String formatClockTime(String? iso, String zone, {bool withZone = true, bool? use24Hour}) {
   final t = _inZone(iso, zone);
-  return t == null ? '—' : '${_clock(t)} ${zoneLabel(zone)}';
+  return t == null ? '—' : (withZone ? '${_clock(t, use24Hour: use24Hour)} ${zoneLabel(zone)}' : _clock(t, use24Hour: use24Hour));
 }
 
-/// "05:30" (24-hour, company zone, no zone suffix); null/empty -> "—".
+/// A time on the day [day] (YYYY-MM-DD) with no zone suffix: "9:35 am" when [iso] falls on that day
+/// in [zone], and "10 Oct, 12:15 am" when it falls on another (a night shift's punch-out), so the
+/// date is only shown when it tells the reader something.
+String formatClockOnDay(String? iso, String zone, String day, {bool? use24Hour}) {
+  final t = _inZone(iso, zone);
+  if (t == null) return '—';
+  if (_date(t) == day) return _clock(t, use24Hour: use24Hour);
+  return '${t.day} ${_months[t.month - 1]}, ${_clock(t, use24Hour: use24Hour)}';
+}
+
+/// "05:30": always 24-hour, company zone, no zone suffix; null/empty -> "—". For a screen that must
+/// be 24-hour whatever the device says; everything else should use [formatClockTime], which follows
+/// the device.
 String formatClock24(String? iso, String zone) {
   final t = _inZone(iso, zone);
   return t == null ? '—' : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
-/// "Oct 1, 2026, 5:30 am IST"; null/empty -> "—".
-String formatDateTime(String? iso, String zone) {
+/// "1 Oct 2026, 5:30 am IST"; null/empty -> "—". Day first, like every other date in the app.
+String formatDateTime(String? iso, String zone, {bool? use24Hour}) {
   final t = _inZone(iso, zone);
-  return t == null ? '—' : '${_months[t.month - 1]} ${t.day}, ${t.year}, ${_clock(t)} ${zoneLabel(zone)}';
+  return t == null ? '—' : '${t.day} ${_months[t.month - 1]} ${t.year}, ${_clock(t, use24Hour: use24Hour)} ${zoneLabel(zone)}';
 }
 
 String _date(tz.TZDateTime t) => '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';

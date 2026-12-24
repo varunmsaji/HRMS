@@ -1,3 +1,4 @@
+import '../../../core/widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -282,6 +283,28 @@ class _LeaveApplyScreenState extends ConsumerState<LeaveApplyScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (_banner != null) ...[InlineAlert(message: _banner!), const SizedBox(height: 16)],
+            if (types.any((t) => t.balance != null)) ...[
+              const Text('AVAILABLE BALANCE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: Sp.slate500)),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final t in types.where((t) => t.balance != null))
+                    Container(
+                      width: 104,
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(t.name.replaceAll(RegExp(r' Leave$'), ''), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Sp.slate500)),
+                        const SizedBox(height: 4),
+                        Text('${formatLeaveDays(t.balance!)}d', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Sp.ink)),
+                      ]),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: 16),
+            ],
             AuthFormField(
               label: 'Leave type',
               required: true,

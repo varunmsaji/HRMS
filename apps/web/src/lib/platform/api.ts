@@ -71,6 +71,72 @@ export interface EmailLogDetail extends EmailLogItem {
   html_body: string | null;
 }
 
+export type FaceGroundTruth = "GENUINE" | "IMPOSTOR";
+
+/** One face punch checked by both engines. Scores are on each engine's own scale. */
+export interface FaceComparison {
+  id: string;
+  created_at: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string | null;
+  primary_provider: string;
+  shadow_provider: string;
+  primary_result: string;
+  shadow_result: string;
+  primary_matched: boolean;
+  shadow_matched: boolean | null;
+  primary_score: string | null;
+  shadow_score: string | null;
+  primary_threshold: string | null;
+  shadow_threshold: string | null;
+  primary_latency_ms: number | null;
+  shadow_latency_ms: number | null;
+  results_agree: boolean | null;
+  primary_error: string | null;
+  ground_truth: FaceGroundTruth | null;
+}
+
+export interface FaceEngineReport {
+  provider: string | null;
+  matched: number;
+  latency: { samples: number; p50_ms: number | null; p95_ms: number | null };
+  failures: { errors: number; timeouts: number; error_rate: number | null };
+  labelled: {
+    genuine_attempts: number;
+    impostor_attempts: number;
+    false_rejects: number;
+    false_accepts: number;
+    far: number | null;
+    frr: number | null;
+  };
+}
+
+export interface FaceComparisonSummary {
+  total: number;
+  comparable: number;
+  both_matched: number;
+  both_rejected: number;
+  primary_only_matched: number;
+  shadow_only_matched: number;
+  agreement_pct: number | null;
+  shadow_not_enrolled: number;
+  primary: FaceEngineReport;
+  shadow: FaceEngineReport;
+}
+
+export interface FaceComparisonSetup {
+  enabled: boolean;
+  primary_provider: string;
+  shadow_provider: string;
+}
+
+export interface FaceComparisonQuery {
+  company_id: string;
+  primary_provider: string;
+  shadow_provider: string;
+}
+
 export interface AuditEntry {
   id: string;
   created_at: string;
@@ -269,6 +335,24 @@ export const platformApi = {
     return { items: env.data, pagination: env.pagination as PaginationMeta };
   },
   email: async (id: string) => (await call<EmailLogDetail>("GET", `/emails/${id}`)).data,
+  faceSetup: async () =>
+    (await call<FaceComparisonSetup>("GET", "/face-comparisons/setup")).data,
+  async faceComparisons(query: FaceComparisonQuery & { agreement?: string; page?: number }) {
+    const { raw } = await call<FaceComparison[]>("GET", "/face-comparisons", {
+      query: { ...query, per_page: 25 },
+    });
+    const env = raw as ListEnvelope<FaceComparison>;
+    return { items: env.data, pagination: env.pagination as PaginationMeta };
+  },
+  faceSummary: async (query: FaceComparisonQuery) =>
+    (await call<FaceComparisonSummary>("GET", "/face-comparisons/summary", { query: { ...query } })).data,
+  labelFaceComparison: async (companyId: string, id: string, truth: FaceGroundTruth | null) =>
+    (
+      await call<FaceComparison>("PATCH", `/face-comparisons/${id}/ground-truth`, {
+        query: { company_id: companyId },
+        body: { ground_truth: truth },
+      })
+    ).data,
   logFiles: async () =>
     (await call<LogFiles>("GET", "/logs/files")).data,
   logEntries: async (query: {

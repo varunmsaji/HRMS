@@ -15,7 +15,6 @@
 | `modules/account_invite/public_router.py` | 2 |
 | `modules/account_invite/router.py` | 5 |
 | `modules/attendance/break_router.py` | 10 |
-| `modules/attendance/face_comparison_router.py` | 6 |
 | `modules/attendance/geofence_router.py` | 6 |
 | `modules/attendance/router.py` | 104 |
 | `modules/attendance/schedule_router.py` | 9 |
@@ -30,6 +29,7 @@
 | `modules/organisation/router.py` | 86 |
 | `modules/payroll/router.py` | 46 |
 | `modules/platform/email_log_router.py` | 2 |
+| `modules/platform/face_comparison_router.py` | 4 |
 | `modules/platform/log_router.py` | 2 |
 | `modules/platform/router.py` | 21 |
 
@@ -85,17 +85,6 @@
 | POST | `/attendance/break-overrides` | `create_break_override` (254) | perm | `ATTENDANCE.ROSTER_MANAGE` | `EmployeeBreakOverrideCreate` | `DataEnvelope[EmployeeBreakOverrideRead]` | 201_CREATED |
 | GET | `/attendance/break-overrides` | `list_break_overrides` (276) | perm | `ATTENDANCE.VIEW` | — | `DataEnvelope[list[EmployeeBreakOverrideRead]]` | 200_OK |
 | POST | `/attendance/break-overrides/{override_id}/revoke` | `revoke_break_override` (295) | perm | `ATTENDANCE.ROSTER_MANAGE` | `EmployeeBreakOverrideRevoke` | `DataEnvelope[EmployeeBreakOverrideRead]` | 200_OK |
-
-## `modules/attendance/face_comparison_router.py`
-
-| Method | Path | Handler (line) | Auth | Permission | Body model | Returns | Status |
-|---|---|---|---|---|---|---|---|
-| GET | `/attendance/face-verification-comparisons` | `list_face_comparisons` (55) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `ListEnvelope[ComparisonRead]` | 200_OK |
-| GET | `/attendance/face-verification-comparisons/summary` | `face_comparison_summary` (92) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `DataEnvelope[ComparisonSummary]` | 200_OK |
-| PATCH | `/attendance/face-verification-comparisons/{comparison_id}/ground-truth` | `label_face_comparison` (128) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | `GroundTruthInput` | `DataEnvelope[ComparisonRead]` | 200_OK |
-| GET | `/attendance/face-shadow-enrollments` | `list_face_shadow_enrollments` (147) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `DataEnvelope[list[ShadowEnrollmentRead]]` | 200_OK |
-| POST | `/attendance/face-shadow-enrollments/{employee_id}` | `create_face_shadow_enrollment` (161) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `DataEnvelope[ShadowEnrollmentRead]` | 201_CREATED |
-| DELETE | `/attendance/face-shadow-enrollments/{employee_id}` | `delete_face_shadow_enrollment` (188) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `None` | 204_NO_CONTENT |
 
 ## `modules/attendance/geofence_router.py`
 
@@ -545,6 +534,10 @@
 
 | Method | Path | Handler (line) | Auth | Permission | Body model | Returns | Status |
 |---|---|---|---|---|---|---|---|
+| GET | `/platform/face-comparisons` | `list_comparisons` | platform super admin | — | — | `ListEnvelope[ComparisonRead]` | 200 |
+| GET | `/platform/face-comparisons/setup` | `comparison_setup` | platform super admin | — | — | `DataEnvelope[ComparisonSetup]` | 200 |
+| GET | `/platform/face-comparisons/summary` | `comparison_summary` | platform super admin | — | — | `DataEnvelope[ComparisonSummary]` | 200 |
+| PATCH | `/platform/face-comparisons/{comparison_id}/ground-truth` | `label_comparison` | platform super admin | — | `GroundTruthInput` | `DataEnvelope[ComparisonRead]` | 200 |
 | GET | `/platform/emails` | `list_emails` (68) | platform-admin | — | — | `ListEnvelope[EmailLogItem]` | 200 |
 | GET | `/platform/emails/{email_id}` | `get_email` (114) | platform-admin | — | — | `DataEnvelope[EmailLogDetail]` | 200 |
 
@@ -594,5 +587,5 @@ See doc 18 §3 — router → schema → service → repository → permission �
 
 ## Known gaps in this reference
 * Per-endpoint request/response *field lists*, validation rules and example payloads are **not** reproduced here (≈430 endpoints); they live in the schema classes named above. Doc 04 traces three endpoints fully. A hand-written per-endpoint chapter is a follow-up item (doc 99).
-* Router-level `dependencies=[...]` passed to `APIRouter(...)` would not appear in the *Auth* column. A search found `APIRouter(` calls with only `prefix`/`tags` in the files inspected (`platform/*`, `attendance/face_comparison_router.py`); other routers were not individually re-checked ❓.
+* Router-level `dependencies=[...]` passed to `APIRouter(...)` would not appear in the *Auth* column. A search found `APIRouter(` calls with only `prefix`/`tags` in the files inspected (`platform/*`, `platform/face_comparison_router.py`); other routers were not individually re-checked ❓.
 * Related frontend calls: search `apps/web/src/lib/<domain>/` and `apps/mobile/lib/features/<domain>/data/` for the path string.

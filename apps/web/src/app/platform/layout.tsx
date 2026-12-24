@@ -19,6 +19,7 @@ const PLATFORM_NAV: { href: string; label: string; exact?: boolean; superOnly?: 
   { href: "/platform/admins", label: "Platform admins", superOnly: true },
   { href: "/platform/audit", label: "Audit log" },
   { href: "/platform/emails", label: "Emails", superOnly: true },
+  { href: "/platform/face-comparison", label: "Face comparison", superOnly: true },
   { href: "/platform/logs", label: "System logs", superOnly: true },
 ];
 

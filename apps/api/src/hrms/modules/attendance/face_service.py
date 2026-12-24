@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hrms.core.audit.service import AuditService
 from hrms.core.config.settings import Settings
 from hrms.core.db.session import session_scope
-from hrms.core.errors.base import ValidationError
+from hrms.core.errors.base import AppError, ValidationError
 from hrms.core.observability.logging import get_logger, safe_error, safe_log
 from hrms.core.observability.operations import logged_operation
 from hrms.core.observability.security_events import security_event
@@ -78,6 +78,13 @@ from hrms.modules.attendance.face_comparison import (
     start_shadow,
 )
 from hrms.modules.attendance.face_policy import FacePolicyService, derive_enrollment_state
+from hrms.modules.attendance.face_shadow_enrollment import (
+    discard_quietly,
+    enroll_with_shadow,
+    enrollable_shadow,
+    record_shadow_enrollment,
+    remove_shadow_enrollments,
+)
 from hrms.modules.attendance.face_verification import (
     FaceProviderError,
     FaceProviderMultipleFacesError,
@@ -230,6 +237,14 @@ async def assess_liveness(
         raise FaceLivenessUnavailableError() from exc
 
 
+def _with_attempts_remaining(error: AppError, remaining: int) -> AppError:
+    """Adds how many tries the enrollment window has left to a rejected submission's details, so
+    the app can say so without asking again. A count only; nothing about the photos."""
+    for detail in error.details:
+        detail["context"] = {**(detail.get("context") or {}), "attempts_remaining": remaining}
+    return error
+
+
 def liveness_rejection(assessment: LivenessAssessment) -> tuple[str, Exception] | None:
     """None when every frame is LIVE; otherwise the attempt decision to log and the error to
     raise. INCONCLUSIVE is a rejection, never a pass."""
@@ -289,9 +304,12 @@ class FaceEnrollmentService:
         provider: FaceVerificationProvider | None,
         settings: Settings,
         storage: FacePhotoStorage,
+        shadow_provider: FaceVerificationProvider | None = None,
     ) -> None:
         self._session = session
         self._provider = provider
+        # Comparison only (`face_shadow_enrollment.py`); None unless shadow comparison is on.
+        self._shadow_provider = shadow_provider
         self._settings = settings
         self._storage = storage
         self._profiles = FaceProfileRepository()
@@ -369,6 +387,14 @@ class FaceEnrollmentService:
             self._session, company_id=company_id, employee_id=employee_id
         )
         usable = window is not None and window.expires_at > datetime.now(UTC)
+        attempts_remaining: int | None = None
+        max_attempts: int | None = None
+        if window is not None and usable:
+            max_attempts = self._settings.face_enrollment_max_failed_attempts
+            failed = await self._enrollment_attempts.count_counted_for_window(
+                self._session, company_id=company_id, employee_id=employee_id, window_id=window.id
+            )
+            attempts_remaining = max(0, max_attempts - failed)
         return FaceEnrollmentStatusRead(
             profile=(
                 face_profile_to_read(
@@ -384,6 +410,8 @@ class FaceEnrollmentService:
             company_requires_enrollment=await FacePolicyService(self._session).is_required(
                 company_id
             ),
+            attempts_remaining=attempts_remaining,
+            max_attempts=max_attempts,
         )
 
     async def get_review_photo(
@@ -894,20 +922,21 @@ class FaceEnrollmentService:
                         content_type=content_types[angle],
                     )
         except FaceProviderNoFaceError as exc:
-            await self._reject_enrollment(
+            remaining = await self._reject_enrollment(
                 company_id, employee_id, window_id, "NO_FACE", "front", actor_user_id
             )
-            raise FaceNotDetectedError() from exc
+            raise _with_attempts_remaining(FaceNotDetectedError(), remaining) from exc
         except FaceProviderMultipleFacesError as exc:
-            await self._reject_enrollment(
+            remaining = await self._reject_enrollment(
                 company_id, employee_id, window_id, "MULTIPLE_FACES", "front", actor_user_id
             )
-            raise FaceMultipleFacesError() from exc
+            raise _with_attempts_remaining(FaceMultipleFacesError(), remaining) from exc
         except FaceEnrollmentAngleMismatchError as exc:
             await self._compensate(company_id, provider, person_id, review_key, photo_stored)
-            await self._reject_enrollment(
+            remaining = await self._reject_enrollment(
                 company_id, employee_id, window_id, "ANGLE_MISMATCH", exc.angle, actor_user_id
             )
+            _with_attempts_remaining(exc, remaining)
             raise
         except (FaceProviderError, TimeoutError) as exc:
             await self._compensate(company_id, provider, person_id, review_key, photo_stored)
@@ -928,7 +957,32 @@ class FaceEnrollmentService:
             raise
 
         assert person_id is not None
+        shadow = enrollable_shadow(self._shadow_provider, provider)
+        shadow_person_id: str | None = None
+
+        async def discard_shadow(shadow_person: str) -> None:
+            assert shadow is not None
+            await self._discard_provider_person(company_id, shadow, shadow_person)
+
+        async def guard_shadow(shadow_person: str) -> None:
+            assert shadow is not None
+            await self._guard_provider_person(company_id, shadow.provider_name, shadow_person)
+
+        async def undo() -> None:
+            await discard_quietly(shadow_person_id, discard_shadow)
+            await self._compensate(company_id, provider, person_id, review_key, photo_stored)
+
         try:
+            if shadow is not None:
+                shadow_person_id = await enroll_with_shadow(
+                    shadow,
+                    self._settings,
+                    employee_id=employee_id,
+                    images=images,
+                    content_types=content_types,
+                    guard=guard_shadow,
+                    discard=discard_shadow,
+                )
             async with session_scope(company_id=str(company_id)) as session:
                 row = await self._finalize_submission(
                     session,
@@ -942,13 +996,26 @@ class FaceEnrollmentService:
                     ip_address=ip_address,
                     user_agent=user_agent,
                 )
+                # Whatever an earlier enrollment left (either engine) goes with it.
+                await remove_shadow_enrollments(
+                    session, company_id=company_id, employee_id=employee_id, reason="REVOKED"
+                )
+                if shadow is not None and shadow_person_id is not None:
+                    await record_shadow_enrollment(
+                        session,
+                        company_id=company_id,
+                        employee_id=employee_id,
+                        provider=shadow.provider_name,
+                        person_id=shadow_person_id,
+                        consent_recorded_at=row.consent_recorded_at,
+                        actor_user_id=actor_user_id,
+                    )
                 read = face_profile_to_read(row)
         except BaseException:
             # Includes a failed COMMIT: session_scope has rolled back, so no profile references
             # the provider person or the photo any more.
-            await asyncio.shield(
-                self._compensate(company_id, provider, person_id, review_key, photo_stored)
-            )
+            # One shield over both: a second cancellation must not skip the later step.
+            await asyncio.shield(undo())
             raise
         return read
 
@@ -1040,12 +1107,15 @@ class FaceEnrollmentService:
         decision: str,
         angle: str | None,
         actor_user_id: UUID | None,
-    ) -> None:
+    ) -> int:
         """Records a rejected submission in its own committed transaction and emits the
         operational event. Only a fixed decision code, the angle name and identifiers are stored
         or logged — never an image, score or provider body. Volume is bounded: a refused request
         (limit reached) never reaches here, so at most `face_enrollment_max_failed_attempts`
-        counted rows and events per window."""
+        counted rows and events per window.
+
+        Returns how many more rejected submissions this window allows, counted in the same
+        transaction as the insert."""
         async with session_scope(company_id=str(company_id)) as session:
             await self._enrollment_attempts.insert(
                 session,
@@ -1060,6 +1130,9 @@ class FaceEnrollmentService:
                     "created_at": datetime.now(UTC),
                 },
             )
+            failed = await self._enrollment_attempts.count_counted_for_window(
+                session, company_id=company_id, employee_id=employee_id, window_id=window_id
+            )
         security_event(
             "face_enrollment.rejected",
             level="warning",
@@ -1069,6 +1142,7 @@ class FaceEnrollmentService:
             employee_id=str(employee_id),
             enrollment_window_id=str(window_id),
         )
+        return max(0, self._settings.face_enrollment_max_failed_attempts - failed)
 
     async def _verify_and_add_angles(
         self,
@@ -1132,6 +1206,7 @@ class FaceEnrollmentService:
             "reviewed_at": None,
             "reviewed_by_user_id": None,
             "review_note": None,
+            "review_reason_code": None,
             "revoked_at": None,
             "revoked_by_user_id": None,
         }
@@ -1347,6 +1422,7 @@ class FaceEnrollmentService:
         scope: DataScope,
         caller_employee_id: UUID | None,
         actor_user_id: UUID | None,
+        reason_code: str | None = None,
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> FaceProfileRead:
@@ -1362,6 +1438,7 @@ class FaceEnrollmentService:
         row.reviewed_at = datetime.now(UTC)
         row.reviewed_by_user_id = actor_user_id
         row.review_note = note
+        row.review_reason_code = reason_code
         row.review_photo_key = None
         await self._session.flush()
         await self._queue_deletion(
@@ -1371,6 +1448,9 @@ class FaceEnrollmentService:
             resource_ref=row.provider_person_id,
             reason="REJECTED",
             provider=row.provider,
+        )
+        await remove_shadow_enrollments(
+            self._session, company_id=company_id, employee_id=employee_id, reason="REJECTED"
         )
         if review_key:
             # One row for the whole set: the worker deletes every angle's photo for it.
@@ -1429,6 +1509,9 @@ class FaceEnrollmentService:
             resource_ref=row.provider_person_id,
             reason="REVOKED",
             provider=row.provider,
+        )
+        await remove_shadow_enrollments(
+            self._session, company_id=company_id, employee_id=employee_id, reason="REVOKED"
         )
         await self._audit_profile(
             company_id,

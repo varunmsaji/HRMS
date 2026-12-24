@@ -62,6 +62,15 @@ Future<Object> _failure(Future<dynamic> future) async {
 void main() {
   setUp(AppDiagnostics.instance.clear);
 
+  test('a reply the app cannot read is recorded with the call and request id', () async {
+    final (client, adapter) = _client((o) async => _json({'data': 'not-a-number'}, 200));
+    await _failure(client.get('/payslips', authenticated: false, parse: (d) => d as int));
+    final entry = AppDiagnostics.instance.entries.single;
+    expect((entry.source, entry.method, entry.apiPath), ('parse', 'GET', '/payslips'));
+    expect(entry.requestId, adapter.sent.single.headers['X-Request-Id']);
+    expect(entry.format(), isNot(contains('not-a-number')));
+  });
+
   test('the production client is configured with timeouts', () {
     expect(connectTimeout, const Duration(seconds: 10));
     expect(receiveTimeout, const Duration(seconds: 30));

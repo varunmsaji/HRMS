@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAbortError } from "@/hooks/use-latest-request";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
+import { reportClientError } from "@/lib/observability/report-client-error";
 import { loadSession, saveSession, SESSION_EXPIRED_EVENT, type StoredSession } from "@/lib/auth/token-storage";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -19,6 +20,12 @@ const SAMPLE_SESSION: StoredSession = {
   companies: [],
   expiresAt: Date.now() + 60_000,
 };
+
+// The real reporter sends its own `fetch`, which would consume the responses these tests queue.
+vi.mock("@/lib/observability/report-client-error", () => ({
+  reportClientError: vi.fn(),
+  reportHandledError: vi.fn(),
+}));
 
 describe("apiClient", () => {
   beforeEach(() => {
@@ -258,6 +265,18 @@ describe("apiClient", () => {
     await expect(apiClient.get("/some/path")).rejects.toMatchObject({
       status: 0,
       code: "NETWORK_ERROR",
+    });
+  });
+
+  it("reports a failed call with its method and path", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(new Response("{}", { status: 500 })),
+    );
+    await expect(apiClient.get("/payslips", { authenticated: false })).rejects.toBeInstanceOf(ApiError);
+    expect(reportClientError).toHaveBeenLastCalledWith(expect.any(ApiError), "api", {
+      method: "GET",
+      path: "/payslips",
     });
   });
 });

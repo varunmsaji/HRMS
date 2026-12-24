@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_error.dart';
-import '../../../core/theme/employee_tokens.dart';
 import '../../../core/time.dart';
-import '../../../core/widgets/employee/status_map.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/state/auth_controller.dart';
 import '../data/schedule_repository.dart';
@@ -23,26 +22,6 @@ class MyCalendarScreen extends ConsumerStatefulWidget {
   ConsumerState<MyCalendarScreen> createState() => _MyCalendarScreenState();
 }
 
-/// Icon per kind of day, matching the web legend's symbols: colour is never the only signal. Icons
-/// rather than text, because the app font does not carry all of those symbols.
-const _dayIcons = {
-  CalendarDayKind.working: Icons.fiber_manual_record,
-  CalendarDayKind.weeklyOff: Icons.circle_outlined,
-  CalendarDayKind.holiday: Icons.star_rounded,
-  CalendarDayKind.specialWorking: Icons.diamond_rounded,
-  CalendarDayKind.shutdown: Icons.close_rounded,
-  CalendarDayKind.notSetUp: Icons.remove_rounded,
-};
-const _approvedIcon = Icons.check_rounded;
-const _pendingIcon = Icons.question_mark_rounded;
-
-StatusKind? _kindOf(CalendarDayKind kind) => switch (kind) {
-      CalendarDayKind.specialWorking => StatusKind.warning,
-      CalendarDayKind.shutdown => StatusKind.danger,
-      CalendarDayKind.weeklyOff => StatusKind.neutral,
-      _ => null,
-    };
-
 class _MyCalendarScreenState extends ConsumerState<MyCalendarScreen> {
   late final String _today;
   late String _month;
@@ -50,15 +29,21 @@ class _MyCalendarScreenState extends ConsumerState<MyCalendarScreen> {
   bool _loading = true;
   ApiError? _error;
   int _request = 0;
+  String _view = 'month';
+  late String _selected;
 
-  bool get _hasEmployee => ref.read(authControllerProvider).user?.employeeId != null;
+  bool get _hasEmployee =>
+      ref.read(authControllerProvider).user?.employeeId != null;
 
   @override
   void initState() {
     super.initState();
-    final zone = ref.read(authControllerProvider).user?.companyTimezone ?? 'Asia/Kolkata';
+    final zone =
+        ref.read(authControllerProvider).user?.companyTimezone ??
+        'Asia/Kolkata';
     _today = businessToday(zone, now: widget.now);
     _month = _today.substring(0, 7);
+    _selected = _today;
     if (_hasEmployee) _load();
   }
 
@@ -72,225 +57,885 @@ class _MyCalendarScreenState extends ConsumerState<MyCalendarScreen> {
     });
     final range = monthGridRange(_month);
     try {
-      final calendar = await ref.read(scheduleRepositoryProvider).getMyCalendar(from: range.from, to: range.to);
+      final calendar = await ref
+          .read(scheduleRepositoryProvider)
+          .getMyCalendar(from: range.from, to: range.to);
       if (mounted && mine == _request) setState(() => _calendar = calendar);
     } catch (e) {
-      if (mounted && mine == _request) setState(() => _error = e is ApiError ? e : ApiError(status: 0, code: 'UNKNOWN_ERROR', message: 'Something went wrong.'));
+      if (mounted && mine == _request) {
+        setState(
+          () =>
+              _error =
+                  e is ApiError
+                      ? e
+                      : ApiError(
+                        status: 0,
+                        code: 'UNKNOWN_ERROR',
+                        message: 'Something went wrong.',
+                      ),
+        );
+      }
     } finally {
       if (mounted && mine == _request) setState(() => _loading = false);
     }
   }
 
   void _goTo(String month) {
-    setState(() => _month = month);
+    setState(() {
+      _month = month;
+      _selected = month == _today.substring(0, 7) ? _today : '$month-01';
+    });
     _load();
   }
 
-  void _openDay(EmployeeCalendarDay day) {
-    final detail = day.detail;
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(formatLongIsoDate(day.date), style: Theme.of(ctx).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(day.label),
-            if (detail != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(detail, style: TextStyle(color: EmployeeTokens.of(ctx).inkSecondary))),
-            for (final l in day.leave)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(children: [
-                  Icon(l.isApproved ? _approvedIcon : _pendingIcon, size: 16),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(l.label)),
-                ]),
-              ),
-          ]),
-        ),
-      ),
-    );
-  }
+  static const _months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  static const _dayNames = [
+    'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+  ];
+  static const _mon = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static String _long(DateTime d) =>
+      '${_dayNames[d.weekday % 7]}, ${_mon[d.month - 1]} ${d.day}, ${d.year}';
+  static String _short(DateTime d) =>
+      '${_dayNames[d.weekday % 7].substring(0, 3)}, ${_mon[d.month - 1]} ${d.day}';
 
   @override
   Widget build(BuildContext context) {
+    final parts = _month.split('-').map(int.parse).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('My Calendar')),
-      body: !_hasEmployee
-          ? const StateMessage(icon: Icons.calendar_month_outlined, title: 'No employee record', message: 'Your account is not linked to an employee record, so there is no personal calendar to show.')
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('My calendar', style: TextStyle(fontSize: 18)),
+        actions: [
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.15,
+            child: Container(
+              margin: const EdgeInsets.only(right: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _MonthBar(
-                    label: formatMonthKey(_month),
-                    onPrevious: () => _goTo(shiftMonthKey(_month, -1)),
-                    onNext: () => _goTo(shiftMonthKey(_month, 1)),
-                    onThisMonth: _month == _today.substring(0, 7) ? null : () => _goTo(_today.substring(0, 7)),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Previous month',
+                    onPressed: () => _goTo(shiftMonthKey(_month, -1)),
+                    icon: const Icon(Icons.chevron_left, size: 18),
                   ),
-                  const SizedBox(height: 12),
-                  ..._content(context),
+                  Text(
+                    '${_months[parts[1] - 1]} ${parts[0]}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1E293B),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Next month',
+                    onPressed: () => _goTo(shiftMonthKey(_month, 1)),
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                  ),
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+      body:
+          !_hasEmployee
+              ? const StateMessage(
+                icon: Icons.calendar_month_outlined,
+                title: 'No employee record',
+                message:
+                    'Your account is not linked to an employee record, so there is no personal calendar to show.',
+              )
+              : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xB3E2E8F0),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          for (final (key, label) in const [
+                            ('month', 'Month'),
+                            ('week', 'Week'),
+                            ('list', 'List'),
+                          ])
+                            Expanded(
+                              child: Semantics(
+                                button: true,
+                                selected: _view == key,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () => setState(() => _view = key),
+                                  child: Container(
+                                    height: 40,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          _view == key
+                                              ? Sp.primary
+                                              : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight:
+                                            _view == key
+                                                ? FontWeight.w600
+                                                : FontWeight.w500,
+                                        color:
+                                            _view == key
+                                                ? Colors.white
+                                                : const Color(0xFF475569),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ..._content(context),
+                  ],
+                ),
+              ),
     );
   }
 
   List<Widget> _content(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    if (_loading) return const [Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)))];
+    if (_loading) {
+      return const [
+        Padding(
+          padding: EdgeInsets.all(32),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
+        ),
+      ];
+    }
     if (_error != null) {
-      return [StateMessage(icon: Icons.error_outline_rounded, tone: Tone.danger, title: "Couldn't load your calendar", message: _error!.status == 403 ? "You don't have permission to see this calendar." : describeApiError(_error!), actionLabel: 'Retry', onAction: _load)];
+      return [
+        StateMessage(
+          icon: Icons.error_outline_rounded,
+          tone: Tone.danger,
+          title: "Couldn't load your calendar",
+          message:
+              _error!.status == 403
+                  ? "You don't have permission to see this calendar."
+                  : describeApiError(_error!),
+          actionLabel: 'Retry',
+          onAction: _load,
+        ),
+      ];
     }
     final calendar = _calendar;
     if (calendar == null) return const [];
     if (calendar.configuration == 'INCOMPLETE') {
-      return const [StateMessage(icon: Icons.calendar_month_outlined, title: 'Your work calendar is not set up yet', message: 'No work calendar applies to you for this month. Please contact HR; until then, working days and holidays cannot be shown.')];
+      return const [
+        StateMessage(
+          icon: Icons.calendar_month_outlined,
+          title: 'Your work calendar is not set up yet',
+          message:
+              'No work calendar applies to you for this month. Please contact HR; until then, working days and holidays cannot be shown.',
+        ),
+      ];
     }
+    final byDate = {for (final d in calendar.days) d.date: d};
     final summary = summariseCalendarMonth(calendar, _month);
     String plural(int n, String word) => '$n $word ${n == 1 ? 'day' : 'days'}';
+    final selected = byDate[_selected];
     return [
-      AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (calendar.configuration == 'PARTIAL')
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text('A work calendar applies to you only for part of this month. Dates marked as not set up have no calendar yet.', style: TextStyle(color: t.warningText)),
-            ),
-          Text('${plural(summary.working, 'working')} · ${summary.nonWorking} non-working · ${plural(summary.approvedLeave, 'approved leave')} · ${plural(summary.pendingLeave, 'pending leave')}', style: TextStyle(fontSize: 13, color: t.inkSecondary)),
-          if (!calendar.leaveIncluded) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Leave is not shown for your account.', style: TextStyle(fontSize: 12, color: t.inkSecondary))),
-          const SizedBox(height: 12),
-          _MonthGrid(calendar: calendar, month: _month, today: _today, onDay: _openDay),
-          const SizedBox(height: 12),
-          const _Legend(),
-        ]),
+      if (calendar.configuration == 'PARTIAL')
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            'A work calendar applies to you only for part of this month. Dates marked as not set up have no calendar yet.',
+            style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+          ),
+        ),
+      if (_view == 'month')
+        _monthCard(context, byDate)
+      else if (_view == 'week')
+        _weekCard(byDate)
+      else
+        _listCard(calendar),
+      const SizedBox(height: 12),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          '${plural(summary.working, 'working')} · ${summary.nonWorking} non-working · ${plural(summary.approvedLeave, 'approved leave')} · ${plural(summary.pendingLeave, 'pending leave')}',
+          style: const TextStyle(fontSize: 12, color: Sp.slate500),
+        ),
       ),
+      if (!calendar.leaveIncluded)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 4, 4, 0),
+          child: Text(
+            'Leave is not shown for your account.',
+            style: TextStyle(fontSize: 12, color: Sp.slate500),
+          ),
+        ),
+      if (_month != _today.substring(0, 7))
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => _goTo(_today.substring(0, 7)),
+            child: const Text('This month'),
+          ),
+        ),
+      const SizedBox(height: 12),
+      _selectedCard(selected),
     ];
   }
-}
 
-class _MonthBar extends StatelessWidget {
-  const _MonthBar({required this.label, required this.onPrevious, required this.onNext, required this.onThisMonth});
-  final String label;
-  final VoidCallback onPrevious;
-  final VoidCallback onNext;
-  final VoidCallback? onThisMonth;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(children: [
-      Row(children: [
-        IconButton(onPressed: onPrevious, tooltip: 'Previous month', icon: const Icon(Icons.chevron_left)),
-        Expanded(child: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
-        IconButton(onPressed: onNext, tooltip: 'Next month', icon: const Icon(Icons.chevron_right)),
-      ]),
-      if (onThisMonth != null) TextButton(onPressed: onThisMonth, child: const Text('This month')),
-    ]);
-  }
-}
-
-class _MonthGrid extends StatelessWidget {
-  const _MonthGrid({required this.calendar, required this.month, required this.today, required this.onDay});
-  final EmployeeCalendar calendar;
-  final String month;
-  final String today;
-  final ValueChanged<EmployeeCalendarDay> onDay;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    final byDate = {for (final d in calendar.days) d.date: d};
-    return GridView(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      // Cells grow with the text size so the numeral and glyphs never clip.
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 56 * MediaQuery.textScalerOf(context).scale(1)),
-      children: [
-        for (final w in const ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']) Center(child: Text(w, style: TextStyle(fontSize: 11, color: t.inkSecondary, fontWeight: FontWeight.w600))),
-        for (final date in datesBetween(calendar.fromDate, calendar.toDate))
-          byDate[date] == null ? const SizedBox.shrink() : _DayCell(day: byDate[date]!, inMonth: date.startsWith(month), isToday: date == today, onTap: () => onDay(byDate[date]!)),
-      ],
+  ({
+    Color tile,
+    Color text,
+    Color dot,
+    String badge,
+    Color badgeBg,
+    Color badgeFg,
+  })
+  _look(EmployeeCalendarDay? d) {
+    if (d == null || d.kind == CalendarDayKind.notSetUp) {
+      return (
+        tile: Colors.white,
+        text: Sp.slate400,
+        dot: Colors.transparent,
+        badge: 'Not set up',
+        badgeBg: const Color(0xFFF1F5F9),
+        badgeFg: const Color(0xFF64748B),
+      );
+    }
+    if (d.kind == CalendarDayKind.holiday || d.kind == CalendarDayKind.shutdown) {
+      return (
+        tile: const Color(0xFFE2E8F0),
+        text: const Color(0xFF1E293B),
+        dot: const Color(0xFF475569),
+        badge:
+            d.kind == CalendarDayKind.shutdown ? 'Shutdown' : 'Public Holiday',
+        badgeBg: const Color(0xFFE2E8F0),
+        badgeFg: const Color(0xFF1E293B),
+      );
+    }
+    if (d.leave.isNotEmpty) {
+      return (
+        tile: const Color(0xFFF3E8FF),
+        text: const Color(0xFF6B21A8),
+        dot: const Color(0xFF9333EA),
+        badge: 'On Leave',
+        badgeBg: const Color(0xFFF3E8FF),
+        badgeFg: const Color(0xFF6B21A8),
+      );
+    }
+    if (d.kind == CalendarDayKind.weeklyOff) {
+      return (
+        tile: const Color(0xFFF1F5F9),
+        text: Sp.slate400,
+        dot: const Color(0xFFCBD5E1),
+        badge: 'Weekly Off',
+        badgeBg: const Color(0xFFF1F5F9),
+        badgeFg: const Color(0xFF475569),
+      );
+    }
+    return (
+      tile: const Color(0x99EFF6FF),
+      text: const Color(0xFF1E293B),
+      dot: const Color(0xFF3B82F6),
+      badge:
+          d.kind == CalendarDayKind.specialWorking
+              ? 'Special Working Day'
+              : 'Regular Shift',
+      badgeBg: const Color(0xFFEFF6FF),
+      badgeFg: Sp.primary,
     );
   }
-}
 
-class _DayCell extends StatelessWidget {
-  const _DayCell({required this.day, required this.inMonth, required this.isToday, required this.onTap});
-  final EmployeeCalendarDay day;
-  final bool inMonth;
-  final bool isToday;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    final kind = _kindOf(day.kind);
-    final colors = kind == null ? null : statusColors(context, kind);
-    final isHoliday = day.kind == CalendarDayKind.holiday;
-    final number = int.parse(day.date.substring(8, 10));
-    final spoken = [formatLongIsoDate(day.date), day.label, if (day.detail != null) day.detail!, for (final l in day.leave) l.label, if (isToday) 'today'].join(', ');
-    return Opacity(
-      opacity: inMonth ? 1 : 0.45,
-      child: Semantics(
-        label: spoken,
-        button: true,
-        excludeSemantics: true,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Container(
-            margin: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: isHoliday ? t.actionSubtle : colors?.fill,
-              borderRadius: BorderRadius.circular(8),
-              border: isToday ? Border.all(color: t.action, width: 1.5) : (day.kind == CalendarDayKind.notSetUp ? Border.all(color: t.line) : null),
-            ),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('$number', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.ink)),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(_dayIcons[day.kind], size: day.kind == CalendarDayKind.working ? 5 : 12, color: isHoliday ? t.action : (colors?.glyph ?? t.inkSecondary)),
-                  for (final l in day.leave) ...[
-                    const SizedBox(width: 2),
-                    Icon(l.isApproved ? _approvedIcon : _pendingIcon, size: 12, color: l.isApproved ? t.successText : t.warningText),
-                  ],
-                ]),
+  Widget _monthCard(
+    BuildContext context,
+    Map<String, EmployeeCalendarDay> byDate,
+  ) {
+    final parts = _month.split('-').map(int.parse).toList();
+    final first = DateTime(parts[0], parts[1]);
+    final daysInMonth = DateTime(parts[0], parts[1] + 1, 0).day;
+    final leading = first.weekday % 7;
+    final rows = ((leading + daysInMonth) / 7).ceil();
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Sp.border),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < 7; i++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      const [
+                        'Sun',
+                        'Mon',
+                        'Tue',
+                        'Wed',
+                        'Thu',
+                        'Fri',
+                        'Sat',
+                      ][i],
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: i == 0 || i == 6 ? Sp.slate400 : Sp.slate500,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          for (var r = 0; r < rows; r++)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  for (var c = 0; c < 7; c++)
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          left: c == 0 ? 0 : 2,
+                          right: c == 6 ? 0 : 2,
+                        ),
+                        child: _cell(
+                          context,
+                          r * 7 + c - leading + 1,
+                          daysInMonth,
+                          byDate,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ]),
+            ),
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: Sp.divider),
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            runSpacing: 6,
+            spacing: 10,
+            children: [
+              for (final (label, color) in const [
+                ('Shift', Color(0xFF3B82F6)),
+                ('Weekly off', Color(0xFFCBD5E1)),
+                ('Holiday', Color(0xFF475569)),
+                ('Leave', Color(0xFF9333EA)),
+              ])
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF475569),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(
+    BuildContext context,
+    int day,
+    int daysInMonth,
+    Map<String, EmployeeCalendarDay> byDate,
+  ) {
+    final h = 44 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+    if (day < 1 || day > daysInMonth) return SizedBox(height: h);
+    final date = '$_month-${day.toString().padLeft(2, '0')}';
+    final d = byDate[date];
+    final isSel = date == _selected;
+    final look = _look(d);
+    final spoken = [
+      formatLongIsoDate(date),
+      d?.label ?? 'Not set up',
+      if (d?.detail != null) d!.detail!,
+      for (final l in d?.leave ?? const <EmployeeCalendarLeave>[]) l.label,
+      if (date == _today) 'today',
+    ].join(', ');
+    return Semantics(
+      label: spoken,
+      button: true,
+      selected: isSel,
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => setState(() => _selected = date),
+        child: Container(
+          height: h,
+          decoration: BoxDecoration(
+            color: isSel ? Sp.primary : look.tile,
+            borderRadius: BorderRadius.circular(8),
+            border:
+                !isSel && date == _today
+                    ? Border.all(color: Sp.primary, width: 1.5)
+                    : null,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                '$day',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1,
+                  fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+                  color: isSel ? Colors.white : look.text,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: isSel ? Colors.white : look.dot,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
-}
 
-class _Legend extends StatelessWidget {
-  const _Legend();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = EmployeeTokens.of(context);
-    final items = [
-      (_dayIcons[CalendarDayKind.working]!, 5.0, 'Working day'),
-      (_dayIcons[CalendarDayKind.weeklyOff]!, 12.0, 'Weekly off'),
-      (_dayIcons[CalendarDayKind.holiday]!, 12.0, 'Holiday (non-working)'),
-      (_dayIcons[CalendarDayKind.specialWorking]!, 12.0, 'Special working day'),
-      (_dayIcons[CalendarDayKind.shutdown]!, 12.0, 'Shutdown'),
-      (_dayIcons[CalendarDayKind.notSetUp]!, 12.0, 'Not set up'),
-      (_approvedIcon, 12.0, 'Approved leave'),
-      (_pendingIcon, 12.0, 'Pending leave (awaiting approval)'),
+  Widget _weekCard(Map<String, EmployeeCalendarDay> byDate) {
+    final sel = DateTime.parse(_selected);
+    final start = DateTime(sel.year, sel.month, sel.day - (sel.weekday % 7));
+    final days = [
+      for (var i = 0; i < 7; i++)
+        DateTime(start.year, start.month, start.day + i),
     ];
-    return Wrap(spacing: 12, runSpacing: 4, children: [
-      for (final (icon, size, label) in items)
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: size, color: t.inkSecondary),
-          const SizedBox(width: 4),
-          Flexible(child: Text(label, style: TextStyle(fontSize: 11, color: t.inkSecondary))),
-        ]),
-    ]);
+    String iso(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Sp.border),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${_mon[days.first.month - 1]} ${days.first.day} – ${_mon[days.last.month - 1]} ${days.last.day}, ${days.last.year}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF334155),
+                ),
+              ),
+              if (days.any((d) => iso(d) == _today))
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Text(
+                    'Current Week',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: Sp.primary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: Sp.divider),
+          const SizedBox(height: 8),
+          for (final d in days)
+            Builder(
+              builder: (context) {
+                final day = byDate[iso(d)];
+                final isSel = iso(d) == _selected;
+                final off =
+                    day == null ||
+                    day.kind == CalendarDayKind.weeklyOff ||
+                    day.kind == CalendarDayKind.holiday ||
+                    day.kind == CalendarDayKind.shutdown ||
+                    day.kind == CalendarDayKind.notSetUp;
+                final fg =
+                    isSel
+                        ? Colors.white
+                        : (off ? const Color(0xFF64748B) : Sp.primary);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => setState(() => _selected = iso(d)),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color:
+                            isSel
+                                ? Sp.primary
+                                : (off
+                                    ? const Color(0xFFF8FAFC)
+                                    : const Color(0x80EFF6FF)),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _short(d),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight:
+                                  isSel ? FontWeight.w600 : FontWeight.w500,
+                              color:
+                                  isSel
+                                      ? Colors.white
+                                      : (off
+                                          ? const Color(0xFF475569)
+                                          : const Color(0xFF1E293B)),
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              day?.leave.isNotEmpty == true
+                                  ? 'Leave'
+                                  : (day?.label ?? 'Not set up'),
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: fg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _listCard(EmployeeCalendar calendar) {
+    final events = [
+      for (final d in calendar.days)
+        if (d.date.startsWith(_month) &&
+            (d.leave.isNotEmpty ||
+                d.kind == CalendarDayKind.holiday ||
+                d.kind == CalendarDayKind.shutdown ||
+                d.kind == CalendarDayKind.specialWorking))
+          d,
+    ];
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Sp.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${_months[int.parse(_month.substring(5)) - 1]} ${_month.substring(0, 4)} Events',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF334155),
+                ),
+              ),
+              Text(
+                '${events.length} ${events.length == 1 ? 'event' : 'events'}',
+                style: const TextStyle(fontSize: 11, color: Sp.slate500),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: Sp.divider),
+          const SizedBox(height: 8),
+          if (events.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text(
+                'No leave or holidays this month.',
+                style: TextStyle(fontSize: 12, color: Sp.slate500),
+              ),
+            ),
+          for (final d in events)
+            Builder(
+              builder: (context) {
+                final look = _look(d);
+                final isLeave = d.leave.isNotEmpty;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color:
+                        look.tile == Colors.white
+                            ? const Color(0xFFF8FAFC)
+                            : look.tile,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Sp.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _short(DateTime.parse(d.date)),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Sp.ink,
+                              ),
+                            ),
+                            Text(
+                              isLeave
+                                  ? d.leave.map((l) => l.label).join(', ')
+                                  : (d.holidayName ?? d.label),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: look.dot,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          isLeave
+                              ? 'Leave'
+                              : (d.kind == CalendarDayKind.holiday
+                                  ? 'Holiday'
+                                  : d.label),
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _selectedCard(EmployeeCalendarDay? d) {
+    final look = _look(d);
+    final date = DateTime.parse(_selected);
+    Widget row(IconData icon, String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, size: 18, color: const Color(0xFF475569)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: Sp.slate500,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Sp.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Sp.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'SELECTED DAY',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.8,
+                        color: Sp.slate400,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _long(date),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Sp.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: look.badgeBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  look.badge,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: look.badgeFg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Divider(height: 1, color: Sp.divider),
+          row(Icons.schedule, 'Day type', d?.label ?? 'Not set up'),
+          for (final l in d?.leave ?? const <EmployeeCalendarLeave>[])
+            row(Icons.beach_access_outlined, 'Leave', l.label),
+          row(
+            Icons.celebration_outlined,
+            'Holiday / Status',
+            d?.detail ??
+                (d?.kind == CalendarDayKind.holiday
+                    ? (d?.holidayName ?? 'Holiday')
+                    : 'Holiday: None'),
+          ),
+        ],
+      ),
+    );
   }
 }

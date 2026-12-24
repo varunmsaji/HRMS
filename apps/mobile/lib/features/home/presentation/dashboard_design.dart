@@ -56,22 +56,42 @@ class DdCard extends StatelessWidget {
 }
 
 class DdPill extends StatelessWidget {
-  const DdPill({super.key, required this.label, required this.background, required this.foreground, this.icon, this.size = 11});
+  const DdPill({super.key, required this.label, required this.background, required this.foreground, this.icon, this.size = 11, this.onTap, this.tapHint});
   final String label;
   final Color background;
   final Color foreground;
   final IconData? icon;
   final double size;
 
+  /// When set the pill is a button: it gets a chevron, a 48 dp touch target and a screen-reader hint.
+  final VoidCallback? onTap;
+  final String? tapHint;
+
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: size + 2, color: foreground), const SizedBox(width: 4)],
-          Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, fontWeight: FontWeight.w600, color: foreground))),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: size + 2, color: foreground), const SizedBox(width: 4)],
+        Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, fontWeight: FontWeight.w600, color: foreground))),
+        if (onTap != null) ...[const SizedBox(width: 2), Icon(Icons.chevron_right_rounded, size: size + 4, color: foreground)],
+      ]),
+    );
+    if (onTap == null) return pill;
+    return Semantics(
+      button: true,
+      hint: tapHint,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Center(widthFactor: 1, child: pill)),
+        ),
+      ),
+    );
+  }
 }
 
 /// One of the four summary tiles: icon chip + badge on top, big value, caption.

@@ -1,3 +1,4 @@
+import '../../../core/widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -160,6 +161,14 @@ class _StatutoryRatesScreenState extends ConsumerState<StatutoryRatesScreen> {
     _load();
   }
 
+  Widget _rateRow(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 84, child: Text(label, style: const TextStyle(fontSize: 12, color: Sp.slate500))),
+          Expanded(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Sp.ink))),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final permissions = ref.watch(authControllerProvider).user?.permissions ?? const <String>[];
@@ -169,7 +178,8 @@ class _StatutoryRatesScreenState extends ConsumerState<StatutoryRatesScreen> {
       ..sort((a, b) => '${a['scheme']}${a['state_code'] ?? ''}${b['effective_from']}'.compareTo('${b['scheme']}${b['state_code'] ?? ''}${a['effective_from']}'));
     return Scaffold(
       appBar: AppBar(title: const Text('Statutory Rates'), actions: const [MoreAction()]),
-      floatingActionButton: canManage ? FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add), label: const Text('New rate')) : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: canManage ? StitchFab(onPressed: _create, icon: const Icon(Icons.add), label: const Text('New rate')) : null,
       body: _loading
           ? const ListSkeleton()
           : _error != null
@@ -179,10 +189,13 @@ class _StatutoryRatesScreenState extends ConsumerState<StatutoryRatesScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
                     children: [
-                      Wrap(spacing: 6, children: [
-                        ChoiceChip(label: const Text('All'), selected: _scheme.isEmpty, onSelected: (_) => setState(() => _scheme = '')),
-                        for (final s in statutorySchemeLabels.keys) ChoiceChip(label: Text(s), selected: _scheme == s, onSelected: (_) => setState(() => _scheme = s)),
-                      ]),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: const Text('All'), selected: _scheme.isEmpty, onSelected: (_) => setState(() => _scheme = ''))),
+                          for (final s in statutorySchemeLabels.keys) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(s), selected: _scheme == s, onSelected: (_) => setState(() => _scheme = s))),
+                        ]),
+                      ),
                       SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: const Text('Show past rates'), value: _showHistory, onChanged: (v) => setState(() => _showHistory = v)),
                       if (visible.isEmpty) const SizedBox(height: 300, child: StateMessage(icon: Icons.percent_rounded, title: 'No statutory rates yet')),
                       for (final r in visible)
@@ -197,10 +210,10 @@ class _StatutoryRatesScreenState extends ConsumerState<StatutoryRatesScreen> {
                                 else
                                   const StatusChip(label: 'Unverified', tone: Tone.warning),
                               ]),
-                              const SizedBox(height: 2),
-                              Text('${formatPeriod(r['effective_from'] as String?, r['effective_to'] as String?)}${r['is_seeded'] == true ? ' · seeded' : ''}', style: TextStyle(color: scheme.onSurfaceVariant)),
-                              const SizedBox(height: 6),
-                              Text(summariseStatutoryRate(r)),
+                              const SizedBox(height: 8),
+                              _rateRow('Effective', '${formatPeriod(r['effective_from'] as String?, r['effective_to'] as String?)}${r['is_seeded'] == true ? ' · seeded' : ''}'),
+                              const Divider(height: 1, color: Sp.divider),
+                              _rateRow('Rates', summariseStatutoryRate(r)),
                               if (r['notes'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${r['notes']}', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))),
                               if (canManage)
                                 Padding(

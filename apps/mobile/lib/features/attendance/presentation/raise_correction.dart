@@ -5,7 +5,7 @@ import '../../../core/forms/choice_sources.dart';
 import '../../../core/forms/spec_form_screen.dart';
 import '../../../core/providers.dart';
 import '../../../core/requests/request_screens.dart' show deniedChoiceSourcesProvider;
-import '../../../core/time.dart' show formatClock24;
+import '../../../core/time.dart' show formatClockTime;
 import '../../auth/state/auth_controller.dart';
 import '../data/attendance_repository.dart' show AttendanceDay;
 import '../domain/request_resources.dart';
@@ -29,7 +29,7 @@ Map<String, dynamic> correctionDefaultsFor(AttendanceDay day) => {
 /// "Recorded for this day: in 09:02 · out —", shown above the form so the employee can see what
 /// to correct without going back (audit MOB-UX-018).
 String recordedPunchesNote(AttendanceDay day, String zone) =>
-    'Recorded for this day: in ${day.actualFirstIn == null ? '—' : formatClock24(day.actualFirstIn, zone)} · out ${day.actualLastOut == null ? '—' : formatClock24(day.actualLastOut, zone)}. Times use your company\'s time zone.';
+    'Recorded for this day: in ${day.actualFirstIn == null ? '—' : formatClockTime(day.actualFirstIn, zone, withZone: false)} · out ${day.actualLastOut == null ? '—' : formatClockTime(day.actualLastOut, zone, withZone: false)}. Times use your company\'s time zone.';
 
 /// Opens the signed-in employee's own attendance-correction form, the same request the
 /// Attendance corrections screen and an attendance day raise. [day] prefills the date and the

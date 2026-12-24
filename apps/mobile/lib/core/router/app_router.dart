@@ -9,12 +9,12 @@ import '../../features/approvals/presentation/approvals_screen.dart';
 import '../../features/auth/presentation/accept_invite_screen.dart';
 import '../../features/auth/presentation/forgot_password_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/auth/presentation/profile_unavailable_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
 import '../../features/auth/presentation/reset_password_screen.dart';
 import '../../features/auth/presentation/verify_email_screen.dart';
 import '../../features/attendance/presentation/attendance_periods_screen.dart';
 import '../../features/attendance/presentation/attendance_insights_screen.dart';
-import '../../features/attendance/presentation/attendance_self_screen.dart';
 import '../../features/attendance/presentation/face_setup_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/attendance/presentation/policy_assignments_screen.dart';
@@ -28,7 +28,11 @@ import '../../features/leave/presentation/leave_decision_center_screen.dart';
 import '../../features/attendance/presentation/shift_board_screen.dart';
 import '../../features/attendance/presentation/workforce_roster_screen.dart';
 import '../../features/attendance/presentation/attendance_calendar_screen.dart';
+import '../../features/attendance/presentation/attendance_changes_screen.dart';
 import '../../features/attendance/presentation/my_calendar_screen.dart';
+import '../../features/attendance/presentation/my_sites_screen.dart';
+import '../../features/attendance/presentation/roster/my_roster_screen.dart';
+import '../../features/attendance/presentation/roster/roster_home_screen.dart';
 import '../../features/attendance/presentation/weekly_schedule_screen.dart';
 import '../../features/auth/state/auth_controller.dart';
 import '../../features/auth/state/auth_state.dart';
@@ -46,6 +50,7 @@ import '../../features/onboarding/presentation/onboarding_cases_screen.dart';
 import '../../features/onboarding/presentation/setup_screen.dart';
 import '../../features/onboarding/presentation/users_screen.dart';
 import '../../features/payroll/presentation/my_payslips_screen.dart';
+import '../../features/attendance/presentation/my_attendance_screen.dart';
 import '../../features/onboarding/presentation/onboarding_case_route_screen.dart';
 import '../../features/payroll/presentation/pay_runs_screen.dart';
 import '../../features/payroll/presentation/payslip_screen.dart';
@@ -65,6 +70,9 @@ import '../resource/resource_screens.dart';
 import '../../features/shell/app_shell.dart';
 import '../../features/shell/settings_hub_screen.dart';
 import '../../features/splash/splash_screen.dart';
+
+/// Shown while signed in with no profile because loading it failed (see [appRedirect]).
+const profileUnavailablePath = '/profile-unavailable';
 
 /// Redirected away from once authenticated (there's no reason to see a
 /// sign-in/sign-up form with a live session).
@@ -118,6 +126,13 @@ String? appRedirect(AuthState auth, String location) {
     return isAuthOnly ? null : '/login';
   }
 
+  // Authenticated, but the profile could not be loaded: nothing else can be shown without it
+  // (landing page, theme, permissions), so offer a retry instead of an empty dashboard (MOB-003).
+  if (auth.user == null && auth.profileLoadFailed) {
+    return location == profileUnavailablePath ? null : profileUnavailablePath;
+  }
+  if (location == profileUnavailablePath) return landingPathFor(auth.user);
+
   // Authenticated.
   if (location == '/splash' || isAuthOnly) return landingPathFor(auth.user);
   // Branch 0 holds both the company dashboard and the employee Home; each user only gets their
@@ -146,6 +161,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
+      GoRoute(path: profileUnavailablePath, builder: (context, state) => const ProfileUnavailableScreen()),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(path: '/register', builder: (context, state) => const RegisterScreen()),
       GoRoute(path: '/forgot-password', builder: (context, state) => const ForgotPasswordScreen()),
@@ -192,7 +208,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/app/me/calendar', builder: (context, state) => const EmployeeThemeScope(child: MyCalendarScreen())),
       GoRoute(path: '/app/attendance/face-setup', builder: (context, state) => const EmployeeThemeScope(child: FaceSetupScreen())),
-      GoRoute(path: '/app/more', builder: (context, state) => const SettingsHubScreen()),
       GoRoute(path: '/app/company', builder: (context, state) => const CompanyProfileScreen()),
       GoRoute(path: '/app/branches', builder: (context, state) => ResourceListScreen(config: branchResource())),
       GoRoute(path: '/app/departments', builder: (context, state) => ResourceListScreen(config: departmentResource)),
@@ -219,12 +234,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/app/attendance-geofences', builder: (context, state) => const GeofencesScreen()),
+      GoRoute(path: '/app/attendance/changes', builder: (context, state) => const AttendanceChangesScreen()),
       GoRoute(path: '/app/attendance/calendar', builder: (context, state) => const AttendanceCalendarScreen()),
       GoRoute(path: '/app/attendance-insights', builder: (context, state) => const AttendanceInsightsScreen()),
       GoRoute(path: '/app/rosters', builder: (context, state) => const RostersScreen()),
       GoRoute(path: '/app/rosters/board', builder: (context, state) => const ShiftBoardScreen()),
       GoRoute(path: '/app/rosters/grid', builder: (context, state) => const WorkforceRosterScreen()),
-      GoRoute(path: '/app/schedule', builder: (context, state) => const WeeklyScheduleScreen()),
+      GoRoute(
+        path: '/app/schedule',
+        // By permission, not by employee/administrator surface: a manager is an employee-surface
+        // user too, and the route guard has already sent away anyone who may not see team rosters.
+        // The planner lists people, so without EMPLOYEE.VIEW_ALL the read-only week opens instead.
+        builder: (context, state) => Consumer(
+          builder: (context, ref, _) {
+            final permissions = ref.watch(authControllerProvider).user?.permissions ?? const <String>[];
+            return RosterHomeScreen.requiredPermissions.every(permissions.contains)
+                ? RosterHomeScreen(showCoverage: state.uri.queryParameters['tab'] == 'coverage')
+                : const WeeklyScheduleScreen();
+          },
+        ),
+      ),
+      GoRoute(path: '/app/my-roster', builder: (context, state) => const MyRosterScreen()),
+      GoRoute(path: '/app/my-sites', builder: (context, state) => const MySitesScreen()),
       GoRoute(path: '/app/shift-swaps', builder: (context, state) => const ShiftSwapsScreen()),
       GoRoute(path: '/app/roster-calendar', builder: (context, state) => const RosterCalendarScreen()),
       GoRoute(path: '/app/attendance-periods', builder: (context, state) => const AttendancePeriodsScreen()),
@@ -240,11 +271,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/app/payroll/salary-components', builder: (context, state) => ResourceListScreen(config: salaryComponentResource)),
       GoRoute(path: '/app/payroll/salary-structures', builder: (context, state) => ResourceListScreen(config: salaryStructureResource)),
       GoRoute(path: '/app/payroll/statutory-rates', builder: (context, state) => const StatutoryRatesScreen()),
-      GoRoute(path: '/app/me/payslips', builder: (context, state) => const MyPayslipsScreen()),
-      GoRoute(path: '/app/employees', builder: (context, state) => const EmployeesScreen()),
       GoRoute(path: '/app/onboarding', builder: (context, state) => const OnboardingCasesScreen()),
       GoRoute(path: '/app/setup', builder: (context, state) => const SetupScreen()),
       GoRoute(path: '/app/users', builder: (context, state) => const UsersScreen()),
+      GoRoute(path: '/app/me', builder: (context, state) => const EmployeeThemeScope(child: ProfileScreen())),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => AppShell(navigationShell: navigationShell),
         branches: [
@@ -253,13 +283,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             GoRoute(path: '/app/home', builder: (context, state) => const EmployeeHomeScreen()),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/app/attendance', builder: (context, state) => const EmployeeThemeScope(child: AttendanceSelfScreen())),
+            GoRoute(path: '/app/attendance', builder: (context, state) => const EmployeeThemeScope(child: MyAttendanceScreen())),
           ]),
           StatefulShellBranch(routes: [
             GoRoute(path: '/app/leave-applications', builder: (context, state) => const EmployeeThemeScope(child: LeaveApplicationsScreen(decisionCenter: LeaveDecisionCenterPanel()))),
           ]),
           StatefulShellBranch(routes: [
-            GoRoute(path: '/app/me', builder: (context, state) => const EmployeeThemeScope(child: ProfileScreen())),
+            GoRoute(path: '/app/me/payslips', builder: (context, state) => const EmployeeThemeScope(child: MyPayslipsScreen())),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/app/more', builder: (context, state) => const SettingsHubScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/app/employees', builder: (context, state) => const EmployeesScreen()),
           ]),
         ],
       ),

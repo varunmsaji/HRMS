@@ -23,8 +23,16 @@ class GeofenceRepository {
     return all;
   }
 
-  Future<void> authorize({required String employeeId, required String branchId}) =>
-      _client.post<Object?>('/attendance/workplace-authorizations', body: {'employee_id': employeeId, 'branch_id': branchId}, parse: (_) => null);
+  /// Open-ended access. An ended authorisation is renewed; one still in place is left as it is, and
+  /// the answer is then false.
+  Future<bool> authorize({required String employeeId, required String branchId}) => _client.post(
+        '/attendance/workplace-authorizations/bulk',
+        body: {
+          'employee_ids': [employeeId],
+          'branch_ids': [branchId],
+        },
+        parse: (d) => (d as Map<String, dynamic>)['unchanged'] == 0,
+      );
 
   Future<void> removeAuthorization(String id) => _client.delete<Object?>('/attendance/workplace-authorizations/$id', parse: (_) => null);
 
@@ -36,6 +44,13 @@ class GeofenceRepository {
       parseItem: (d) => GeofenceAttempt.fromJson(d as Map<String, dynamic>),
     );
     return (rows: env.data, hasNext: env.pagination?.hasNext ?? false);
+  }
+
+  /// Turns a workplace on or off. The API refuses to deactivate a branch that still has employees
+  /// assigned (or is an extra authorised workplace); that message is shown as-is.
+  Future<void> setWorkplaceActive({required String branchId, required bool active}) async {
+    final branch = await _client.get<Map<String, dynamic>>('/branches/$branchId', parse: (d) => d as Map<String, dynamic>);
+    await _client.patch<Object?>('/branches/$branchId', body: {'is_active': active}, ifMatch: branch['version'].toString(), parse: (_) => null);
   }
 
   /// A workplace is a branch, so its centre and radius are saved on the branch, against the

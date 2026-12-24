@@ -1,0 +1,1 @@
+Font asset "MaterialIcons-Regular.otf" was tree-shaken, reducing it from 1645184 to 6868 bytes (99.6% reduction).

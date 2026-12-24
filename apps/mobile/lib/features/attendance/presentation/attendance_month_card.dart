@@ -132,9 +132,9 @@ class _AttendanceMonthCardState extends ConsumerState<AttendanceMonthCard> {
         padding: EdgeInsets.zero,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
+            IconButton(tooltip: 'Previous month', onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
             Expanded(child: Text('${_monthNames[_month.month - 1]} ${_month.year}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-            IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right)),
+            IconButton(tooltip: 'Next month', onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right)),
             PopupMenuButton<String>(
               tooltip: 'Download statement',
               icon: const Icon(Icons.download_outlined),

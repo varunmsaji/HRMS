@@ -94,12 +94,12 @@ void main() {
   faceAdminTests();
   testWidgets('times are shown in the company zone, not as raw UTC', (tester) async {
     await _pumpDetail(tester, _dayJson(), const []);
-    expect(find.text('Oct 1, 2026, 9:00 am IST'), findsOneWidget); // first in
-    expect(find.text('Oct 1, 2026, 6:15 pm IST'), findsOneWidget); // last out
+    expect(find.text('9:00 am'), findsOneWidget); // first in: the company zone, shown once in the header
+    expect(find.text('6:15 pm'), findsOneWidget); // last out
     expect(find.text('9h 15m'), findsNWidgets(2)); // worked minutes: the status header figure and the Actual row
     expect(find.textContaining('03:30'), findsNothing);
     // S12: the status header carries the date and the zone the day was computed in.
-    expect(find.text('2026-10-01'), findsOneWidget);
+    expect(find.text('Thu, 1 Oct 2026'), findsOneWidget);
     expect(find.text('Asia/Kolkata (IST)'), findsOneWidget);
   });
 
@@ -382,7 +382,8 @@ class _FakeFaceRepo implements AttendanceRepository {
   Future<void> approveFaceProfile(String employeeId) async => calls.add('approve');
 
   @override
-  Future<void> rejectFaceProfile(String employeeId, {String? note}) async => calls.add('reject:${note ?? ''}');
+  Future<void> rejectFaceProfile(String employeeId, {String? note, String? reasonCode}) async =>
+      calls.add('reject:${note ?? ''}${reasonCode == null ? '' : '|$reasonCode'}');
 
   @override
   Future<void> revokeFaceProfile(String employeeId) async => calls.add('revoke');
@@ -431,7 +432,7 @@ void faceAdminTests() {
     testWidgets('an open window can be cancelled', (tester) async {
       final repo = await pumpFace(tester, {'profile': null, 'open_window': {'expires_at': '2026-10-02T10:00:00Z'}});
       expect(find.text('Enrollment open'), findsOneWidget);
-      expect(find.textContaining('until Oct 2, 2026, 3:30 pm IST'), findsOneWidget);
+      expect(find.textContaining('until 2 Oct 2026, 3:30 pm IST'), findsOneWidget);
       await tester.tap(find.text('Cancel enrollment'));
       await tester.pumpAndSettle();
       expect(repo.calls, ['cancel']);
@@ -459,6 +460,28 @@ void faceAdminTests() {
       await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
       await tester.pumpAndSettle();
       expect(repo.calls, ['reject:Photo is blurry']);
+    });
+
+    testWidgets('HR can pick what was wrong; a rejected profile shows it', (tester) async {
+      final repo = await pumpFace(tester, {
+        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': false},
+        'open_window': null,
+      });
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Reject'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Too dark or backlit'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, ['reject:|POOR_LIGHT']);
+    });
+
+    testWidgets('a rejected profile names the reason HR picked', (tester) async {
+      await pumpFace(tester, {
+        'profile': {'status': 'REJECTED', 'reviewed_at': '2026-10-01T03:30:00Z', 'review_reason_code': 'BLURRY', 'review_note': null},
+        'open_window': null,
+      });
+      expect(find.textContaining('Reason: Photos were blurry.'), findsOneWidget);
     });
 
     testWidgets('an enrolled profile can be revoked after confirming', (tester) async {

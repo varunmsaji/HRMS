@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../icons/app_icon.dart';
+import '../icons/app_icon_widget.dart';
 import '../format.dart';
 import '../forms/form_spec.dart' show Choice;
 import 'choice_picker.dart';
@@ -105,8 +107,8 @@ class ListFilterBar extends StatelessWidget {
         button: true,
         excludeSemantics: true,
         child: activeCount == 0
-            ? OutlinedButton.icon(onPressed: onTap, icon: const Icon(Icons.tune_rounded, size: 18), label: Text(label))
-            : FilledButton.tonalIcon(onPressed: onTap, icon: const Icon(Icons.tune_rounded, size: 18), label: Text(label)),
+            ? OutlinedButton.icon(onPressed: onTap, icon: const AppIconView(AppIcon.filter, size: AppIconSize.smPlus), label: Text(label))
+            : FilledButton.tonalIcon(onPressed: onTap, icon: const AppIconView(AppIcon.filter, size: AppIconSize.smPlus), label: Text(label)),
       ),
     ]);
   }
@@ -210,7 +212,7 @@ class _ListFilterSheetState extends State<_ListFilterSheet> {
                   _heading('Dates'),
                   OutlinedButton.icon(
                     onPressed: _pickDates,
-                    icon: const Icon(Icons.date_range_rounded, size: 18),
+                    icon: const AppIconView(AppIcon.dateRange, size: AppIconSize.smPlus),
                     label: Text(describeDates(_f.from, _f.to)),
                   ),
                   if (_f.from != null || _f.to != null)

@@ -184,3 +184,25 @@ describe("rangePresets", () => {
     expect(p["last-month"]).toMatchObject({ from: "2026-10-01", to: "2026-10-31" });
   });
 });
+
+describe("buildTimeline workplaces", () => {
+  const at = (p: Punch, workplace_name: string | null): Punch => ({ ...p, workplace_name });
+
+  it("shows the site of each punch, and says when one has none", () => {
+    const items = buildTimeline(
+      day(),
+      [
+        at(punch("a", "2026-08-10T09:00:00Z", "IN"), "Site A"),
+        at(punch("b", "2026-08-10T12:00:00Z", "OUT"), "Site B"),
+        at(punch("c", "2026-08-10T13:00:00Z", "IN", "ADMIN"), null),
+      ],
+      [],
+    );
+    expect(items.map((i) => i.site)).toEqual(["Site A", "Site B", "No site recorded"]);
+  });
+
+  it("says nothing about sites on a day without location checks", () => {
+    const items = buildTimeline(day(), [punch("a", "2026-08-10T09:00:00Z", "IN")], []);
+    expect(items[0]).not.toHaveProperty("site");
+  });
+});

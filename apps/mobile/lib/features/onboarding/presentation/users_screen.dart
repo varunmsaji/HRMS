@@ -62,6 +62,33 @@ class UsersScreen extends ConsumerStatefulWidget {
 
 class _UsersScreenState extends ConsumerState<UsersScreen> {
   final _listKey = GlobalKey<AsyncListScreenState<UserSummary>>();
+  String _roleFilter = 'ALL';
+
+  static const _filters = <String, (String, Set<String>)>{
+    'ALL': ('All', {}),
+    'ADMINS': ('Admins', {'COMPANY_ADMIN', 'HR_ADMIN'}),
+    'MANAGERS': ('Managers', {'REPORTING_MANAGER', 'BRANCH_MANAGER'}),
+    'EMPLOYEES': ('Employees', {'EMPLOYEE'}),
+  };
+
+  Widget _filterChips() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Row(children: [
+          for (final e in _filters.entries)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(e.value.$1),
+                selected: _roleFilter == e.key,
+                onSelected: (_) {
+                  setState(() => _roleFilter = e.key);
+                  _listKey.currentState?.reload();
+                },
+              ),
+            ),
+        ]),
+      );
 
   Future<void> _invite() async {
     final emailController = TextEditingController();
@@ -176,7 +203,12 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     return AsyncListScreen<UserSummary>(
       key: _listKey,
       title: 'Users',
-      fetch: () => ref.read(onboardingRepositoryProvider).listUsers(),
+      header: _filterChips(),
+      fetch: () async {
+        final all = await ref.read(onboardingRepositoryProvider).listUsers();
+        final roles = _filters[_roleFilter]!.$2;
+        return roles.isEmpty ? all : all.where((u) => u.roleCodes.any(roles.contains)).toList();
+      },
       createLabel: 'Invite user',
       onCreate: canInvite ? _invite : null,
       emptyLabel: 'No users yet.',

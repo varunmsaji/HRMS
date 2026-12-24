@@ -21,7 +21,7 @@ const _reportingManager = [..._employeeRole, attendanceRegularizationApprove, at
 const _branchManager = [..._reportingManager, employeeViewAll];
 
 const _hrAdmin = [
-  ..._employeeRole, employeeViewAll, employeeCreate, employeeUpdate, attendanceViewAll, attendanceRegularizationApprove, attendanceOvertimeApprove,
+  ..._employeeRole, employeeViewAll, employeeCreate, employeeUpdate, attendanceViewAll, attendancePunchOnBehalf, attendanceRegularizationRequestOnBehalf, attendanceRegularizationApprove, attendanceOvertimeApprove,
   leaveApplicationApprove, leaveApplicationCancelApproved, leaveBalanceViewAll, leaveBalanceAdjust, leaveApplicationSubmitOnBehalf,
   onboardingView, onboardingCreate, onboardingReview, onboardingActivate, orgCalendarManage, orgHolidayManage,
   payrollRunView, payrollRunProcess, payrollSetupManage,
@@ -126,8 +126,8 @@ void main() {
   });
 
   group('employee', () {
-    test('menu is exactly the request destinations, My Calendar, shift swaps and My Payslips', () {
-      expect([for (final e in visibleEmployeeEntries(_employeeRole)) e.route], ['/app/leave-balances', '/app/me/calendar', '/app/regularizations', '/app/overtime', '/app/shift-swaps', '/app/me/payslips']);
+    test('menu is exactly the request destinations, My Calendar, My Roster, My Sites, shift swaps and My Payslips', () {
+      expect([for (final e in visibleEmployeeEntries(_employeeRole)) e.route], ['/app/leave-balances', '/app/me/calendar', '/app/my-roster', '/app/my-sites', '/app/regularizations', '/app/overtime', '/app/shift-swaps', '/app/me/payslips']);
     });
     test('every administrator destination lands on Home', () {
       expect(_reachable(_employeeRole, _allGuarded), isEmpty);

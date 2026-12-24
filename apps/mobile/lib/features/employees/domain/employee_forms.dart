@@ -54,6 +54,23 @@ const employeeSpec = FormSpec(
   ],
 );
 
+/// The three cards on the detail screen each edit a slice of the record. These slices reuse the
+/// field definitions above, so validation is identical; only changed fields are sent.
+FormSpec _slice(String name, String label, Set<String> keys) =>
+    FormSpec(name: name, label: label, fields: [for (final f in employeeSpec.fields) if (keys.contains(f.key)) f]);
+
+final employeeContactSpec = _slice('employee_contact', 'Contact', const {
+  'personal_email', 'personal_mobile', 'present_address_line1', 'present_address_line2', 'present_city', 'present_state_code', 'present_pincode', 'present_country_code',
+});
+
+final employeeEmergencySpec = _slice('employee_emergency', 'Emergency contact', const {
+  'emergency_contact_name', 'emergency_contact_relationship', 'emergency_contact_phone',
+});
+
+final employeePersonalSpec = _slice('employee_personal', 'Personal details', const {
+  'date_of_birth', 'gender', 'marital_status', 'blood_group', 'nationality', 'father_or_husband_name',
+});
+
 const payBasisLabels = {'MONTHLY': 'Monthly', 'DAILY_WAGE': 'Daily wage'};
 
 /// `EmploymentCreate` — a first hire or a rehire.

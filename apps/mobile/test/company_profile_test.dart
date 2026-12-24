@@ -76,7 +76,7 @@ void main() {
   testWidgets('shows every section of the profile', (tester) async {
     await _pump(tester);
     for (final t in ['Basic information', 'Contact information', 'Address', 'Localization', 'Working schedule', 'Business hours', 'Branding', 'Company metadata']) {
-      expect(find.text(t), findsOneWidget);
+      expect(find.text(t.toUpperCase()), findsOneWidget);
     }
     expect(find.text('Monday, Tuesday, Wednesday, Thursday, Friday'), findsOneWidget);
     expect(find.text('09:00 – 18:00'), findsOneWidget);
@@ -128,7 +128,7 @@ void main() {
       for (final value in [null, '', '   ']) {
         await _pump(tester, profile: {..._profile, 'login_code': value});
         expect(find.byKey(const ValueKey('company_code_card')), findsNothing, reason: 'login_code=$value');
-        expect(find.text('Basic information'), findsOneWidget);
+        expect(find.text('BASIC INFORMATION'), findsOneWidget);
       }
     });
 

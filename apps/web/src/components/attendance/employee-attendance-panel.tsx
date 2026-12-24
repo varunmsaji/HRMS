@@ -6,8 +6,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { AttendanceStatusBadge } from "@/components/attendance/attendance-status-badge";
+import { EmployeeWorkplacesCard } from "@/components/attendance/employee-workplaces-card";
 import { FaceEnrollmentCard } from "@/components/attendance/face-enrollment-card";
 import { MarkDayDialog } from "@/components/attendance/mark-day-dialog";
+import { PunchChangeLog } from "@/components/attendance/punch-change-log";
 import { PunchEntryDialog } from "@/components/attendance/punch-entry-dialog";
 import { CompanyDate } from "@/components/common/company-date";
 import { EmptyState } from "@/components/common/empty-state";
@@ -79,6 +81,8 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
   const canMarkDay = can("ATTENDANCE.PUNCH_ON_BEHALF") && employeeId !== user?.employee_id;
   const markDayEmployees = useMemo(() => [{ id: employeeId, label: employeeLabel }], [employeeId, employeeLabel]);
   const [calculating, setCalculating] = useState(false);
+  // Bumped when this screen records a punch, so the change history below picks it up.
+  const [changesRefresh, setChangesRefresh] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,6 +131,7 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
   }
 
   function onPunchRecorded(_punch: Punch) {
+    setChangesRefresh((n) => n + 1);
     void load();
   }
 
@@ -134,6 +139,9 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
     <div className="space-y-4">
       {can("ATTENDANCE.FACE_ENROLLMENT_MANAGE") ? (
         <FaceEnrollmentCard employeeId={employeeId} employeeLabel={employeeLabel} />
+      ) : null}
+      {can("ATTENDANCE.POLICY_MANAGE") ? (
+        <EmployeeWorkplacesCard employeeId={employeeId} employeeLabel={employeeLabel} />
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-end gap-3">
@@ -262,6 +270,22 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
         </HorizontalScroll>
       ) : null}
 
+      <section aria-label="Change history" className="space-y-2">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">Change history</h3>
+          <p className="text-xs text-foreground-secondary">
+            Punches added, corrected or dismissed by hand in this date range — who did it, when, and why.
+          </p>
+        </div>
+        <PunchChangeLog
+          timezone={user?.company_timezone ?? "Asia/Kolkata"}
+          employeeId={employeeId}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          refreshKey={changesRefresh}
+        />
+      </section>
+
       <PunchEntryDialog
         open={punchOpen}
         onOpenChange={setPunchOpen}
@@ -274,7 +298,10 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
         onOpenChange={setMarkDayOpen}
         initialEmployees={markDayEmployees}
         lockEmployees
-        onRecorded={() => void load()}
+        onRecorded={() => {
+          setChangesRefresh((n) => n + 1);
+          void load();
+        }}
       />
     </div>
   );

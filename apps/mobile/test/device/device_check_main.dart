@@ -131,13 +131,14 @@ class _Repo implements AttendanceRepository {
       _location == 'off' ? GeofencePolicyMe.disabled : const GeofencePolicyMe(mode: 'REQUIRED', maxAccuracyM: 50, maxAgeSeconds: 30);
 
   @override
-  Future<void> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
+  Future<String?> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
     await Future<void>.delayed(const Duration(milliseconds: _latencyMs));
     if (_failFirst) {
       _failFirst = false;
       throw ApiError(status: 0, code: 'NETWORK_ERROR', message: 'No connection. Check your network and try again.');
     }
     _punches.add({'id': 'p${_punches.length}', 'employee_id': 'e-1', 'punch_time': DateTime.now().toUtc().toIso8601String(), 'direction': direction, 'source': 'MOBILE'});
+    return null;
   }
 
   @override

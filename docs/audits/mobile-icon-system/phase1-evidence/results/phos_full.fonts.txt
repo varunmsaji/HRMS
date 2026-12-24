@@ -1,0 +1,9 @@
+  480380  Defl:N   214748  55% 1981-01-01 01:01 e3d606b6  classes.dex
+ 2818976  Defl:N  1101902  61% 1981-01-01 01:01 ec0c6d71  lib/arm64-v8a/libapp.so
+    1096  Defl:N      602  45% 1981-01-01 01:01 26fd684b  assets/flutter_assets/fonts/MaterialIcons-Regular.otf
+  495308  Defl:N   202186  59% 1981-01-01 01:01 551fa771  assets/flutter_assets/packages/phosphor_flutter/lib/fonts/Phosphor-Bold.ttf
+   11236  Defl:N     4808  57% 1981-01-01 01:01 2bb84807  assets/flutter_assets/packages/phosphor_flutter/lib/fonts/Phosphor-Duotone.ttf
+    6980  Defl:N     3138  55% 1981-01-01 01:01 e06bf496  assets/flutter_assets/packages/phosphor_flutter/lib/fonts/Phosphor-Fill.ttf
+  536628  Defl:N   212553  60% 1981-01-01 01:01 8fdfe2ac  assets/flutter_assets/packages/phosphor_flutter/lib/fonts/Phosphor-Light.ttf
+  535152  Defl:N   210461  61% 1981-01-01 01:01 ca0aec69  assets/flutter_assets/packages/phosphor_flutter/lib/fonts/Phosphor-Thin.ttf
+    8724  Defl:N     3905  55% 1981-01-01 01:01 d9f7b952  assets/flutter_assets/packages/phosphor_flutter/lib/fonts/Phosphor.ttf

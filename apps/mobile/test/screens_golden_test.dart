@@ -19,6 +19,7 @@ import 'package:hrms_mobile/features/attendance/domain/today_state.dart';
 import 'package:hrms_mobile/features/attendance/presentation/attendance_day_detail_screen.dart';
 import 'package:hrms_mobile/features/attendance/domain/employee_calendar.dart';
 import 'package:hrms_mobile/features/attendance/presentation/geofences_screen.dart';
+import 'package:hrms_mobile/features/attendance/presentation/my_sites_screen.dart';
 import 'package:hrms_mobile/features/attendance/presentation/attendance_calendar_screen.dart';
 import 'package:hrms_mobile/features/attendance/presentation/my_calendar_screen.dart';
 import 'package:hrms_mobile/features/attendance/presentation/shift_board_screen.dart';
@@ -36,7 +37,7 @@ import 'support/fake_auth.dart';
 import 'support/test_themes.dart';
 
 /// Visual reference for the screens changed in the second Phase 1 slice, rendered with the real
-/// Inter (Regular/Medium/SemiBold/Bold, from `test/fonts/`, OFL) registered under the family names
+/// IBM Plex Sans (Regular/Medium/SemiBold/Bold, from `test/fonts/`, OFL) registered under the family names
 /// `google_fonts` uses, so the typography is the approved one. Material Icons come from the SDK.
 /// Everything is date-fixed (a clock-free fixture) so the images do not change from day to day.
 ///
@@ -47,7 +48,7 @@ Future<bool> _loadFonts() async {
   final fonts = Directory('test/fonts');
   if (!fonts.existsSync()) return false;
   ByteData bytes(String f) => ByteData.view(File('test/fonts/$f').readAsBytesSync().buffer);
-  const families = {'Inter_regular': 'Inter-400.ttf', 'Inter_500': 'Inter-500.ttf', 'Inter_600': 'Inter-600.ttf', 'Inter_700': 'Inter-700.ttf'};
+  const families = {'IBMPlexSans_regular': 'IBMPlexSans-Regular.ttf', 'IBMPlexSans_500': 'IBMPlexSans-Medium.ttf', 'IBMPlexSans_600': 'IBMPlexSans-SemiBold.ttf', 'IBMPlexSans_700': 'IBMPlexSans-Bold.ttf'};
   for (final e in families.entries) {
     final loader = FontLoader(e.key)..addFont(Future.value(bytes(e.value)));
     await loader.load();
@@ -193,7 +194,7 @@ void _golden(String name, Widget Function(_Variant v) build, {List<Override> ove
   for (final v in variants) {
     testWidgets('$name @ ${v.tag}', (tester) async {
       if (!await tester.runAsync(_loadFonts).then((ok) => ok ?? false)) {
-        markTestSkipped('Inter (test/fonts) or the SDK icon font is missing; goldens need the approved typography.');
+        markTestSkipped('IBM Plex Sans (test/fonts) or the SDK icon font is missing; goldens need the approved typography.');
         return;
       }
       tester.view.physicalSize = Size(v.w, v.h);
@@ -317,6 +318,20 @@ void main() {
         {'branch_id': 'b-1', 'name': 'Head Office', 'code': null, 'is_active': true, 'latitude': 12.9716, 'longitude': 77.5946, 'radius_m': 150, 'configured': true, 'assigned_employee_count': 12, 'authorized_employee_count': 2},
         {'branch_id': 'b-2', 'name': 'Plant', 'code': null, 'is_active': true, 'latitude': null, 'longitude': null, 'radius_m': null, 'configured': false, 'assigned_employee_count': 4, 'authorized_employee_count': 0},
       ],
+    })),
+  ]);
+
+  _golden('my_sites', (v) => const MySitesScreen(), permissions: const [attendancePunch], overrides: [
+    apiClientProvider.overrideWithValue(FakeApiClient(objects: {
+      '/attendance/workplaces/me': const {
+        'mode': 'REQUIRED',
+        'workplaces': [
+          {'branch_id': 'b-1', 'name': 'Head Office', 'city': 'Kochi', 'address_line1': 'MG Road', 'is_assigned_branch': true, 'effective_from': null, 'effective_to': null, 'status': 'ACTIVE', 'usable': true},
+          {'branch_id': 'b-2', 'name': 'Harbour Site', 'city': 'Kochi', 'address_line1': null, 'is_assigned_branch': false, 'effective_from': null, 'effective_to': '2026-12-31', 'status': 'ACTIVE', 'usable': true},
+          {'branch_id': 'b-3', 'name': 'Airport Site', 'city': null, 'address_line1': null, 'is_assigned_branch': false, 'effective_from': '2027-01-05', 'effective_to': null, 'status': 'UPCOMING', 'usable': true},
+          {'branch_id': 'b-4', 'name': 'Plant', 'city': null, 'address_line1': null, 'is_assigned_branch': false, 'effective_from': null, 'effective_to': null, 'status': 'ACTIVE', 'usable': false},
+        ],
+      },
     })),
   ]);
 

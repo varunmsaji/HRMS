@@ -15,6 +15,7 @@ import type {
   PolicyKindConfig,
   PolicyVersionBase,
 } from "@/components/policy/policy-kind-config";
+import { QuickSetupDialog } from "@/components/policy/quick-setup-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -73,6 +74,7 @@ export function PolicyListPage<
   const [policies, setPolicies] = useState<P[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
+  const [quickSetupOpen, setQuickSetupOpen] = useState(false);
   const { path, ListExtras } = config;
   const leaveTypes = useLeaveTypes(Boolean(config.leaveTyped));
   const leaveTypeName = (id?: string) => leaveTypes.find((t) => t.id === id)?.name ?? null;
@@ -151,7 +153,20 @@ export function PolicyListPage<
               icon={Icon}
               title={config.emptyListTitle}
               description="Start from a template and publish it in one go."
-              action={addButton("Add Policy")}
+              action={
+                config.quickSetup ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" onClick={() => setQuickSetupOpen(true)}>
+                      {config.quickSetup.buttonLabel}
+                    </Button>
+                    <Button asChild variant="outline">
+                      <Link href={`/app${path}/new`}>Add Policy</Link>
+                    </Button>
+                  </div>
+                ) : (
+                  addButton("Add Policy")
+                )
+              }
             />
           </div>
         ) : null}
@@ -204,6 +219,10 @@ export function PolicyListPage<
           </Table>
         ) : null}
       </TableContainer>
+
+      {quickSetupOpen ? (
+        <QuickSetupDialog config={config} today={today} onCancel={() => setQuickSetupOpen(false)} />
+      ) : null}
     </div>
   );
 }

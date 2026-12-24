@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hrms_mobile/features/profile/presentation/profile_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hrms_mobile/core/auth/auth_types.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
@@ -252,7 +253,7 @@ void main() {
   });
 
   group('the real router and shell', () {
-    testWidgets('employee: cold start opens Home (not Profile); tabs work; More opens', (tester) async {
+    testWidgets('employee: cold start opens Home; tabs work; More opens and leads to Profile', (tester) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [fakeAuth([attendancePunch, attendanceView], employeeId: 'e-1'), attendanceRepositoryProvider.overrideWithValue(_AttendanceRepo())],
         child: const HrmsApp(),
@@ -263,7 +264,7 @@ void main() {
       expect(router.routeInformationProvider.value.uri.path, '/app/home');
       expect(find.text('Not punched in'), findsOneWidget, reason: 'the real employee Home, from the today-state resolver');
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.text('Profile'), findsOneWidget);
+      expect(find.text('Payslips'), findsWidgets);
 
       await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Attendance')));
       await tester.pumpAndSettle();
@@ -273,16 +274,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/app/home');
 
-      // The avatar looks like "me", so it opens Profile; the labelled More button opens the hub.
-      await tester.tap(find.byTooltip('My profile'));
-      await tester.pumpAndSettle();
-      expect(router.routeInformationProvider.value.uri.path, '/app/me');
-
-      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Home')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('More'));
+      // More is a tab; its account card opens the profile.
+      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('More')));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsHubScreen), findsOneWidget);
+      await tester.tap(find.textContaining('Employee account'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
     });
   });
 

@@ -68,8 +68,28 @@ void main() {
       'open_window': null,
     });
     await tester.pumpWidget(_host(_Repo(), status, () {}));
-    expect(find.textContaining('Photo too dark'), findsOneWidget);
-    expect(find.text('Start Enrollment'), findsOneWidget);
+    expect(find.text('Photo too dark'), findsOneWidget, reason: 'the HR note is quoted on its own');
+    expect(find.text('Enroll again'), findsOneWidget);
+  });
+
+  testWidgets('rejected with a reason: shows the matching tip', (tester) async {
+    final status = _status({
+      'profile': {'status': 'REJECTED', 'review_note': null, 'review_reason_code': 'FACE_COVERED'},
+      'open_window': null,
+    });
+    await tester.pumpWidget(_host(_Repo(), status, () {}));
+    expect(find.textContaining('Remove sunglasses'), findsOneWidget);
+  });
+
+  testWidgets('rejected as OTHER or without a reason: no tip', (tester) async {
+    for (final code in ['OTHER', null]) {
+      final status = _status({
+        'profile': {'status': 'REJECTED', 'review_note': 'See HR', 'review_reason_code': code},
+        'open_window': null,
+      });
+      await tester.pumpWidget(_host(_Repo(), status, () {}));
+      expect(find.textContaining('Tip:'), findsNothing);
+    }
   });
 
   testWidgets('window already open: offers Continue Enrollment without starting a second one', (tester) async {

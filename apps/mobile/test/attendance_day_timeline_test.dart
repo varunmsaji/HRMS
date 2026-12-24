@@ -125,7 +125,7 @@ void main() {
     await tester.tap(find.byTooltip('Previous day'));
     await tester.pumpAndSettle();
     expect(repo.opened.last, 'd-1');
-    expect(find.text('2026-10-01'), findsWidgets);
+    expect(find.text('Thu, 1 Oct 2026'), findsWidgets);
     expect(button('Previous day').onPressed, isNull);
     expect(button('Next day').onPressed, isNotNull);
   });

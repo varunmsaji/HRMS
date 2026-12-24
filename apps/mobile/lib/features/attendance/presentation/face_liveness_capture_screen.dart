@@ -5,6 +5,7 @@ import 'dart:math' show Random;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 import '../data/attendance_repository.dart' show FaceLivenessSession;
@@ -21,7 +22,10 @@ import '../../../core/diagnostics/app_diagnostics.dart';
 /// Frames live in memory only (each camera temp file is deleted as soon as it is read) and are
 /// handed straight to the caller. No liveness decision is made here — the server makes it.
 class FaceLivenessCaptureScreen extends StatefulWidget {
-  const FaceLivenessCaptureScreen({super.key, required this.session, this.liveness = const ActiveLivenessConfig(), this.random});
+  const FaceLivenessCaptureScreen({super.key, required this.session, this.liveness = const ActiveLivenessConfig(), this.random, this.shiftText});
+
+  /// Today's scheduled shift ("Shift 09:00 – 18:00"), shown under the camera when known.
+  final String? shiftText;
 
   final FaceLivenessSession session;
 
@@ -299,13 +303,60 @@ class _FaceLivenessCaptureScreenState extends State<FaceLivenessCaptureScreen> w
             child: Center(
               child: controller == null || !controller.value.isInitialized
                   ? const CircularProgressIndicator()
-                  : AspectRatio(
-                      aspectRatio: 3 / 4,
-                      child: Stack(fit: StackFit.expand, children: [
-                        ClipRRect(borderRadius: BorderRadius.circular(16), child: CameraPreview(controller)),
-                        IgnorePointer(child: CustomPaint(painter: _OvalGuidePainter(color: scheme.primary))),
-                      ]),
-                    ),
+                  : LayoutBuilder(builder: (context, box) {
+                      final side = (box.biggest.shortestSide.isFinite ? box.biggest.shortestSide : 280.0).clamp(160.0, 300.0);
+                      final preview = controller.value.previewSize;
+                      return Container(
+                        width: side,
+                        height: side,
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF2563EB), width: 3)),
+                        child: ClipOval(
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: preview == null ? side : preview.height,
+                              height: preview == null ? side : preview.width,
+                              child: CameraPreview(controller),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+            ),
+          ),
+          if (widget.shiftText != null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFE2E8F0))),
+              child: Row(children: [
+                const Icon(Icons.schedule_rounded, size: 18, color: Color(0xFF64748B)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(widget.shiftText!, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)))),
+              ]),
+            ),
+          if (engine != null && engine.passed)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFBBF7D0))),
+              child: const Row(children: [
+                Icon(Icons.verified_user_outlined, size: 18, color: Color(0xFF16A34A)),
+                SizedBox(width: 10),
+                Expanded(child: Text('Face verified. Checking location next.', style: TextStyle(fontSize: 14, color: Color(0xFF166534)))),
+              ]),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+              onPressed: () {
+                final router = GoRouter.maybeOf(context);
+                _finish(const FaceCaptureCancelled());
+                router?.push('/app/regularizations');
+              },
+              child: const Text('Trouble? Use manual request'),
             ),
           ),
           const Padding(
@@ -319,24 +370,4 @@ class _FaceLivenessCaptureScreenState extends State<FaceLivenessCaptureScreen> w
       ),
     );
   }
-}
-
-class _OvalGuidePainter extends CustomPainter {
-  _OvalGuidePainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawOval(
-      Rect.fromCenter(center: size.center(Offset.zero), width: size.width * 0.62, height: size.height * 0.62),
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_OvalGuidePainter oldDelegate) => oldDelegate.color != color;
 }

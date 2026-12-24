@@ -17,7 +17,7 @@ from hrms.core.config.settings import Settings, get_settings
 from hrms.core.crypto.service import PiiCryptoService
 from hrms.core.db.locks import lock_employee_leave_dates, lock_reporting_hierarchy
 from hrms.core.db.repositories.identity import IdentityRepository
-from hrms.core.errors.base import NotFoundError, PermissionDeniedError
+from hrms.core.errors.base import ConflictError, NotFoundError, PermissionDeniedError
 from hrms.core.observability.operations import logged_operation
 from hrms.core.rbac.types import DataScope, DataScopeLevel
 from hrms.core.storage import DocumentStorageService
@@ -646,6 +646,9 @@ class EmployeeService:
 
         deactivating = patch.is_active is False and was_active_before is True
         reactivating = patch.is_active is True and was_active_before is False
+        if deactivating or reactivating:
+            # Whatever was scheduled is now moot: it has happened, or the person is back.
+            values["scheduled_deactivation_date"] = None
         if reactivating:
             # A reactivated employee occupies a seat again — same limit as a brand-new one.
             await self._check_seat_limit(company_id)
@@ -896,6 +899,7 @@ class EmployeeService:
         *,
         expected_version: int,
         actor_user_id: UUID | None,
+        effective_date: date | None = None,
         scope: DataScope | None = None,
         caller_employee_id: UUID | None = None,
         ip_address: str | None = None,
@@ -906,7 +910,24 @@ class EmployeeService:
         cutoff), deliberately distinct from `status → EXITED` (the FR-EMP-014 lifecycle
         transition the Exit module will drive) — `03_EMPLOYEE_API_PLAN.md` §2.1 flags this
         distinction as unconfirmed by product; this slice only implements the soft-deactivate
-        CRUD parity every other organisation-module entity has, not the exit lifecycle."""
+        CRUD parity every other organisation-module entity has, not the exit lifecycle.
+
+        `effective_date` is the company-local date to deactivate *from*. Missing, today or in the
+        past deactivates now (a past date cannot undo days already worked, so it is not
+        retroactive). A future date only records the schedule — the employee stays active and
+        keeps their login until `enforce_scheduled_deactivations` reaches that date."""
+        if effective_date is not None and effective_date > await self._company_today(company_id):
+            return await self._set_scheduled_deactivation(
+                company_id,
+                employee_id,
+                effective_date,
+                expected_version=expected_version,
+                actor_user_id=actor_user_id,
+                scope=scope,
+                caller_employee_id=caller_employee_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
         return await self.update_employee(
             company_id,
             employee_id,
@@ -918,6 +939,137 @@ class EmployeeService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
+
+    async def cancel_scheduled_deactivation(
+        self,
+        company_id: UUID,
+        employee_id: UUID,
+        *,
+        expected_version: int,
+        actor_user_id: UUID | None,
+        scope: DataScope | None = None,
+        caller_employee_id: UUID | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> EmployeeRead:
+        """Clears a pending scheduled deactivation; the employee simply carries on."""
+        return await self._set_scheduled_deactivation(
+            company_id,
+            employee_id,
+            None,
+            expected_version=expected_version,
+            actor_user_id=actor_user_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+    async def _set_scheduled_deactivation(
+        self,
+        company_id: UUID,
+        employee_id: UUID,
+        effective_date: date | None,
+        *,
+        expected_version: int,
+        actor_user_id: UUID | None,
+        scope: DataScope | None,
+        caller_employee_id: UUID | None,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> EmployeeRead:
+        """Sets (`effective_date`) or clears (`None`) the schedule. Never touches `is_active`,
+        the login or sessions — that only happens when the date arrives."""
+        visible_ids = (
+            await self.resolve_visible_employee_ids(company_id, scope, caller_employee_id)
+            if scope is not None
+            else None
+        )
+        employee = await self._repo.get_employee(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            visible_employee_ids=visible_ids,
+        )
+        if employee is None:
+            raise NotFoundError("Resource not found")
+        if not employee.is_active:
+            raise ConflictError("This employee is already deactivated")
+        before_read = employee_to_read(employee)
+        if effective_date is None and before_read.scheduled_deactivation_date is None:
+            raise ConflictError("No deactivation is scheduled for this employee")
+
+        updated = await self._repo.update_employee(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            values={"scheduled_deactivation_date": effective_date},
+            expected_version=expected_version,
+            now=datetime.now(UTC),
+        )
+        if updated is None:
+            current = await self._repo.get_employee(
+                self._session, company_id=company_id, employee_id=employee_id
+            )
+            if current is None:
+                raise NotFoundError("Resource not found")
+            raise StaleResourceError(
+                "This employee has been modified by another request",
+                current=employee_to_audit_dict(employee_to_read(current)),
+            )
+        after_read = employee_to_read(updated)
+        await self._audit.record(
+            self._session,
+            company_id=company_id,
+            actor_user_id=actor_user_id,
+            action=(
+                "EMPLOYEE_DEACTIVATION_SCHEDULED"
+                if effective_date is not None
+                else "EMPLOYEE_DEACTIVATION_CANCELLED"
+            ),
+            entity_type="employee",
+            entity_id=employee_id,
+            before=employee_to_audit_dict(before_read),
+            after=employee_to_audit_dict(after_read),
+            ip=ip_address,
+            user_agent=user_agent,
+        )
+        return after_read
+
+    async def enforce_scheduled_deactivations(
+        self, company_id: UUID, *, as_of: date | None = None
+    ) -> int:
+        """Beat-driven: deactivates every active employee whose scheduled date has arrived
+        (`<= as_of`, default the company-local business date), through the same path as a manual
+        deactivation — so the login is made INACTIVE, sessions are revoked and the audit event is
+        written. Idempotent: deactivating clears the schedule, so a finished one is not selected
+        again. An employee changed concurrently is skipped and retried on the next run."""
+        effective = as_of if as_of is not None else await self._company_today(company_id)
+        due = await self._repo.list_due_scheduled_deactivations(
+            self._session, company_id=company_id, as_of=effective
+        )
+        done = 0
+        for employee_id, version in due:
+            try:
+                await self.update_employee(
+                    company_id,
+                    employee_id,
+                    EmployeeUpdate(is_active=False),
+                    expected_version=version,
+                    actor_user_id=None,
+                )
+            except StaleResourceError:
+                continue
+            done += 1
+        return done
+
+    async def _company_today(self, company_id: UUID) -> date:
+        from hrms.modules.organisation.service import OrganisationService
+
+        profile = await OrganisationService(self._session, self._settings).get_company_profile(
+            company_id
+        )
+        return business_today(profile.timezone)
 
     async def confirm_employee(
         self,

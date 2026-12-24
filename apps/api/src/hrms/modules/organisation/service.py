@@ -488,8 +488,10 @@ class OrganisationService:
             ATTENDANCE_OVERTIME_APPROVE,
             ATTENDANCE_PERMISSIONS,
             ATTENDANCE_PUNCH,
+            ATTENDANCE_PUNCH_ON_BEHALF,
             ATTENDANCE_REGULARIZATION_APPROVE,
             ATTENDANCE_REGULARIZATION_REQUEST,
+            ATTENDANCE_REGULARIZATION_REQUEST_ON_BEHALF,
             ATTENDANCE_VIEW,
             ATTENDANCE_VIEW_ALL,
         )
@@ -690,10 +692,13 @@ class OrganisationService:
             attendance_permission_by_code[ATTENDANCE_REGULARIZATION_APPROVE],
             attendance_permission_by_code[ATTENDANCE_OVERTIME_APPROVE],
             # HR_ADMIN policy - company-wide attendance READ for HR/payroll work (the period
-            # summary and day/punch reads). Read only: policies, shifts, rosters and period
-            # lock/unlock stay with COMPANY_ADMIN.
+            # summary and day/punch reads). Policies, shifts, rosters and period lock/unlock
+            # stay with COMPANY_ADMIN.
             attendance_permission_by_code[ATTENDANCE_VIEW],
             attendance_permission_by_code[ATTENDANCE_VIEW_ALL],
+            # HR adds a missing punch and raises a correction for a wrong one.
+            attendance_permission_by_code[ATTENDANCE_PUNCH_ON_BEHALF],
+            attendance_permission_by_code[ATTENDANCE_REGULARIZATION_REQUEST_ON_BEHALF],
             leave_permission_by_code[LEAVE_APPLICATION_APPROVE],
             leave_permission_by_code[LEAVE_APPLICATION_CANCEL_APPROVED],
             # Decision 12 - normal company-level Leave administration: see every application and
@@ -1474,8 +1479,14 @@ class OrganisationService:
         same cross-module-seam convention as `_assert_master_not_in_use`."""
         from hrms.modules.attendance.geofence_repository import GeofenceRepository
 
+        company = await self._repo.get_company(self._session, company_id=company_id)
+        today = business_today(company.timezone) if company is not None else date.today()
+        # Expired authorisations no longer matter; upcoming ones would be stranded.
         counts = await GeofenceRepository().authorization_counts_by_branch(
-            self._session, company_id=company_id
+            self._session,
+            company_id=company_id,
+            today=today,
+            include_upcoming=True,
         )
         if counts.get(branch_id, 0) > 0:
             raise BranchHasWorkplaceAuthorizationsError(authorization_count=counts[branch_id])

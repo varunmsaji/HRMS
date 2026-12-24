@@ -1677,6 +1677,10 @@ class PunchRead(BaseModel):
     recorded_by_user_id: UUID | None
     reference: str | None
     supersedes_punch_id: UUID | None = None
+    #: The workplace the punch was made at: set only when the location check found it inside one.
+    #: (`geofence.workplace_name` is the *nearest* workplace, even for a punch outside it.)
+    workplace_branch_id: UUID | None = None
+    workplace_name: str | None = None
     created_at: str
     #: Present only when the punch was evaluated by a geofence policy (OPTIONAL/REQUIRED).
     geofence: GeofenceDecisionRead | None = None
@@ -1694,6 +1698,8 @@ def punch_to_read(row: "Punch") -> PunchRead:
         recorded_by_user_id=row.recorded_by_user_id,
         reference=row.reference,
         supersedes_punch_id=row.supersedes_punch_id,
+        workplace_branch_id=row.workplace_branch_id,
+        workplace_name=row.workplace_name,
         created_at=_format_timestamp(row.created_at) or "",
     )
 
@@ -2747,6 +2753,8 @@ class FaceProfileRead(BaseModel):
     reviewed_at: str | None
     reviewed_by_user_id: UUID | None
     review_note: str | None
+    review_reason_code: str | None = None
+    """Set with `REJECTED`: one of `FaceRejectReason`, or None when HR gave no reason."""
     revoked_at: str | None
     revoked_by_user_id: UUID | None
     requires_reenrollment: bool = False
@@ -2777,6 +2785,7 @@ def face_profile_to_read(
         reviewed_at=_format_timestamp(row.reviewed_at),
         reviewed_by_user_id=row.reviewed_by_user_id,
         review_note=row.review_note,
+        review_reason_code=row.review_reason_code,
         revoked_at=_format_timestamp(row.revoked_at),
         revoked_by_user_id=row.revoked_by_user_id,
     )
@@ -2819,12 +2828,23 @@ class FaceEnrollmentStatusRead(BaseModel):
     """Derived (face_policy.derive_enrollment_state): NOT_ENROLLED, ENROLLMENT_AVAILABLE,
     PENDING_APPROVAL, ENROLLED, REJECTED or REVOKED."""
     company_requires_enrollment: bool = False
+    attempts_remaining: int | None = None
+    """While a window is open: how many more rejected submissions it allows before HR has to
+    reopen it (`face_enrollment_max_failed_attempts` minus the counted rejections). Null when no
+    window is open. A provider outage never counts."""
+    max_attempts: int | None = None
+    """The per-window limit `attempts_remaining` counts down from; null when no window is open."""
+
+
+FaceRejectReason = Literal["BLURRY", "POOR_LIGHT", "NOT_SAME_PERSON", "FACE_COVERED", "OTHER"]
+"""Why HR turned a face enrollment down. The employee's app shows a capture tip for each."""
 
 
 class FaceProfileRejectInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     note: str | None = Field(default=None, max_length=500)
+    reason_code: FaceRejectReason | None = None
 
 
 class FacePunchRead(BaseModel):

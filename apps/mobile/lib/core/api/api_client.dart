@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -14,6 +15,7 @@ import '../diagnostics/app_diagnostics.dart';
 import 'api_error.dart';
 import 'cookie_storage.dart';
 import 'envelope.dart';
+import 'server_reachability.dart';
 
 /// The mobile equivalent of `NEXT_PUBLIC_API_URL` — pass with
 /// `--dart-define=API_BASE_URL=http://10.0.2.2:8000` for the Android emulator
@@ -23,6 +25,18 @@ const _apiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
   defaultValue: 'http://localhost:8000',
 );
+
+/// What is wrong with [url] as the API address of this build, or null when it is fine. A release
+/// build must use https: Android blocks cleartext traffic in release, so an app built with the
+/// default `http://localhost:8000` installs and then can never sign in (MOB-001). The Gradle
+/// build refuses such a release first; this is the same rule at start-up, as a backstop.
+@visibleForTesting
+String? apiBaseUrlProblem(String url, {required bool release}) {
+  if (!release) return null;
+  if (url.startsWith('https://')) return null;
+  return 'This release build was made with API_BASE_URL="$url", which is not an https:// address. '
+      'Rebuild with --dart-define=API_BASE_URL=https://api.krewoxa.com';
+}
 
 /// Without explicit timeouts dio waits forever, so a punch on a dead network used to spin
 /// indefinitely (LOG-15). Uploads and file downloads get longer windows. A timeout is reported,
@@ -68,6 +82,8 @@ class ApiClient {
 
   static Future<ApiClient> getInstance() async {
     if (_instance != null) return _instance!;
+    final problem = apiBaseUrlProblem(_apiBaseUrl, release: kReleaseMode);
+    if (problem != null) throw StateError(problem);
     final dir = await getApplicationSupportDirectory();
     final cookieDir = Directory('${dir.path}/.cookies/');
     await prepareCookieDirectory(cookieDir);
@@ -107,6 +123,7 @@ class ApiClient {
     T Function(dynamic)? parseData,
     T Function(Map<String, dynamic>)? parseEnvelope,
     ResponseType responseType = ResponseType.json,
+    Duration? timeout,
   }) async {
     final session = authenticated ? await TokenStorage.instance.load() : null;
 
@@ -138,8 +155,8 @@ class ApiClient {
           method: method,
           headers: requestHeaders,
           responseType: responseType,
-          sendTimeout: isTransfer ? transferTimeout : null,
-          receiveTimeout: isTransfer ? transferTimeout : null,
+          sendTimeout: timeout ?? (isTransfer ? transferTimeout : null),
+          receiveTimeout: timeout ?? (isTransfer ? transferTimeout : null),
         ),
       );
     } on DioException catch (e) {
@@ -151,13 +168,17 @@ class ApiClient {
             NetworkError.timeout(isWrite: method != 'GET', requestId: sentRequestId),
           _ => NetworkError(requestId: sentRequestId),
         };
-        AppDiagnostics.instance.recordFailedRequest(error);
+        ServerReachabilityTracker.instance.recordNoResponse();
+        AppDiagnostics.instance.recordFailedRequest(error, method: method, path: path);
         throw error;
       }
       response = e.response!;
     }
 
-    if (responseType == ResponseType.bytes) {
+    final ok = response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300;
+    ServerReachabilityTracker.instance.recordResponse(success: ok);
+
+    if (responseType == ResponseType.bytes && ok) {
       final disposition = response.headers.value('content-disposition') ?? '';
       final match = RegExp('filename="?([^";]+)"?', caseSensitive: false).firstMatch(disposition);
       return DownloadedFile(bytes: response.data as List<int>, filename: match?.group(1)) as T;
@@ -167,8 +188,9 @@ class ApiClient {
       return null as T;
     }
 
-    final payload = response.data;
-    final ok = response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300;
+    // A failed download arrives as bytes too (the JSON error envelope). It must become an ApiError
+    // below, never a file, and a 401 must reach the refresh-and-retry in `_request`.
+    final payload = responseType == ResponseType.bytes ? _decodeErrorBytes(response.data) : response.data;
 
     if (!ok) {
       final errorPayload = payload is Map<String, dynamic> ? payload['error'] as Map<String, dynamic>? : null;
@@ -188,15 +210,41 @@ class ApiClient {
         requestId: errorPayload?['request_id'] as String? ?? response.headers.value('x-request-id') ?? sentRequestId,
         reference: errorPayload?['reference'] as String?,
       );
-      AppDiagnostics.instance.recordFailedRequest(error);
+      AppDiagnostics.instance.recordFailedRequest(error, method: method, path: path);
       throw error;
     }
 
-    if (parseEnvelope != null) {
-      return parseEnvelope(payload as Map<String, dynamic>);
+    // A reply the app cannot read is an app/server mismatch. Screens show only a generic line for
+    // it, so record which call it was before passing it on.
+    try {
+      if (parseEnvelope != null) {
+        return parseEnvelope(payload as Map<String, dynamic>);
+      }
+      final envelope = payload as Map<String, dynamic>;
+      return parseData!(envelope['data']);
+    } catch (e, stack) {
+      AppDiagnostics.instance.recordError(
+        e,
+        stack,
+        source: 'parse',
+        method: method,
+        path: path,
+        requestId: response.headers.value('x-request-id') ?? sentRequestId,
+      );
+      rethrow;
     }
-    final envelope = payload as Map<String, dynamic>;
-    return parseData!(envelope['data']);
+  }
+
+  /// The JSON error body of a failed download, or null when the bytes are not a JSON object
+  /// (a proxy's HTML page, an empty body).
+  static Map<String, dynamic>? _decodeErrorBytes(dynamic data) {
+    if (data is! List<int> || data.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(utf8.decode(data));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Exchanges the refresh cookie for a new access token. The outcome is three-valued because
@@ -213,7 +261,9 @@ class ApiClient {
         '/auth/token/refresh',
         options: Options(method: 'POST', headers: {'X-Request-Id': _requestId()}),
       );
-      if (response.statusCode == null || response.statusCode! < 200 || response.statusCode! >= 300) {
+      final ok = response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300;
+      ServerReachabilityTracker.instance.recordResponse(success: ok);
+      if (!ok) {
         return _isRefreshRejection(response.statusCode) ? false : null;
       }
       final data = TokenResponseData.fromJson(
@@ -222,6 +272,12 @@ class ApiClient {
       await TokenStorage.instance.save(StoredSession.fromTokenResponse(data));
       return true;
     } on DioException catch (e) {
+      // The 401 that led here marked the server reachable; the refresh may say otherwise.
+      if (e.response == null) {
+        ServerReachabilityTracker.instance.recordNoResponse();
+      } else {
+        ServerReachabilityTracker.instance.recordResponse(success: false);
+      }
       return _isRefreshRejection(e.response?.statusCode) ? false : null;
     } catch (_) {
       return null;
@@ -255,6 +311,7 @@ class ApiClient {
     T Function(dynamic)? parseData,
     T Function(Map<String, dynamic>)? parseEnvelope,
     ResponseType responseType = ResponseType.json,
+    Duration? timeout,
   }) async {
     try {
       return await _rawRequest<T>(
@@ -267,6 +324,7 @@ class ApiClient {
         parseData: parseData,
         parseEnvelope: parseEnvelope,
         responseType: responseType,
+        timeout: timeout,
       );
     } on ApiError catch (error) {
       final shouldAttemptRefresh = error.status == 401 &&
@@ -278,7 +336,7 @@ class ApiClient {
         if (refreshed == null) {
           // Could not reach a verdict — keep the session; the user can simply try again.
           final unreachable = NetworkError(requestId: error.requestId);
-          AppDiagnostics.instance.recordFailedRequest(unreachable);
+          AppDiagnostics.instance.recordFailedRequest(unreachable, method: method, path: path);
           throw unreachable;
         }
         if (refreshed) {
@@ -292,6 +350,7 @@ class ApiClient {
             parseData: parseData,
             parseEnvelope: parseEnvelope,
             responseType: responseType,
+            timeout: timeout,
           );
         }
         await TokenStorage.instance.clear();
@@ -341,14 +400,17 @@ class ApiClient {
   }) =>
       _request<T>(path, method: 'POST', body: body, authenticated: authenticated, ifMatch: ifMatch, headers: headers, parseData: parse);
 
-  /// Multipart POST. [buildForm] is called once per attempt (see `_rawRequest`).
+  /// Multipart POST. [buildForm] is called once per attempt (see `_rawRequest`). [timeout]
+  /// replaces [transferTimeout] for both sending and waiting, for an upload the server is known to
+  /// work on for longer than that.
   Future<T> postMultipart<T>(
     String path, {
     required FormData Function() buildForm,
     required T Function(dynamic) parse,
     bool authenticated = true,
+    Duration? timeout,
   }) =>
-      _request<T>(path, method: 'POST', body: buildForm, authenticated: authenticated, parseData: parse);
+      _request<T>(path, method: 'POST', body: buildForm, authenticated: authenticated, parseData: parse, timeout: timeout);
 
   Future<T> patch<T>(
     String path, {

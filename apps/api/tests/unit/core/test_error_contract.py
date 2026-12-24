@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel, field_validator
 
 from hrms.core.errors.auth import InvalidTokenError
-from hrms.core.errors.handlers import register_exception_handlers
+from hrms.core.errors.handlers import _validation_message, register_exception_handlers
 from hrms.shared.rate_limit import RateLimiterUnavailableError, RateLimitExceededError
 
 pytestmark = pytest.mark.asyncio
@@ -131,3 +131,34 @@ async def test_malformed_json_is_a_422_envelope_not_a_crash() -> None:
         "POST", "/items", content=b"{not json", headers={"content-type": "application/json"}
     )
     _assert_envelope(r, 422, "REQUEST_VALIDATION_ERROR")
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        ({"type": "missing", "msg": "Field required"}, "This field is required"),
+        (
+            {"type": "string_too_short", "msg": "x", "ctx": {"min_length": 3}},
+            "Must be at least 3 characters",
+        ),
+        ({"type": "int_parsing", "msg": "Input should be a valid integer"}, "Enter a valid number"),
+        ({"type": "date_from_datetime_parsing", "msg": "x"}, "Enter a valid date"),
+        ({"type": "int_from_float", "msg": "x"}, "Enter a whole number"),
+        ({"type": "date_past", "msg": "x"}, "Must be in the past"),
+        (
+            {"type": "decimal_max_places", "msg": "x", "ctx": {"decimal_places": 2}},
+            "Use at most 2 decimal places",
+        ),
+        ({"type": "list_type", "msg": "Input should be a valid list"}, "Enter a valid value"),
+        (
+            {"type": "value_error", "msg": "value is not a valid email address: no @"},
+            "Enter a valid email address",
+        ),
+        (
+            {"type": "value_error", "msg": "Value error, Name cannot be blank"},
+            "Name cannot be blank",
+        ),
+    ],
+)
+def test_validation_wording_is_plain(error: dict[str, object], shown: str) -> None:
+    assert _validation_message(error) == shown

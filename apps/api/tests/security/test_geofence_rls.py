@@ -223,7 +223,15 @@ async def test_cross_tenant_writes_are_blocked_by_the_database(
             text("DELETE FROM employee_workplace_authorization WHERE company_id = :a"),
             {"a": str(company_a)},
         )
+        updated_auth = await runtime_conn.execute(
+            text(
+                "UPDATE employee_workplace_authorization SET effective_to = current_date"
+                " WHERE company_id = :a"
+            ),
+            {"a": str(company_a)},
+        )
         assert (updated.rowcount, deleted.rowcount, deleted_auth.rowcount) == (0, 0, 0)
+        assert updated_auth.rowcount == 0
         await runtime_conn.commit()
 
         assert await _as_tenant_count(runtime_conn, company_a, "geofence_attempt") == 2

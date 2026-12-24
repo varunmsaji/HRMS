@@ -1,3 +1,4 @@
+import '../../../core/widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,7 @@ class _PayRunsScreenState extends ConsumerState<PayRunsScreen> {
   List<PayRun> _runs = const [];
   List<LegalEntity> _entities = const [];
   String? _entityFilter;
+  String? _statusFilter;
 
   @override
   void initState() {
@@ -191,7 +193,7 @@ class _PayRunsScreenState extends ConsumerState<PayRunsScreen> {
     final canProcess = permissions.contains(payrollRunProcess);
     // The API's /payroll/settings needs the setup permission, as on web.
     final canSetup = permissions.contains(payrollSetupManage);
-    final visible = _runs.where((r) => _entityFilter == null || r.legalEntityId == _entityFilter).toList();
+    final visible = _runs.where((r) => (_entityFilter == null || r.legalEntityId == _entityFilter) && (_statusFilter == null || r.status.toUpperCase() == _statusFilter)).toList();
     return Scaffold(
       appBar: AppBar(
         title: const Text('Pay Runs'),
@@ -200,7 +202,8 @@ class _PayRunsScreenState extends ConsumerState<PayRunsScreen> {
           const MoreAction(),
         ],
       ),
-      floatingActionButton: canProcess ? FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add_rounded), label: const Text('New pay run')) : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: canProcess ? StitchFab(onPressed: _create, icon: const Icon(Icons.add_rounded), label: const Text('New pay run')) : null,
       body: _loading
           ? const ListSkeleton()
           : _error != null
@@ -228,6 +231,14 @@ class _PayRunsScreenState extends ConsumerState<PayRunsScreen> {
                             onChanged: (v) => setState(() => _entityFilter = v),
                           ),
                         ),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(children: [
+                          for (final (value, label) in const [(null, 'All'), ('DRAFT', 'Draft'), ('COMPUTED', 'Computed'), ('APPROVED', 'Approved'), ('FINALISED', 'Paid')])
+                            Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(label), selected: _statusFilter == value, onSelected: (_) => setState(() => _statusFilter = value))),
+                        ]),
+                      ),
                       if (visible.isEmpty)
                         SizedBox(
                           height: MediaQuery.sizeOf(context).height * 0.5,

@@ -16,7 +16,12 @@ export interface TimelineItem {
   label: string;
   /** Where the record came from, e.g. "Web", "Regularization". */
   source: string | null;
+  /** The workplace of a punch. Set on a day where at least one punch has one; a punch without one
+   * then says so, and days with no location check stay as they were. */
+  site?: string;
 }
+
+const NO_SITE = "No site recorded";
 
 const SOURCE_LABELS: Record<string, string> = {
   WEB: "Web",
@@ -53,13 +58,16 @@ export function punchesForDay(punches: Punch[], day: AttendanceDay): Punch[] {
 /** One chronological list of the day's punches and break events; a day flagged with a missing
  * punch ends with an explicit gap marker instead of silently stopping. */
 export function buildTimeline(day: AttendanceDay, punches: Punch[], breakEvents: BreakEventLite[]): TimelineItem[] {
+  const dayPunches = punchesForDay(punches, day);
+  const showSites = dayPunches.some((p) => p.workplace_name);
   const items: TimelineItem[] = [
-    ...punchesForDay(punches, day).map((p): TimelineItem => ({
+    ...dayPunches.map((p): TimelineItem => ({
       key: `p-${p.id}`,
       time: p.punch_time,
       kind: p.direction === "IN" ? "IN" : "OUT",
       label: p.direction === "IN" ? "Punched in" : "Punched out",
       source: sourceLabel(p.source),
+      ...(showSites ? { site: p.workplace_name ?? NO_SITE } : {}),
     })),
     ...breakEvents.map((e): TimelineItem => ({
       key: `b-${e.id}`,

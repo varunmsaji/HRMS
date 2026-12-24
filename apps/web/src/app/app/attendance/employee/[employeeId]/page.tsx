@@ -128,6 +128,7 @@ export default function EmployeeAttendanceProfilePage() {
                   .map((p) => (
                     <li key={p.id} className="rounded-full border border-border px-2.5 py-1">
                       {p.direction} {formatClockTime(p.punch_time, timezone)}
+                      {p.workplace_name ? ` · ${p.workplace_name}` : null}
                     </li>
                   ))}
               </ul>

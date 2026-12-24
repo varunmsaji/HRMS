@@ -309,6 +309,7 @@ void main() {
     await tester.tap(find.text('Set up face attendance'));
     await tester.pumpAndSettle();
     expect(find.text('Register your face'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Start'), 200, scrollable: find.byType(Scrollable).last);
     expect(tester.widget<FilledButton>(find.byWidgetPredicate((w) => w is FilledButton)).onPressed, isNull,
         reason: 'Start stays disabled until consent is ticked');
   });

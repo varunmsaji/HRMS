@@ -17,6 +17,9 @@ export interface Punch {
   idempotency_key: string | null;
   recorded_by_user_id: string | null;
   reference: string | null;
+  /** The workplace the punch was made at; null when the location was not checked or not inside one. */
+  workplace_branch_id?: string | null;
+  workplace_name?: string | null;
   created_at: string;
 }
 
@@ -243,6 +246,8 @@ export interface FaceProfile {
   reviewed_at: string | null;
   reviewed_by_user_id: string | null;
   review_note: string | null;
+  /** With REJECTED: HR's reason code (see `FACE_REJECT_REASONS`), or null when none was given. */
+  review_reason_code?: string | null;
   revoked_at: string | null;
   revoked_by_user_id: string | null;
 }
@@ -268,6 +273,9 @@ export interface FaceEnrollmentStatus {
   /** Derived server-side; the one answer to "where is this employee in enrollment". */
   enrollment_state?: FaceEnrollmentState;
   company_requires_enrollment?: boolean;
+  /** While a window is open: rejected submits it still allows (null otherwise / older server). */
+  attempts_remaining?: number | null;
+  max_attempts?: number | null;
 }
 
 export type FaceEnrollmentState =
@@ -290,4 +298,30 @@ export const FACE_ENROLLMENT_STATE_LABEL: Record<FaceEnrollmentState, string> = 
 /** `GET/PUT /v1/attendance/face-enrollment-policy`. */
 export interface FaceEnrollmentPolicy {
   require_enrollment_on_onboarding: boolean;
+}
+
+/** `GET /v1/attendance/punch-changes` — one punch a person added, replaced or dismissed by hand.
+ * Read-only history: who did it (`changed_by_name`), when (`changed_at`) and the reason given. */
+export type PunchChangeKind = "ADDED" | "REPLACED" | "DISMISSED";
+
+export interface PunchChange {
+  id: string;
+  kind: PunchChangeKind;
+  employee_id: string;
+  employee_name: string | null;
+  punch_id: string;
+  direction: PunchDirection;
+  /** The punch that was added / the replacement / the one dismissed. */
+  punch_time: string;
+  source: "ADMIN" | "REGULARIZATION";
+  reason: string | null;
+  /** `REPLACED` only — the wrong punch that no longer counts. */
+  replaced_punch_time: string | null;
+  replaced_direction: PunchDirection | null;
+  regularization_request_id: string | null;
+  /** Regularization only: who raised the request (`changed_by_name` approved it). */
+  requested_by_name: string | null;
+  changed_by_user_id: string | null;
+  changed_by_name: string | null;
+  changed_at: string;
 }

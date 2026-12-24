@@ -56,14 +56,18 @@ class _Repo implements AttendanceRepository {
   @override
   Future<GeofencePolicyMe> getMyGeofencePolicy() async => GeofencePolicyMe.disabled;
 
+  /// The workplace the server says the punch was made at.
+  String? site;
+
   @override
-  Future<void> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
+  Future<String?> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
     directions.add(direction);
     keys.add(idempotencyKey);
     final g = gate;
     if (g != null) await g.future;
     final a = answers.isEmpty ? null : answers.removeAt(0);
     if (a != null) throw a;
+    return site;
   }
 
   @override
@@ -122,6 +126,16 @@ void main() {
     expect(attendance.messages, ['Punched in.']);
     expect(attendance.punched, 1);
     expect(home.messages, isEmpty);
+  });
+
+  test('the confirmation names the workplace the server recorded', () async {
+    final s = _setup();
+    final ui = _Ui('attendance');
+    s.repo.site = 'Site A';
+    await s.ctl.punchPlain('IN', ui);
+    s.repo.site = 'Site B';
+    await s.ctl.punchPlain('OUT', ui);
+    expect(ui.messages, ['Punched in at Site A.', 'Punched out at Site B.']);
   });
 
   test('an unknown outcome started on one screen is retried safely from the other (same key)', () async {

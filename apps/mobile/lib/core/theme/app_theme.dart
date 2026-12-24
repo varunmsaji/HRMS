@@ -110,7 +110,7 @@ class AppTheme {
   );
 
   static TextTheme _textTheme(ColorScheme scheme) {
-    final base = GoogleFonts.interTextTheme();
+    final base = GoogleFonts.ibmPlexSansTextTheme();
     TextStyle style(double size, double height, FontWeight weight, double tracking) =>
         base.bodyMedium!.copyWith(
           fontSize: size,
@@ -234,7 +234,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.card)),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 68,
+        height: 72,
         elevation: 0,
         backgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
@@ -243,7 +243,9 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return textTheme.labelMedium?.copyWith(
-            fontSize: 11.5,
+            fontSize: 10.5,
+            height: 1.3,
+            letterSpacing: 0,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? scheme.primary : scheme.onSurfaceVariant,
           );
@@ -328,7 +330,7 @@ class AppTheme {
   );
 
   static TextTheme _employeeTextTheme(ColorScheme scheme) {
-    final base = GoogleFonts.interTextTheme();
+    final base = GoogleFonts.ibmPlexSansTextTheme();
     TextStyle style(double size, double height, FontWeight weight, double tracking, [Color? color]) => base.bodyMedium!.copyWith(
           fontSize: size,
           height: height / size,
@@ -368,18 +370,19 @@ class AppTheme {
       textTheme: text,
       primaryTextTheme: text,
       extensions: [AppStatusColors.light, t],
-      // A dark navy bar with light text and status-bar icons, so the top of every employee screen
-      // reads as a bar instead of blending into the pale page.
+      // The Stitch bar: white, dark title and status-bar icons, a hairline shadow.
       appBarTheme: AppBarTheme(
-        backgroundColor: const Color(0xFF0A1F5C),
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF0F172A),
         elevation: 0,
-        scrolledUnderElevation: 0,
+        scrolledUnderElevation: 1,
+        shadowColor: const Color(0x14000000),
         surfaceTintColor: Colors.transparent,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         centerTitle: false,
         titleSpacing: 16,
-        titleTextStyle: text.headlineSmall?.copyWith(color: Colors.white),
+        toolbarHeight: 56,
+        titleTextStyle: text.titleLarge?.copyWith(color: const Color(0xFF0F172A), fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3),
       ),
       cardTheme: CardThemeData(
         color: t.sheet,
@@ -452,15 +455,19 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 64,
+        height: 72,
         elevation: 0,
         backgroundColor: t.sheet,
         surfaceTintColor: Colors.transparent,
         indicatorColor: t.actionSubtle,
-        indicatorShape: const StadiumBorder(),
+        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
+          // Explicit line height + no tracking: the 12/16 label style clipped descenders (g, y, p) in IBM Plex Sans.
           return text.labelSmall?.copyWith(
+            fontSize: 10.5,
+            height: 1.3,
+            letterSpacing: 0,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             color: selected ? t.action : t.inkSecondary,
           );
@@ -469,6 +476,16 @@ class AppTheme {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(size: 24, color: selected ? t.action : t.inkSecondary);
         }),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        elevation: 2,
+        focusElevation: 2,
+        hoverElevation: 3,
+        highlightElevation: 3,
+        backgroundColor: t.action,
+        foregroundColor: Colors.white,
+        extendedTextStyle: text.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: t.sheet,

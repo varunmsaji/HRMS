@@ -31,6 +31,8 @@ _MIGRATION = (
     Path(__file__).resolve().parents[4]
     / "alembic/versions/20261026090000_hr_admin_attendance_onboarding_grants.py"
 )
+_PUNCH_MIGRATION = _MIGRATION.with_name("20261223090000_hr_admin_punch_on_behalf.py")
+PUNCH_GRANTS = {"ATTENDANCE.PUNCH_ON_BEHALF", "ATTENDANCE.REGULARIZATION_REQUEST_ON_BEHALF"}
 NEW_GRANTS = {
     "ATTENDANCE.VIEW",
     "ATTENDANCE.VIEW_ALL",
@@ -41,14 +43,13 @@ NEW_GRANTS = {
     "ONBOARDING.CANCEL",
 }
 # never part of the HR_ADMIN policy: policy management, shifts/rosters, period lock/unlock,
-# on-behalf/recompute powers, user/role administration, payroll approval and bank advice.
+# recompute powers, user/role administration, payroll approval and bank advice.
 NEVER = {
     "ATTENDANCE.POLICY_MANAGE",
     "ATTENDANCE.ROSTER_MANAGE",
     "ATTENDANCE.LOCK",
     "ATTENDANCE.UNLOCK",
     "ATTENDANCE.PUNCH",
-    "ATTENDANCE.PUNCH_ON_BEHALF",
     "ATTENDANCE.RECOMPUTE",
     "SETTINGS.USER.MANAGE",
     "SETTINGS.ROLE.MANAGE",
@@ -67,15 +68,15 @@ async def _new_tenant(client: AsyncClient) -> tuple[UacTenant, UUID]:
     ), company_id
 
 
-def _load_migration():
-    spec = importlib.util.spec_from_file_location("hr_admin_grants_mig", _MIGRATION)
+def _load_migration(path: Path = _MIGRATION):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)  # type: ignore[union-attr]
     return mod
 
 
-async def _run(fn_name: str) -> None:
-    mig = _load_migration()
+async def _run(fn_name: str, path: Path = _MIGRATION) -> None:
+    mig = _load_migration(path)
     async with get_session_factory()() as session:
         conn = await session.connection()
 
@@ -162,6 +163,31 @@ async def test_backfill_migration_is_additive_idempotent_and_scope_preserving(
         assert {r: await _role_grants(company_id, r) for r in others_before} == others_before
     finally:
         await _run("upgrade")  # leave the disposable DB at head grants
+        await teardown(tenant)
+
+
+async def test_hr_admin_punch_grants_for_new_and_existing_tenants(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    tenant, company_id = await _new_tenant(client)
+    try:
+        hr = await _role_grants(company_id, "HR_ADMIN")
+        assert {c: hr[c] for c in PUNCH_GRANTS} == {c: "COMPANY" for c in PUNCH_GRANTS}
+        others = {}
+        for role in ("COMPANY_ADMIN", "REPORTING_MANAGER", "BRANCH_MANAGER", "EMPLOYEE"):
+            others[role] = await _role_grants(company_id, role)
+        for role in ("REPORTING_MANAGER", "BRANCH_MANAGER", "EMPLOYEE"):
+            assert not PUNCH_GRANTS & set(others[role])
+
+        await _run("downgrade", _PUNCH_MIGRATION)
+        before = await _role_grants(company_id, "HR_ADMIN")
+        assert not PUNCH_GRANTS & set(before)
+        await _run("upgrade", _PUNCH_MIGRATION)
+        await _run("upgrade", _PUNCH_MIGRATION)  # idempotent
+        assert await _role_grants(company_id, "HR_ADMIN") == hr
+        assert {r: await _role_grants(company_id, r) for r in others} == others
+    finally:
+        await _run("upgrade", _PUNCH_MIGRATION)
         await teardown(tenant)
 
 

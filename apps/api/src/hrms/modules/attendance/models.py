@@ -531,6 +531,11 @@ class Punch(Base):
     supersedes_punch_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("punch.id"), nullable=True
     )
+    # The workplace whose geofence the punch was INSIDE, and its name at that moment. Both NULL when
+    # the location was not checked (HR entries, corrections, policy DISABLED) or not inside one. The
+    # composite tenant FK `(company_id, workplace_branch_id) -> branch` lives in the migration.
+    workplace_branch_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    workplace_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -674,6 +679,9 @@ class EmployeeFaceProfile(Base, TimestampMixin):
         PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
     review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    review_reason_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """Why HR turned the enrollment down (`FaceRejectReason`), so the app can give a matching tip.
+    NULL when not rejected, or rejected without a reason."""
 
 
 class FaceVerificationAttempt(Base):
@@ -1646,6 +1654,9 @@ class EmployeeWorkplaceAuthorization(Base):
     )
     employee_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), index=True)
     branch_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True))
+    #: Inclusive company-local dates; NULL = open-ended on that side.
+    effective_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_by_user_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )

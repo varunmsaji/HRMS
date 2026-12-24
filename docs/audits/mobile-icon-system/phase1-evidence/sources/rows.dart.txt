@@ -1,0 +1,35 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons_weights.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+class Row_ { const Row_(this.name, this.mat, this.matFill, this.phR, this.phF, this.phD, this.luc, this.lucBold, this.fillCapable); final String name; final IconData mat, matFill, phR, phF, luc, lucBold; final IconData phD; final bool fillCapable; }
+const rows = <Row_>[
+  Row_('home', Icons.home_outlined, Icons.home_rounded, PhosphorIconsRegular.house, PhosphorIconsFill.house, PhosphorIconsDuotone.house, LucideIcons400.house, LucideIcons600.house, true),
+  Row_('attendance', Icons.schedule_outlined, Icons.schedule_rounded, PhosphorIconsRegular.clock, PhosphorIconsFill.clock, PhosphorIconsDuotone.clock, LucideIcons400.clock, LucideIcons600.clock, true),
+  Row_('leave', Icons.event_available_outlined, Icons.event_available_rounded, PhosphorIconsRegular.calendarCheck, PhosphorIconsFill.calendarCheck, PhosphorIconsDuotone.calendarCheck, LucideIcons400.calendarCheck, LucideIcons600.calendarCheck, true),
+  Row_('payslips', Icons.receipt_long_outlined, Icons.receipt_long_rounded, PhosphorIconsRegular.receipt, PhosphorIconsFill.receipt, PhosphorIconsDuotone.receipt, LucideIcons400.receipt, LucideIcons600.receipt, true),
+  Row_('more', Icons.more_horiz_rounded, Icons.more_horiz_rounded, PhosphorIconsRegular.dotsThree, PhosphorIconsFill.dotsThree, PhosphorIconsDuotone.dotsThree, LucideIcons400.ellipsis, LucideIcons600.ellipsis, false),
+  Row_('approvals', Icons.inbox_outlined, Icons.inbox_outlined, PhosphorIconsRegular.tray, PhosphorIconsFill.tray, PhosphorIconsDuotone.tray, LucideIcons400.inbox, LucideIcons600.inbox, false),
+  Row_('employees', Icons.people_outline, Icons.people_outline, PhosphorIconsRegular.users, PhosphorIconsFill.users, PhosphorIconsDuotone.users, LucideIcons400.users, LucideIcons600.users, true),
+  Row_('teamAttendance', Icons.groups_outlined, Icons.groups_outlined, PhosphorIconsRegular.usersThree, PhosphorIconsFill.usersThree, PhosphorIconsDuotone.usersThree, LucideIcons400.usersRound, LucideIcons600.usersRound, true),
+  Row_('shiftRosters', Icons.calendar_view_week_outlined, Icons.calendar_view_week_outlined, PhosphorIconsRegular.calendarDots, PhosphorIconsFill.calendarDots, PhosphorIconsDuotone.calendarDots, LucideIcons400.calendarRange, LucideIcons600.calendarRange, true),
+  Row_('shiftSwaps', Icons.swap_horiz_rounded, Icons.swap_horiz_rounded, PhosphorIconsRegular.arrowsLeftRight, PhosphorIconsFill.arrowsLeftRight, PhosphorIconsDuotone.arrowsLeftRight, LucideIcons400.arrowLeftRight, LucideIcons600.arrowLeftRight, false),
+  Row_('payroll', Icons.payments_outlined, Icons.payments_outlined, PhosphorIconsRegular.money, PhosphorIconsFill.money, PhosphorIconsDuotone.money, LucideIcons400.banknote, LucideIcons600.banknote, true),
+  Row_('attendanceInsights', Icons.insights_outlined, Icons.insights_outlined, PhosphorIconsRegular.chartLineUp, PhosphorIconsFill.chartLineUp, PhosphorIconsDuotone.chartLineUp, LucideIcons400.chartLine, LucideIcons600.chartLine, false),
+  Row_('companyProfile', Icons.apartment_outlined, Icons.apartment_outlined, PhosphorIconsRegular.buildingApartment, PhosphorIconsFill.buildingApartment, PhosphorIconsDuotone.buildingApartment, LucideIcons400.building2, LucideIcons600.building2, true),
+  Row_('users', Icons.manage_accounts_outlined, Icons.manage_accounts_outlined, PhosphorIconsRegular.userGear, PhosphorIconsFill.userGear, PhosphorIconsDuotone.userGear, LucideIcons400.userCog, LucideIcons600.userCog, true),
+  Row_('setup', Icons.settings_outlined, Icons.settings_outlined, PhosphorIconsRegular.gear, PhosphorIconsFill.gear, PhosphorIconsDuotone.gear, LucideIcons400.settings, LucideIcons600.settings, true),
+  Row_('geofences', Icons.location_on_outlined, Icons.location_on_outlined, PhosphorIconsRegular.mapPin, PhosphorIconsFill.mapPin, PhosphorIconsDuotone.mapPin, LucideIcons400.mapPin, LucideIcons600.mapPin, true),
+  Row_('notifications', Icons.notifications_none_rounded, Icons.notifications_rounded, PhosphorIconsRegular.bell, PhosphorIconsFill.bell, PhosphorIconsDuotone.bell, LucideIcons400.bell, LucideIcons600.bell, true),
+  Row_('statusSuccess', Icons.check_circle_outline_rounded, Icons.check_circle_rounded, PhosphorIconsRegular.checkCircle, PhosphorIconsFill.checkCircle, PhosphorIconsDuotone.checkCircle, LucideIcons400.circleCheck, LucideIcons600.circleCheck, true),
+  Row_('statusWarning', Icons.warning_amber_rounded, Icons.warning_rounded, PhosphorIconsRegular.warning, PhosphorIconsFill.warning, PhosphorIconsDuotone.warning, LucideIcons400.triangleAlert, LucideIcons600.triangleAlert, true),
+  Row_('statusDanger', Icons.cancel_outlined, Icons.cancel_rounded, PhosphorIconsRegular.xCircle, PhosphorIconsFill.xCircle, PhosphorIconsDuotone.xCircle, LucideIcons400.circleX, LucideIcons600.circleX, true),
+  Row_('statusError', Icons.error_outline_rounded, Icons.error_rounded, PhosphorIconsRegular.warningCircle, PhosphorIconsFill.warningCircle, PhosphorIconsDuotone.warningCircle, LucideIcons400.circleAlert, LucideIcons600.circleAlert, true),
+  Row_('statusNeutral', Icons.remove_rounded, Icons.remove_rounded, PhosphorIconsRegular.minus, PhosphorIconsFill.minus, PhosphorIconsDuotone.minus, LucideIcons400.minus, LucideIcons600.minus, false),
+  Row_('statusHoliday', Icons.circle_outlined, Icons.circle, PhosphorIconsRegular.circle, PhosphorIconsFill.circle, PhosphorIconsDuotone.circle, LucideIcons400.circle, LucideIcons600.circle, true),
+  Row_('add', Icons.add_rounded, Icons.add_rounded, PhosphorIconsRegular.plus, PhosphorIconsFill.plus, PhosphorIconsDuotone.plus, LucideIcons400.plus, LucideIcons600.plus, false),
+  Row_('edit', Icons.edit_outlined, Icons.edit_rounded, PhosphorIconsRegular.pencilSimple, PhosphorIconsFill.pencilSimple, PhosphorIconsDuotone.pencilSimple, LucideIcons400.pencil, LucideIcons600.pencil, true),
+  Row_('delete', Icons.delete_outline_rounded, Icons.delete_rounded, PhosphorIconsRegular.trash, PhosphorIconsFill.trash, PhosphorIconsDuotone.trash, LucideIcons400.trash2, LucideIcons600.trash2, true),
+  Row_('search', Icons.search_rounded, Icons.search_rounded, PhosphorIconsRegular.magnifyingGlass, PhosphorIconsFill.magnifyingGlass, PhosphorIconsDuotone.magnifyingGlass, LucideIcons400.search, LucideIcons600.search, false),
+  Row_('chevronRight', Icons.chevron_right_rounded, Icons.chevron_right_rounded, PhosphorIconsRegular.caretRight, PhosphorIconsFill.caretRight, PhosphorIconsDuotone.caretRight, LucideIcons400.chevronRight, LucideIcons600.chevronRight, false),
+];

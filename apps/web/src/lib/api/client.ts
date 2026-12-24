@@ -8,6 +8,7 @@ import {
   sessionFromTokenResponse,
 } from "@/lib/auth/token-storage";
 import type { TokenResponseData } from "@/lib/auth/types";
+import { reportClientError } from "@/lib/observability/report-client-error";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -177,7 +178,7 @@ async function rawRequest<T>(path: string, options: RequestOptions): Promise<T> 
   if (!response.ok) {
     const errorPayload = payload as ErrorEnvelope | null;
     const hasEnvelope = Boolean(errorPayload?.error);
-    throw new ApiError({
+    const failure = new ApiError({
       status: response.status,
       code: errorPayload?.error?.code ?? (UNAVAILABLE_STATUSES.has(response.status) ? "SERVICE_UNAVAILABLE" : "UNKNOWN_ERROR"),
       message:
@@ -191,6 +192,10 @@ async function rawRequest<T>(path: string, options: RequestOptions): Promise<T> 
       requestId:
         errorPayload?.error?.request_id ?? response.headers?.get?.("X-Request-Id") ?? sentRequestId,
     });
+    // Reported here so a 5xx is on record even when the screen handles it itself (only 5xx pass
+    // the reporter's filter).
+    reportClientError(failure, "api", { method, path });
+    throw failure;
   }
 
   if (options.rawEnvelope) {

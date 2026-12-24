@@ -22,7 +22,9 @@
    "recorded_by_user_id": "00000000-0000-0000-0000-000000001234",
    "reference": "x",
    "source": "x",
-   "supersedes_punch_id": "00000000-0000-0000-0000-000000001234"
+   "supersedes_punch_id": "00000000-0000-0000-0000-000000001234",
+   "workplace_branch_id": "00000000-0000-0000-0000-000000001234",
+   "workplace_name": "x"
   }
  ],
  "message": "x",
@@ -48,7 +50,9 @@
    "recorded_by_user_id": "00000000-0000-0000-0000-000000001234",
    "reference": "x",
    "source": "x",
-   "supersedes_punch_id": "00000000-0000-0000-0000-000000001234"
+   "supersedes_punch_id": "00000000-0000-0000-0000-000000001234",
+   "workplace_branch_id": "00000000-0000-0000-0000-000000001234",
+   "workplace_name": "x"
   }
  ],
  "replayed": true

@@ -1,3 +1,4 @@
+import '../../../core/widgets/stitch_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -153,7 +154,8 @@ class _PolicyAssignmentsScreenState extends ConsumerState<PolicyAssignmentsScree
         actions: const [MoreAction()],
         bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'Set rules for a group'), Tab(text: 'All assignments')]),
       ),
-      floatingActionButton: _tabs.index == 1 ? FloatingActionButton.extended(onPressed: _create, icon: const Icon(Icons.add), label: const Text('New assignment')) : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: _tabs.index == 1 ? StitchFab(onPressed: _create, icon: const Icon(Icons.add), label: const Text('New assignment')) : null,
       body: TabBarView(controller: _tabs, children: [
         const SetPoliciesPanel(),
         _allAssignments(),

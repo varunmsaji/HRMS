@@ -1,0 +1,4 @@
+Font asset "Phosphor-Fill.ttf" was tree-shaken, reducing it from 449252 to 2420 bytes (99.5% reduction).
+Font asset "Phosphor-Duotone.ttf" was tree-shaken, reducing it from 567808 to 2048 bytes (99.6% reduction).
+Font asset "Phosphor.ttf" was tree-shaken, reducing it from 488636 to 8724 bytes (98.2% reduction).
+Font asset "MaterialIcons-Regular.otf" was tree-shaken, reducing it from 1645184 to 1096 bytes (99.9% reduction).

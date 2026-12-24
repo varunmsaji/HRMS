@@ -41,6 +41,7 @@ from hrms.core.rbac.types import DataScope
 from hrms.core.tenancy.context import TenantContext, current_request_id
 from hrms.core.tenancy.dependencies import get_tenant_context
 from hrms.core.uploads import read_upload_bounded
+from hrms.modules.attendance.change_log import PunchChangeLogService, PunchChangeRead
 from hrms.modules.attendance.dependencies import (
     get_attendance_day_service,
     get_attendance_period_service,
@@ -61,7 +62,6 @@ from hrms.modules.attendance.digest_settings import (
 )
 from hrms.modules.attendance.documents import ExportFormat
 from hrms.modules.attendance.exceptions import FaceImageInvalidError
-from hrms.modules.attendance.face_comparison_router import router as face_comparison_router
 from hrms.modules.attendance.face_policy import (
     FaceEnrollmentPolicyRead,
     FaceEnrollmentPolicyUpdate,
@@ -201,7 +201,6 @@ from hrms.shared.pagination import (
 )
 
 router = APIRouter(tags=["attendance"])
-router.include_router(face_comparison_router)
 
 
 # ---------------------------------------------------------------------------
@@ -977,8 +976,8 @@ async def create_punch_on_behalf(
     requirement static: a caller holding only `ATTENDANCE.PUNCH` now gets a clean 403 here,
     regardless of what they put in the body.
 
-    A caller naming *their own* `employee_id` here is accepted rather than redirected — they
-    trivially hold the scope, and the resulting row is legitimately an `ADMIN`-source correction.
+    A caller naming *their own* `employee_id` here is refused (`SELF_ENTRY_NOT_ALLOWED`): nobody
+    chooses the time of their own punch. They punch live, or raise a correction someone approves.
 
     `scope`/`caller_employee_id` still gate the *target* employee inside the service: holding the
     permission is not the same as being allowed to see this particular person."""
@@ -1061,6 +1060,45 @@ async def list_punches(
         date_from=date_from,
         date_to=date_to,
         page=page,
+    )
+    return ListEnvelope(
+        data=data,
+        pagination=build_pagination_meta(page, total=total),
+        meta=build_meta(current_request_id() or "unknown"),
+    )
+
+
+@router.get("/attendance/punch-changes", status_code=status.HTTP_200_OK)
+async def list_punch_changes(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session, scope="function")],
+    scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_VIEW))],
+    page: Annotated[PageParams, Depends(bounded_pagination_params)],
+    employee_id: Annotated[UUID | None, Query()] = None,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+) -> ListEnvelope[PunchChangeRead]:
+    """The attendance change log: every punch a person added, replaced or dismissed by hand —
+    who did it, when, and the reason they gave — newest first. `date_from`/`date_to` are the
+    company-local dates of the punches that were changed. Limited to the employees the caller's
+    attendance scope can see, so an employee sees changes to their own days, HR everyone's. Read
+    only; nothing here can be edited or removed."""
+    from hrms.modules.employee.service import EmployeeService
+    from hrms.modules.organisation.service import OrganisationService
+
+    company = await OrganisationService(session).get_company_profile(tenant.company_id)
+    visible_ids = await EmployeeService(session).resolve_visible_employee_ids(
+        tenant.company_id, scope, user.employee_id
+    )
+    data, total = await PunchChangeLogService(session).list_changes(
+        tenant.company_id,
+        page=page,
+        visible_employee_ids=visible_ids,
+        employee_id=employee_id,
+        date_from=date_from,
+        date_to=date_to,
+        tz_name=company.timezone,
     )
     return ListEnvelope(
         data=data,
@@ -2540,6 +2578,7 @@ async def reject_face_profile(
         tenant.company_id,
         employee_id,
         note=body.note,
+        reason_code=body.reason_code,
         scope=scope,
         caller_employee_id=user.employee_id,
         actor_user_id=tenant.user_id,

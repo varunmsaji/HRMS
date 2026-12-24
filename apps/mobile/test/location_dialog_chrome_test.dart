@@ -31,8 +31,9 @@ class _Repo implements AttendanceRepository {
   Future<List<Punch>> listPunches({required String employeeId, required String dateFrom, required String dateTo}) async => [];
 
   @override
-  Future<void> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
+  Future<String?> punchMe({required String direction, String? reference, String? idempotencyKey, PunchLocation? location, LocationFailure? locationError}) async {
     punches.add((location: location, error: locationError));
+    return null;
   }
 
   @override

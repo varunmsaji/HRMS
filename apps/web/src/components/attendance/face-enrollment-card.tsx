@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
 import { describeApiError } from "@/lib/api/errors";
+import { FACE_REJECT_REASONS, faceRejectReason } from "@/lib/attendance/face-reject-reasons";
 import { formatDateTime } from "@/lib/attendance/format";
 import type { FaceEnrollmentStatus, FaceEnrollmentWindow, FaceProfile } from "@/lib/attendance/types";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -63,6 +64,7 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
   const [initiateOpen, setInitiateOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectNote, setRejectNote] = useState("");
+  const [rejectReason, setRejectReason] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -154,13 +156,18 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
     act(() => apiClient.post<FaceProfile>(`${base}/approve`), "Face profile approved", "Could not approve");
   async function reject() {
     const ok = await act(
-      () => apiClient.post<FaceProfile>(`${base}/reject`, { note: rejectNote.trim() || null }),
+      () =>
+        apiClient.post<FaceProfile>(`${base}/reject`, {
+          note: rejectNote.trim() || null,
+          ...(rejectReason ? { reason_code: rejectReason } : {}),
+        }),
       "Face profile rejected",
       "Could not reject",
     );
     if (ok) {
       setRejectOpen(false);
       setRejectNote("");
+      setRejectReason("");
     }
   }
   async function revoke() {
@@ -208,7 +215,9 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
   } else {
     if (profile?.status === "REJECTED") {
       badge = <Badge variant="danger">Rejected</Badge>;
-      description = `Rejected ${formatDateTime(profile.reviewed_at, tz)}. Initiate enrollment again to let them retry.${profile.review_note ? ` Reason: ${profile.review_note}` : ""}`;
+      const reasonLabel = faceRejectReason(profile.review_reason_code)?.label;
+      const note = profile.review_note ? ` ${reasonLabel ? "Note" : "Reason"}: ${profile.review_note}` : "";
+      description = `Rejected ${formatDateTime(profile.reviewed_at, tz)}. Initiate enrollment again to let them retry.${reasonLabel ? ` Reason: ${reasonLabel}.` : ""}${note}`;
     } else if (profile?.status === "REVOKED") {
       badge = <Badge variant="warning">Revoked</Badge>;
       description = `Revoked ${formatDateTime(profile.revoked_at, tz)}. The face record was deleted from the verification service.`;
@@ -299,8 +308,26 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1 text-sm">
+            <label htmlFor="face-reject-reason" className="text-foreground-secondary">
+              What was wrong? (optional — the employee gets a matching tip)
+            </label>
+            <select
+              id="face-reject-reason"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+            >
+              <option value="">Not specified</option>
+              {FACE_REJECT_REASONS.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1 text-sm">
             <label htmlFor="face-reject-note" className="text-foreground-secondary">
-              Reason (shown to the employee, optional)
+              Note (shown to the employee, optional)
             </label>
             <textarea
               id="face-reject-note"

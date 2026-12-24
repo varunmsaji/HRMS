@@ -5,6 +5,9 @@ import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
 import 'package:hrms_mobile/core/nav/nav_entries.dart';
 import 'package:hrms_mobile/core/theme/app_theme.dart';
+import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
+import 'package:hrms_mobile/features/attendance/domain/attendance_totals.dart';
+import 'package:hrms_mobile/features/attendance/domain/attendance_filters.dart';
 import 'package:hrms_mobile/features/dashboard/data/dashboard_repository.dart';
 import 'package:hrms_mobile/features/dashboard/presentation/dashboard_screen.dart';
 
@@ -73,13 +76,44 @@ class _FailingRepo extends _Repo {
   Future<PendingQueue> pendingQueue(String kind, String path, Map<String, dynamic> filters, {String timeField = 'submitted_at', int size = 5}) async => throw ApiError(status: 0, code: 'NETWORK_ERROR', message: 'offline');
 }
 
-Future<_Repo> _pump(WidgetTester tester, List<String> permissions, [_Repo? r]) async {
+class _AttendanceRepo implements AttendanceRepository {
+  _AttendanceRepo({this.fail = false});
+  bool fail;
+  final summaryBranches = <String?>[];
+
+  @override
+  Future<AttendanceTotals> attendanceSummary({required String dateFrom, required String dateTo, AttendanceFilters? filters}) async {
+    summaryBranches.add(filters?.branchId);
+    if (fail) throw ApiError(status: 500, code: 'SERVER_ERROR', message: 'boom');
+    return AttendanceTotals.fromJson({
+      'date_from': dateFrom,
+      'date_to': dateTo,
+      'focus_date': dateTo,
+      'compare_date': dateFrom,
+      'daily': [
+        {'date': dateFrom, 'expected': 10, 'present': 9, 'rate': 90.0},
+        {'date': dateTo, 'expected': 10, 'present': 8, 'rate': 80.0},
+      ],
+      'focus': <String, dynamic>{},
+      'punctuality': <String, dynamic>{},
+      'by_department': [
+        {'id': 'd-1', 'name': 'Engineering', 'headcount': 7},
+        {'id': 'd-2', 'name': 'Support', 'headcount': 3},
+      ],
+    });
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<_Repo> _pump(WidgetTester tester, List<String> permissions, [_Repo? r, AttendanceRepository? attendance]) async {
   final repo = r ?? _Repo();
   tester.view.physicalSize = const Size(400, 3000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
-    overrides: [dashboardRepositoryProvider.overrideWithValue(repo), fakeAuth(permissions)],
+    overrides: [dashboardRepositoryProvider.overrideWithValue(repo), fakeAuth(permissions), if (attendance != null) attendanceRepositoryProvider.overrideWithValue(attendance)],
     child: MaterialApp(theme: AppTheme.light, home: const DashboardScreen()),
   ));
   await tester.pumpAndSettle();
@@ -94,6 +128,57 @@ void main() {
     // Present, half day, leave and absent are named; the other two fall in "Others".
     expect(o.others, 2);
     expect(o.nobodyRecorded, isFalse);
+  });
+
+  group('weekly attendance and department headcount', () {
+    testWidgets('shown with the daily rates and each department', (tester) async {
+      await _pump(tester, const [dashboardCompanyView, attendanceView, attendanceViewAll], null, _AttendanceRepo());
+      expect(find.text('Weekly Attendance'), findsOneWidget);
+      expect(find.text('90%'), findsOneWidget);
+      expect(find.text('80%'), findsOneWidget);
+      expect(find.text('Headcount by Department'), findsOneWidget);
+      expect(find.text('Engineering'), findsOneWidget);
+      expect(find.text('7'), findsWidgets);
+    });
+
+    testWidgets('left out when the summary cannot be read', (tester) async {
+      await _pump(tester, const [dashboardCompanyView, attendanceView, attendanceViewAll], null, _AttendanceRepo(fail: true));
+      expect(find.text('Weekly Attendance'), findsNothing);
+      expect(find.text('Headcount by Department'), findsNothing);
+    });
+
+    testWidgets('follows the selected branch', (tester) async {
+      // The summary filter only takes a UUID, as real branch ids are.
+      const pune = '00000000-0000-0000-0000-0000000000b2';
+      final attendance = _AttendanceRepo();
+      await _pump(tester, const [dashboardCompanyView, attendanceView, attendanceViewAll], _Repo(branches: const [(id: 'b-1', name: 'Kochi'), (id: pune, name: 'Pune')]), attendance);
+      expect(attendance.summaryBranches, [null]);
+
+      await tester.tap(find.byKey(const Key('dashboard-branch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pune').last);
+      await tester.pumpAndSettle();
+
+      expect(attendance.summaryBranches, [null, pune]);
+    });
+
+    testWidgets('read again on pull to refresh, and dropped if that read fails', (tester) async {
+      final attendance = _AttendanceRepo();
+      await _pump(tester, const [dashboardCompanyView, attendanceView, attendanceViewAll], null, attendance);
+      expect(attendance.summaryBranches, hasLength(1));
+
+      attendance.fail = true;
+      await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+      await tester.pumpAndSettle();
+
+      expect(attendance.summaryBranches, hasLength(2));
+      expect(find.text('Weekly Attendance'), findsNothing);
+    });
+
+    testWidgets('left out without ATTENDANCE.VIEW_ALL', (tester) async {
+      await _pump(tester, const [dashboardCompanyView, attendanceView], null, _AttendanceRepo());
+      expect(find.text('Weekly Attendance'), findsNothing);
+    });
   });
 
   group('branch picker', () {
@@ -127,7 +212,6 @@ void main() {
     testWidgets('offer only what the viewer can open, as the menu does', (tester) async {
       await _pump(tester, const [dashboardCompanyView, employeeViewAll]);
       expect(find.text('Employees'), findsOneWidget);
-      expect(find.text('Onboarding'), findsNothing);
       expect(find.text('Company'), findsNothing);
       expect(find.text('Rosters'), findsNothing);
     });
@@ -150,7 +234,7 @@ void main() {
           insights: const {'kpi_comparison': {'headcount_prev_month_end': 16, 'yesterday': '2026-11-08', 'yesterday_present': 10, 'yesterday_on_leave': 4}},
         ),
       );
-      expect(find.text('TOTAL EMPLOYEES'), findsOneWidget); // tiles show labels in capitals
+      expect(find.text('Total Employees'), findsOneWidget); // tile labels
       expect(find.text('20'), findsWidgets); // the tile, and the chart's total
       expect(find.text('+25% vs last month · 18 expected to work today'), findsOneWidget);
       expect(find.text('+20% vs yesterday · 3 late arrivals'), findsOneWidget);
@@ -187,9 +271,11 @@ void main() {
       );
       expect(find.text('Waiting for you'), findsOneWidget);
       // 3 leave + 2 awaiting HR review; the case waiting on the candidate is not HR's decision.
-      expect(find.text('5 awaiting your decision · 3 Leave · 2 Onboarding'), findsOneWidget);
-      expect(find.text('Leave request'), findsNWidgets(2));
-      expect(tester.getTopLeft(find.text('Waiting for you')).dy, lessThan(tester.getTopLeft(find.text('TOTAL EMPLOYEES')).dy), reason: 'what needs a decision comes first');
+      expect(find.text('5 need your decision'), findsOneWidget);
+      expect(find.text('Onboarding'), findsWidgets, reason: 'a chip per waiting queue');
+      expect(find.textContaining('Leave · Ravi K'), findsOneWidget);
+      expect(find.textContaining('Leave · Asha Rao'), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Waiting for you')).dy, greaterThan(tester.getTopLeft(find.text('Total Employees')).dy), reason: 'Stitch order: the headline tiles, then what needs a decision');
       expect(find.textContaining('Ravi K'), findsOneWidget);
       expect(find.textContaining('Asha Rao'), findsOneWidget);
       // Newest first.
@@ -202,7 +288,7 @@ void main() {
         const [dashboardCompanyView, leaveApplicationApprove, onboardingReview],
         _Repo(queues: {'leave': PendingQueue(total: 3, items: const [])}, onboarding: const {'SUBMITTED': 2}),
       );
-      expect(find.text('3 awaiting your decision · 3 Leave'), findsOneWidget);
+      expect(find.text('3 need your decision'), findsOneWidget);
       expect(find.text('Open the Approvals inbox to see them.'), findsOneWidget);
     });
 

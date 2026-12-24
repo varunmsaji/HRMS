@@ -19,7 +19,7 @@ from real year-to-date figures.
   3. salary      - per employee: statutory profile, bank account, CTC + structure from a template
                    (STANDARD / STANDARD_METRO / SENIOR), effective 2026-04-01 or the joining date;
                    statutory rates reviewed by HR and verified by the admin; PAN / UAN on file;
-  4. pay runs    - Apr..Oct: created/locked/computed by the HR admin (DEMO-002, maker),
+  4. pay runs    - Apr..Nov: created/locked/computed by the HR admin (DEMO-002, maker),
                    approved/finalised/marked paid by the company admin (checker).
 
   current        - (not in the default run) the open month: the engine re-decides weekends the
@@ -58,7 +58,8 @@ DSN = "postgresql://hrms:hrms_dev_password@localhost:5433/hrms_dev"
 ADMIN_EMAIL = "varunmsaji@gmail.com"
 HR_EMAIL = "meera.pillai.demo@example.com"
 WINDOW_START = date(2026, 4, 1)
-MONTHS = ["2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"]
+# Closed months only: the current month (December) stays open until it ends, so it is not finalised.
+MONTHS = ["2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]
 SALARY_FROM = date(2026, 4, 1)
 TZ = ZoneInfo("Asia/Kolkata")
 REF = "MOCK-SEED-PAYROLL"
@@ -275,7 +276,11 @@ async def _period(db: asyncpg.Connection, company_id: uuid.UUID, month: str) -> 
         """SELECT ap.id, ap.status, ap.version,
                   (SELECT count(*) FROM attendance_period_summary s
                    WHERE s.attendance_period_id = ap.id) AS n
-           FROM attendance_period ap WHERE ap.company_id = $1 AND ap.period_start = $2""",
+           FROM attendance_period ap WHERE ap.company_id = $1 AND ap.period_start = $2
+             -- the company can have a second, empty legal entity with its own periods; payroll
+             -- runs for the first (the one the employees belong to)
+             AND ap.legal_entity_id = (SELECT id FROM legal_entity WHERE company_id = $1
+                                       ORDER BY created_at LIMIT 1)""",
         company_id,
         date.fromisoformat(month + "-01"),
     )
@@ -292,9 +297,11 @@ async def reopen_empty_periods(api: Api, db: asyncpg.Connection, company_id: uui
     )
     for month in MONTHS:
         exists = await db.fetchval(
-            "SELECT 1 FROM attendance_period WHERE company_id = $1 AND period_start = $2",
+            "SELECT 1 FROM attendance_period WHERE company_id = $1 AND period_start = $2"
+            " AND legal_entity_id = $3",
             company_id,
             date.fromisoformat(month + "-01"),
+            le,
         )
         if not exists:
             await api.call(
@@ -462,12 +469,20 @@ async def prepare_month(
         start,
         end,
     ):
-        await api.call(
-            "POST",
-            f"/overtime/{r['id']}/approve",
-            version=r["version"],
-            json={"reviewer_comment": "Approved - month-end workload"},
-        )
+        try:
+            await api.call(
+                "POST",
+                f"/overtime/{r['id']}/approve",
+                version=r["version"],
+                json={"reviewer_comment": "Approved - month-end workload"},
+            )
+        except RuntimeError as exc:
+            # Routed to a specific manager (or stage) the admin is not: leave it pending, as a
+            # real month-end would have it until that manager acts.
+            if "OVERTIME_APPROVER_MISMATCH" not in str(exc):
+                raise
+            log(f"period {month}: overtime {r['id']} left pending (needs its own approver)")
+            continue
         log(f"period {month}: approved overtime {r['id']}")
 
 
@@ -898,8 +913,13 @@ async def main() -> None:
         ADMIN_EMAIL,
     )
     admin = Api(await token_for(db, ADMIN_EMAIL, company_id))
-    hr = Api(await token_for(db, HR_EMAIL, company_id))
     phases = set(sys.argv[1:]) or {"punches", "periods", "salary", "payroll"}
+    # HR's session is only needed for the phases that act as HR (rate review, pay runs).
+    hr = (
+        Api(await token_for(db, HR_EMAIL, company_id))
+        if phases & {"salary", "compliance", "payroll"}
+        else admin
+    )
     if "punches" in phases:
         days = await backfill_days(db, company_id)
         await reopen_empty_periods(admin, db, company_id)

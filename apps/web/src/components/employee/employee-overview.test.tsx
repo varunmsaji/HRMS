@@ -157,4 +157,31 @@ describe("EmployeeOverview edit actions", () => {
     expect(screen.getByRole("button", { name: "Edit employment" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "More to edit" })).toBeInTheDocument();
   });
+
+  it("blocks assignment changes until an employment record exists, and says why", async () => {
+    const a = actions();
+    render(
+      <EmployeeOverview
+        employee={employee}
+        work={{ ...work, employment: null, assignment: null, designation: null, department: null, branch: null, shift: null, manager: null }}
+        workLoading={false}
+        workError={null}
+        actions={a}
+      />,
+    );
+    const user = userEvent.setup();
+    expect(screen.getByRole("alert")).toHaveTextContent(/no employment record yet/i);
+    expect(screen.getByRole("button", { name: "Change assignment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change shift" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Edit department" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add employment" }));
+    expect(a.onOpenSection).toHaveBeenCalledWith("employment");
+    expect(a.onChangeWork).not.toHaveBeenCalled();
+  });
+
+  it("shows no warning once an employment record exists", () => {
+    renderOverview(actions());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change assignment" })).toBeEnabled();
+  });
 });

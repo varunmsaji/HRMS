@@ -8,6 +8,7 @@ import '../../../core/time.dart';
 import '../../auth/state/auth_controller.dart';
 import '../data/attendance_repository.dart';
 import '../../../core/widgets/ui.dart';
+import '../domain/face_reject_reasons.dart';
 
 /// HR side of face enrollment — mirrors `apps/web/src/components/attendance/face-enrollment-card.tsx`:
 /// open a one-time self-enrollment window (the employee captures their face in the app), then
@@ -103,15 +104,31 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
 
   Future<void> _reject() async {
     final note = TextEditingController();
+    String? reason;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reject face enrollment?'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('The submitted face is deleted from the verification service. You can open enrollment again for ${widget.employeeLabel} afterwards.'),
-          const SizedBox(height: 12),
-          TextField(controller: note, maxLength: 500, maxLines: 3, decoration: const InputDecoration(labelText: 'Reason (shown to the employee, optional)')),
-        ]),
+        content: StatefulBuilder(
+          builder: (ctx, setInner) => SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('The submitted face is deleted from the verification service. You can open enrollment again for ${widget.employeeLabel} afterwards.'),
+              const SizedBox(height: 12),
+              Text('What was wrong? (optional — the employee gets a matching tip)', style: Theme.of(ctx).textTheme.labelLarge),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final r in faceRejectReasons)
+                  ChoiceChip(
+                    label: Text(r.label),
+                    selected: reason == r.code,
+                    onSelected: (on) => setInner(() => reason = on ? r.code : null),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              TextField(controller: note, maxLength: 500, maxLines: 3, decoration: const InputDecoration(labelText: 'Note (shown to the employee, optional)')),
+            ]),
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error), onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Reject')),
@@ -119,7 +136,7 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
       ),
     );
     if (ok == true) {
-      await _act(() => _repo.rejectFaceProfile(widget.employeeId, note: note.text.trim()), 'Face profile rejected.', 'Could not reject.');
+      await _act(() => _repo.rejectFaceProfile(widget.employeeId, note: note.text.trim(), reasonCode: reason), 'Face profile rejected.', 'Could not reject.');
     }
   }
 
@@ -228,7 +245,10 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
       if (profile?['status'] == 'REJECTED') {
         badge = 'Rejected';
         badgeColor = scheme.error;
-        description = 'Rejected ${formatDateTime(at('reviewed_at'), _tz)}. Open enrollment again to let them retry.${at('review_note') != null ? ' Reason: ${at('review_note')}' : ''}';
+        final reasonLabel = faceRejectReasonFor(at('review_reason_code'))?.label;
+        description = 'Rejected ${formatDateTime(at('reviewed_at'), _tz)}. Open enrollment again to let them retry.'
+            '${reasonLabel != null ? ' Reason: $reasonLabel.' : ''}'
+            '${at('review_note') != null ? ' ${reasonLabel != null ? 'Note' : 'Reason'}: ${at('review_note')}' : ''}';
       } else if (profile?['status'] == 'REVOKED') {
         badge = 'Revoked';
         badgeColor = Colors.orange;

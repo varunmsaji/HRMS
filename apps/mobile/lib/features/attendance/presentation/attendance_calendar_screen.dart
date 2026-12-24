@@ -296,7 +296,7 @@ class _AttendanceCalendarScreenState extends ConsumerState<AttendanceCalendarScr
               margin: const EdgeInsets.all(2),
               alignment: Alignment.center,
               decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(5), border: isToday ? Border.all(color: t.action, width: 1.5) : null),
-              child: Text(_bucketGlyphs[bucket] ?? '–', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: colors.text)),
+              child: Text(_bucketGlyphs[bucket] ?? '–', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: colors.text)),
             ),
           ),
         ),

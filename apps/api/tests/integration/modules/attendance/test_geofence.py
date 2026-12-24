@@ -945,3 +945,118 @@ async def test_branch_used_as_an_authorised_workplace_cannot_be_deactivated(
         json={"is_active": False},
     )
     assert allowed.status_code == 200, allowed.text
+
+
+# --- the workplace saved on the punch -----------------------------------------------------------
+
+
+async def _second_site(client: AsyncClient, admin: dict[str, str], wired: dict[str, Any]) -> Any:
+    """Site B, 20 km from HQ and authorised for the employee. Returns its position."""
+    at = north(20_000)
+    branch = await client.post(
+        "/v1/branches",
+        headers=admin,
+        json={
+            "legal_entity_id": wired["legal_entity_id"],
+            "name": "Site B",
+            "timezone": "UTC",
+            "latitude": at[0],
+            "longitude": at[1],
+            "geofence_radius_m": 150,
+        },
+    )
+    assert branch.status_code == 201, branch.text
+    granted = await client.post(
+        "/v1/attendance/workplace-authorizations",
+        headers=admin,
+        json={"employee_id": wired["employee_id"], "branch_id": branch.json()["data"]["id"]},
+    )
+    assert granted.status_code == 201, granted.text
+    return at
+
+
+async def _saved_sites(company_id: UUID) -> list[tuple[str, str | None]]:
+    rows = await _sql(
+        company_id,
+        "SELECT direction, workplace_name FROM punch WHERE company_id = :cid ORDER BY punch_time",
+    )
+    return [(r[0], r[1]) for r in rows]
+
+
+async def test_sign_in_at_one_site_and_out_at_another_keeps_both_sites(
+    client: AsyncClient, tenant: tuple[dict[str, str], UUID]
+) -> None:
+    admin, company_id = tenant
+    wired = await _wire(client, admin, mode="REQUIRED")
+    site_b = await _second_site(client, admin, wired)
+    me = await _self(company_id, wired["employee_id"])
+
+    punched_in = await _punch(client, me, "IN", location=fix(), idempotency_key="site-in")
+    assert punched_in.status_code == 201, punched_in.text
+    assert punched_in.json()["data"]["workplace_name"] == "HQ"
+    assert punched_in.json()["data"]["workplace_branch_id"] == wired["branch_id"]
+    punched_out = await _punch(client, me, "OUT", location=fix(site_b))
+    assert punched_out.status_code == 201, punched_out.text
+    assert punched_out.json()["data"]["workplace_name"] == "Site B"
+
+    # A replay returns the stored punch, workplace included.
+    replay = await _punch(client, me, "IN", location=fix(), idempotency_key="site-in")
+    assert replay.json()["data"]["workplace_name"] == "HQ"
+
+    # The name is a snapshot, and it outlives the attempt log.
+    await _sql(company_id, "UPDATE branch SET name = 'Renamed' WHERE company_id = :cid")
+    await _sql(company_id, "DELETE FROM geofence_attempt WHERE company_id = :cid")
+    listed = await client.get(
+        "/v1/attendance/punches", headers=me, params={"employee_id": wired["employee_id"]}
+    )
+    assert listed.status_code == 200, listed.text
+    assert {p["direction"]: p["workplace_name"] for p in listed.json()["data"]} == {
+        "IN": "HQ",
+        "OUT": "Site B",
+    }
+
+
+async def test_a_punch_outside_every_site_saves_no_workplace(
+    client: AsyncClient, tenant: tuple[dict[str, str], UUID]
+) -> None:
+    admin, company_id = tenant
+    wired = await _wire(client, admin, mode="OPTIONAL")
+    me = await _self(company_id, wired["employee_id"])
+
+    outside = await _punch(client, me, "IN", location=fix(north(5_000)))
+    assert outside.status_code == 201, outside.text
+    body = outside.json()["data"]
+    assert body["geofence"]["workplace_name"] == "HQ"  # only the nearest one
+    assert body["workplace_name"] is None and body["workplace_branch_id"] is None
+    assert (await _punch(client, me, "OUT")).status_code == 201  # no location at all
+    assert await _saved_sites(company_id) == [("IN", None), ("OUT", None)]
+
+
+async def test_attempt_review_names_the_nearest_workplace(
+    client: AsyncClient, tenant: tuple[dict[str, str], UUID]
+) -> None:
+    admin, company_id = tenant
+    wired = await _wire(client, admin, mode="REQUIRED")
+    me = await _self(company_id, wired["employee_id"])
+    assert (await _punch(client, me, location=fix(north(5_000)))).status_code == 422
+    attempts = await client.get("/v1/attendance/geofence-attempts", headers=admin)
+    assert attempts.status_code == 200, attempts.text
+    assert [a["workplace_name"] for a in attempts.json()["data"]] == ["HQ"]
+
+
+async def test_scheduled_purge_uses_the_configured_retention(
+    client: AsyncClient, tenant: tuple[dict[str, str], UUID]
+) -> None:
+    from hrms.modules.attendance.tasks import _purge_geofence_attempts
+
+    admin, company_id = tenant
+    wired = await _wire(client, admin, mode="REQUIRED")
+    me = await _self(company_id, wired["employee_id"])
+    assert (await _punch(client, me, location=fix())).status_code == 201
+    await _sql(
+        company_id,
+        "UPDATE geofence_attempt SET created_at = now() - interval '120 days' "
+        "WHERE company_id = :cid",
+    )
+    assert await _purge_geofence_attempts(company_id, 90) == 1
+    assert await _saved_sites(company_id) == [("IN", "HQ")]

@@ -44,14 +44,29 @@ class GeofenceWorkplace {
 }
 
 class WorkplaceAuthorization {
-  const WorkplaceAuthorization({required this.id, required this.employeeId, required this.branchId});
+  const WorkplaceAuthorization({required this.id, required this.employeeId, required this.branchId, this.effectiveFrom, this.effectiveTo, this.status = 'ACTIVE'});
 
-  factory WorkplaceAuthorization.fromJson(Map<String, dynamic> json) =>
-      WorkplaceAuthorization(id: json['id'] as String, employeeId: json['employee_id'] as String, branchId: json['branch_id'] as String);
+  factory WorkplaceAuthorization.fromJson(Map<String, dynamic> json) => WorkplaceAuthorization(
+        id: json['id'] as String,
+        employeeId: json['employee_id'] as String,
+        branchId: json['branch_id'] as String,
+        effectiveFrom: json['effective_from'] as String?,
+        effectiveTo: json['effective_to'] as String?,
+        status: json['status'] as String? ?? 'ACTIVE',
+      );
 
   final String id;
   final String employeeId;
   final String branchId;
+
+  /// Inclusive company dates; null when open-ended.
+  final String? effectiveFrom;
+  final String? effectiveTo;
+
+  /// ACTIVE, UPCOMING or EXPIRED, decided by the server.
+  final String status;
+
+  String get statusLabel => switch (status) { 'UPCOMING' => 'Not started', 'EXPIRED' => 'Ended', _ => 'Active' };
 }
 
 class GeofenceAttempt {
@@ -67,6 +82,7 @@ class GeofenceAttempt {
     this.radiusM,
     this.accuracyM,
     this.clientError,
+    this.workplaceName,
   });
 
   factory GeofenceAttempt.fromJson(Map<String, dynamic> json) => GeofenceAttempt(
@@ -81,6 +97,7 @@ class GeofenceAttempt {
         radiusM: _decimal(json['radius_m']),
         accuracyM: _decimal(json['accuracy_m']),
         clientError: json['client_error'] as String?,
+        workplaceName: json['workplace_name'] as String?,
       );
 
   final String id;
@@ -94,6 +111,9 @@ class GeofenceAttempt {
   final double? radiusM;
   final double? accuracyM;
   final String? clientError;
+
+  /// The workplace nearest to the reported position, not necessarily one the employee was in.
+  final String? workplaceName;
 }
 
 /// Decimals arrive as strings.

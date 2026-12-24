@@ -23,6 +23,7 @@ import 'attendance_summary.dart';
 import 'attendance_widgets.dart';
 import 'mark_attendance_screen.dart';
 import 'mismatch_fixes.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 
@@ -56,7 +57,14 @@ Future<bool> openPunchOnBehalf(BuildContext context, WidgetRef ref, {String? emp
     title: 'Record punch',
     spec: punchOnBehalfSpec(employeeLocked: employeeId != null, zoneLabel: zoneLabel(zone)),
     defaults: {'punch_time': punchTime ?? nowInZoneForInput(zone), if (direction != null) 'direction': direction},
-    loadChoices: employeeId == null ? () => loadChoices(ref.read(apiClientProvider), const ['employees']) : null,
+    loadChoices: employeeId == null
+        ? () async {
+            // The server refuses an on-behalf punch for yourself, so you are not offered.
+            final own = ref.read(authControllerProvider).user?.employeeId;
+            final choices = await loadChoices(ref.read(apiClientProvider), const ['employees']);
+            return {'employees': [for (final c in choices['employees'] ?? const <Choice>[]) if (c.value != own) c]};
+          }
+        : null,
     onSubmit: (payload, _) async {
       await repo.createPunchOnBehalf(
         employeeId: employeeId ?? payload['employee_id'] as String,
@@ -362,7 +370,10 @@ class _TeamAttendanceScreenState extends ConsumerState<TeamAttendanceScreen> {
     final flagHasChip = _flag != null && chips.any((c) => c.key == _flag);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Team attendance'),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Team attendance', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
         actions: [
           if ((ref.watch(authControllerProvider).user?.permissions ?? const <String>[]).contains(attendanceViewAll))
             IconButton(tooltip: 'Attendance calendar', icon: const Icon(Icons.calendar_view_month_outlined), onPressed: () => context.push('/app/attendance/calendar')),
@@ -386,8 +397,9 @@ class _TeamAttendanceScreenState extends ConsumerState<TeamAttendanceScreen> {
         ],
       ),
       body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        Container(
+          decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: Color(0xFFE4E7EB)))),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Column(children: [
             ListFilterBar(
               leading: OutlinedButton.icon(
@@ -399,20 +411,20 @@ class _TeamAttendanceScreenState extends ConsumerState<TeamAttendanceScreen> {
               activeCount: _filter.countAgainst(const ListFilter()),
               onTap: _openFilter,
             ),
+            // Names and codes come from the employee directory; without that grant the rows carry only
+            // ids, so a typed query could match nobody. Offer the box only when the lookup worked.
+            if (_employees.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: AppSearchField(
+                  key: const ValueKey('team_find'),
+                  controller: _find,
+                  hint: 'Find an employee by name or code',
+                  onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                ),
+              ),
           ]),
         ),
-        // Names and codes come from the employee directory; without that grant the rows carry only
-        // ids, so a typed query could match nobody. Offer the box only when the lookup worked.
-        if (_employees.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: AppSearchField(
-              key: const ValueKey('team_find'),
-              controller: _find,
-              hint: 'Find an employee by name or code',
-              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-            ),
-          ),
         // One-tap versions of the filters managers use every morning (MOB-UX-047).
         if (!_loading && _error == null && _days.isNotEmpty) _quickChipRow(chips),
         Expanded(

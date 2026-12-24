@@ -149,14 +149,14 @@ class PunchController extends StateNotifier<PunchState> {
     final pending = _plainPending;
     final key = pending != null && pending.direction == direction ? pending.key : ApiClient.newIdempotencyKey();
     try {
-      await _ref.read(attendanceRepositoryProvider).punchMe(
+      final site = await _ref.read(attendanceRepositoryProvider).punchMe(
             direction: direction,
             idempotencyKey: key,
             location: plan.location,
             locationError: plan.locationError,
           );
       _plainPending = null;
-      if (ui.active) ui.message(direction == 'IN' ? 'Punched in.' : 'Punched out.');
+      if (ui.active) ui.message('${direction == 'IN' ? 'Punched in' : 'Punched out'}${_atSite(site)}.');
       if (ui.active) ui.onPunched();
       return false;
     } catch (error) {
@@ -274,7 +274,7 @@ class PunchController extends StateNotifier<PunchState> {
         );
         _facePending = null;
         final label = result.direction == 'IN' ? 'Punched in' : 'Punched out';
-        _say(ui, '$label · face verified (${(result.similarity * 100).round()}% match)');
+        _say(ui, '$label${_atSite(result.workplaceName)} · face verified (${(result.similarity * 100).round()}% match)');
         if (ui.active) ui.onPunched();
       } catch (error) {
         if (error is ApiError && isGeofenceError(error)) {
@@ -309,6 +309,8 @@ class PunchController extends StateNotifier<PunchState> {
     }
     if (retryAfter && ui.active) await punchFace(direction, ui);
   }
+
+  static String _atSite(String? site) => site == null || site.isEmpty ? '' : ' at $site';
 
   void _say(PunchUi ui, String text) {
     if (ui.active) ui.message(text);

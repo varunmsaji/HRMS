@@ -486,7 +486,7 @@ class _DocumentsStepState extends ConsumerState<_DocumentsStep> {
               title: onboardingDocumentTypes[d.documentType] ?? d.documentType,
               subtitle: '${d.originalFilename} · ${_size(d.sizeBytes)} · ${d.status}${d.rejectionReason != null ? '\nRejected: ${d.rejectionReason}' : ''}',
               showChevron: false,
-              trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: _busy ? null : () => _delete(d)),
+              trailing: IconButton(tooltip: 'Delete document', icon: const Icon(Icons.delete_outline), onPressed: _busy ? null : () => _delete(d)),
             ),
           ),
       ],

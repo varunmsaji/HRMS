@@ -9,6 +9,7 @@ import '../../../core/auth/permissions.dart';
 import '../../../core/providers.dart';
 import '../../../core/resource/resource_screens.dart' show ResourceDetailScreen;
 import '../../../core/time.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/state/auth_controller.dart';
 import '../domain/calendar_views.dart';
@@ -167,7 +168,8 @@ class _WorkCalendarSetupScreenState extends ConsumerState<WorkCalendarSetupScree
 
   Widget _configured(Rec status) {
     final assignment = status['company_assignment'] as Rec?;
-    return AppCard(
+    return SpCard(
+      padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const StatusChip(label: 'Configured', tone: Tone.success, dot: false),
         const SizedBox(height: 8),
@@ -202,7 +204,8 @@ class _WorkCalendarSetupScreenState extends ConsumerState<WorkCalendarSetupScree
         ),
       ),
       const SizedBox(height: 12),
-      AppCard(
+      SpCard(
+        padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('Proposed configuration', style: theme.textTheme.titleSmall),
@@ -272,7 +275,8 @@ class _WorkCalendarSetupScreenState extends ConsumerState<WorkCalendarSetupScree
       ),
       if (preview != null) ...[
         const SizedBox(height: 12),
-        AppCard(
+        SpCard(
+          padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
               Text('Preview', style: theme.textTheme.titleSmall),
@@ -321,7 +325,12 @@ class _WorkCalendarSetupScreenState extends ConsumerState<WorkCalendarSetupScree
       children.addAll(_setupRequired(status!, canManage));
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Work calendar setup')),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Work calendar setup', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: Sp.ink)),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider(height: 1, color: Color(0xFFE4E7EB))),
+      ),
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: children)),
     );
   }

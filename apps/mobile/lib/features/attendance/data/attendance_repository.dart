@@ -168,13 +168,19 @@ class DaysCoverage {
 
 /// `PunchRead`.
 class Punch {
-  Punch({required this.id, required this.employeeId, required this.punchTime, required this.direction, required this.source, this.reference});
+  Punch({required this.id, required this.employeeId, required this.punchTime, required this.direction, required this.source, this.reference, this.supersedesPunchId, this.workplaceName});
   final String id;
   final String employeeId;
   final String punchTime;
   final String direction;
   final String source;
   final String? reference;
+
+  /// The earlier punch a correction replaced with this one.
+  final String? supersedesPunchId;
+
+  /// The workplace the punch was made at; null when its location was not checked or not inside one.
+  final String? workplaceName;
 
   factory Punch.fromJson(Map<String, dynamic> json) => Punch(
         id: json['id'] as String,
@@ -183,6 +189,8 @@ class Punch {
         direction: json['direction'] as String,
         source: json['source'] as String,
         reference: json['reference'] as String?,
+        supersedesPunchId: json['supersedes_punch_id'] as String?,
+        workplaceName: json['workplace_name'] as String?,
       );
 }
 
@@ -218,6 +226,7 @@ class FacePunchResult {
     required this.punchTime,
     required this.similarity,
     this.livenessScore,
+    this.workplaceName,
   });
 
   final String punchId;
@@ -228,6 +237,9 @@ class FacePunchResult {
   /// server-side liveness existed). Informational only — the server already decided.
   final double? livenessScore;
 
+  /// See [Punch.workplaceName].
+  final String? workplaceName;
+
   factory FacePunchResult.fromJson(Map<String, dynamic> json) {
     final punch = json['punch'] as Map<String, dynamic>;
     return FacePunchResult(
@@ -236,6 +248,7 @@ class FacePunchResult {
       punchTime: punch['punch_time'] as String,
       similarity: double.parse(json['similarity'].toString()),
       livenessScore: json['liveness_score'] == null ? null : double.parse(json['liveness_score'].toString()),
+      workplaceName: punch['workplace_name'] as String?,
     );
   }
 }
@@ -267,12 +280,25 @@ bool facePunchOutcomeUnknown(Object error) =>
 
 /// The signed-in employee's face enrollment state (`GET /attendance/face-enrollment/me`).
 class FaceEnrollmentStatus {
-  FaceEnrollmentStatus({this.profileStatus, this.reviewNote, this.windowExpiresAt, bool? faceVerificationRequired, this.enrollmentState, this.companyRequiresEnrollment = false})
+  FaceEnrollmentStatus({
+    this.profileStatus,
+    this.reviewNote,
+    this.reviewReasonCode,
+    this.windowExpiresAt,
+    bool? faceVerificationRequired,
+    this.enrollmentState,
+    this.companyRequiresEnrollment = false,
+    this.attemptsRemaining,
+    this.maxAttempts,
+  })
       : _faceVerificationRequired = faceVerificationRequired;
 
   /// `PENDING_APPROVAL` | `ENROLLED` | `REJECTED` | `REVOKED`, or null if never enrolled.
   final String? profileStatus;
   final String? reviewNote;
+
+  /// With `REJECTED`: HR's reason code (`BLURRY`, `POOR_LIGHT`, ...), or null when none was given.
+  final String? reviewReasonCode;
 
   /// Set only while an HR-opened enrollment window is open and unexpired.
   final DateTime? windowExpiresAt;
@@ -285,6 +311,11 @@ class FaceEnrollmentStatus {
 
   /// Company policy: face enrollment is a required onboarding step.
   final bool companyRequiresEnrollment;
+
+  /// While a window is open: how many more rejected submits it allows before HR has to open it
+  /// again, out of [maxAttempts]. Null with no open window, or against an older server.
+  final int? attemptsRemaining;
+  final int? maxAttempts;
 
   bool get isEnrolled => profileStatus == 'ENROLLED';
 
@@ -301,16 +332,22 @@ class FaceEnrollmentStatus {
     return FaceEnrollmentStatus(
       profileStatus: profile?['status'] as String?,
       reviewNote: profile?['review_note'] as String?,
+      reviewReasonCode: profile?['review_reason_code'] as String?,
       windowExpiresAt: window == null ? null : DateTime.parse(window['expires_at'] as String),
       faceVerificationRequired: json['face_verification_required'] as bool?,
       enrollmentState: json['enrollment_state'] as String?,
       companyRequiresEnrollment: json['company_requires_enrollment'] as bool? ?? false,
+      attemptsRemaining: (json['attempts_remaining'] as num?)?.toInt(),
+      maxAttempts: (json['max_attempts'] as num?)?.toInt(),
     );
   }
 }
 
 /// Capture order for self-enrollment; must match the server's form field names.
 const faceEnrollmentAngles = ['front', 'left', 'right', 'up', 'down'];
+
+/// How long the app waits for the enrollment upload (see [AttendanceRepository.submitFaceEnrollment]).
+const faceEnrollmentSubmitTimeout = Duration(seconds: 180);
 
 final attendanceRepositoryProvider = Provider<AttendanceRepository>((ref) => AttendanceRepository(ref.watch(apiClientProvider)));
 
@@ -462,7 +499,9 @@ class AttendanceRepository {
   /// [location] / [locationError] are sent only when the employee's policy asks for a location
   /// check; the server ignores them (and stores nothing) when geofencing is off, and decides for
   /// itself whether the position is acceptable.
-  Future<void> punchMe({
+  ///
+  /// Returns the name of the workplace the punch was made at, or null when there is none.
+  Future<String?> punchMe({
     required String direction,
     String? reference,
     String? idempotencyKey,
@@ -478,7 +517,7 @@ class AttendanceRepository {
           if (location != null) 'location': location.toJson(),
           if (location == null && locationError?.serverCode != null) 'location_error': locationError!.serverCode,
         },
-        parse: (_) {},
+        parse: (d) => d is Map<String, dynamic> ? d['workplace_name'] as String? : null,
       );
 
   /// `GET /attendance/geofence-policy/me` — whether the caller's attendance policy asks for a
@@ -610,8 +649,11 @@ class AttendanceRepository {
   Future<void> openFaceEnrollmentWindow(String employeeId) => _client.post('${_face(employeeId)}/enrollment-window', parse: (_) {});
   Future<void> cancelFaceEnrollmentWindow(String employeeId) => _client.delete('${_face(employeeId)}/enrollment-window', parse: (_) {});
   Future<void> approveFaceProfile(String employeeId) => _client.post('${_face(employeeId)}/approve', parse: (_) {});
-  Future<void> rejectFaceProfile(String employeeId, {String? note}) =>
-      _client.post('${_face(employeeId)}/reject', body: {'note': (note == null || note.isEmpty) ? null : note}, parse: (_) {});
+  Future<void> rejectFaceProfile(String employeeId, {String? note, String? reasonCode}) => _client.post(
+        '${_face(employeeId)}/reject',
+        body: {'note': (note == null || note.isEmpty) ? null : note, if (reasonCode != null) 'reason_code': reasonCode},
+        parse: (_) {},
+      );
   Future<void> revokeFaceProfile(String employeeId) => _client.delete(_face(employeeId), parse: (_) {});
 
   /// One of the five photos under review (`front`, `left`, `right`, `up`, `down`), fetched through
@@ -639,9 +681,14 @@ class AttendanceRepository {
 
   /// Submits the five captures (keyed by [faceEnrollmentAngles]) inside an open window. The
   /// result waits for HR approval before it can be used to punch.
+  ///
+  /// The server spends up to `face_enrollment_provider_budget_seconds` (120 s) checking the photos
+  /// and then still has to save the result, so the default 120 s transfer timeout could give up
+  /// while the server went on to accept the enrollment. This upload waits longer.
   Future<void> submitFaceEnrollment({required Map<String, List<int>> photos, required bool consentConfirmed}) =>
       _client.postMultipart(
         '/attendance/face-enrollment/me',
+        timeout: faceEnrollmentSubmitTimeout,
         buildForm: () => FormData.fromMap({
           'consent_confirmed': consentConfirmed ? 'true' : 'false',
           for (final angle in faceEnrollmentAngles)

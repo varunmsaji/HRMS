@@ -836,3 +836,51 @@ async def test_refused_initiations_send_nothing(
         await _cleanup_attendance_day(company_id=company_b)
         await _cleanup(company_id=company_b, user_id=user_b)
     assert await _outbox(company_id) == []
+
+
+async def test_reject_reason_reaches_the_employee_and_clears_on_resubmit(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_photo_storage: FakePhotoStorage,
+) -> None:
+    admin, company_id = face_tenant
+    employee_id = await _employee(client, admin)
+    await _open(client, admin, employee_id)
+    me = await _self_headers(company_id, employee_id)
+    await _submit(client, me)
+    url = f"/v1/attendance/face-profiles/{employee_id}/reject"
+
+    unknown = await client.post(url, headers=admin, json={"reason_code": "UGLY"})
+    assert unknown.status_code == 422, unknown.text
+
+    rejected = await client.post(
+        url, headers=admin, json={"note": "Too dark to see", "reason_code": "POOR_LIGHT"}
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["data"]["review_reason_code"] == "POOR_LIGHT"
+    mine = await client.get("/v1/attendance/face-enrollment/me", headers=me)
+    profile = mine.json()["data"]["profile"]
+    assert (profile["status"], profile["review_reason_code"]) == ("REJECTED", "POOR_LIGHT")
+
+    await _open(client, admin, employee_id)
+    resubmitted = await _submit(client, me)
+    assert resubmitted.status_code == 201, resubmitted.text
+    assert resubmitted.json()["data"]["review_reason_code"] is None
+
+
+async def test_reject_without_a_reason_still_works(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_photo_storage: FakePhotoStorage,
+) -> None:
+    admin, company_id = face_tenant
+    employee_id = await _employee(client, admin)
+    await _open(client, admin, employee_id)
+    await _submit(client, await _self_headers(company_id, employee_id))
+    rejected = await client.post(
+        f"/v1/attendance/face-profiles/{employee_id}/reject", headers=admin, json={}
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["data"]["review_reason_code"] is None

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_error.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../data/notification_repository.dart';
 import '../domain/app_notification.dart';
@@ -130,16 +131,27 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         actions: [TextButton(onPressed: unread > 0 ? _markAll : null, child: const Text('Mark all as read'))],
       ),
       body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: SegmentedButton<bool>(
-            segments: const [ButtonSegment(value: false, label: Text('All')), ButtonSegment(value: true, label: Text('Unread'))],
-            selected: {_unreadOnly},
-            onSelectionChanged: (s) {
-              setState(() => _unreadOnly = s.first);
-              _reload();
-            },
-          ),
+        Container(
+          width: double.infinity,
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Wrap(spacing: 8, children: [
+            for (final (label, unreadOnly) in const [('All', false), ('Unread', true)])
+              ChoiceChip(
+                label: Text(label),
+                selected: _unreadOnly == unreadOnly,
+                showCheckmark: false,
+                shape: const StadiumBorder(),
+                side: BorderSide(color: _unreadOnly == unreadOnly ? Sp.primary : Sp.border),
+                backgroundColor: Colors.white,
+                selectedColor: Sp.primary,
+                labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _unreadOnly == unreadOnly ? Colors.white : const Color(0xFF334155)),
+                onSelected: (_) {
+                  setState(() => _unreadOnly = unreadOnly);
+                  _reload();
+                },
+              ),
+          ]),
         ),
         Expanded(child: _body()),
       ]),
@@ -165,17 +177,44 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 ),
               ),
             ])
-          : ListView.separated(
-              controller: _scroll,
-              physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: _items.length + (_loadingMore || _moreFailed ? 1 : 0),
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (context, i) => i == _items.length
-                  ? (_moreFailed
-                      ? Center(child: TextButton.icon(onPressed: _loadMore, icon: const Icon(Icons.refresh_rounded), label: const Text('Couldn\'t load more · Try again')))
-                      : const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())))
-                  : _NotificationTile(notification: _items[i], onTap: () => _open(_items[i])),
-            ),
+          : _grouped(),
+    );
+  }
+}
+
+extension on _NotificationsScreenState {
+  /// Today / Earlier sections, as the Stitch list shows them. Rows are the same tiles as before.
+  Widget _grouped() {
+    final now = DateTime.now();
+    bool today(AppNotification n) {
+      final t = DateTime.tryParse(n.createdAt)?.toLocal();
+      return t != null && t.year == now.year && t.month == now.month && t.day == now.day;
+    }
+
+    final rows = <Object>[];
+    String? last;
+    for (final n in _items) {
+      final section = today(n) ? 'TODAY' : 'EARLIER';
+      if (section != last) rows.add(section);
+      last = section;
+      rows.add(n);
+    }
+    return ListView.builder(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      itemCount: rows.length + (_loadingMore || _moreFailed ? 1 : 0),
+      itemBuilder: (context, i) {
+        if (i == rows.length) {
+          return _moreFailed
+              ? Center(child: TextButton.icon(onPressed: _loadMore, icon: const Icon(Icons.refresh_rounded), label: const Text('Couldn\'t load more · Try again')))
+              : const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+        }
+        final row = rows[i];
+        if (row is String) return Padding(padding: const EdgeInsets.fromLTRB(4, 4, 0, 8), child: Text(row, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: Sp.slate500)));
+        final n = row as AppNotification;
+        return Padding(padding: const EdgeInsets.only(bottom: 12), child: _NotificationTile(notification: n, onTap: () => _open(n)));
+      },
     );
   }
 }
@@ -190,7 +229,9 @@ class _NotificationTile extends StatelessWidget {
     final n = notification;
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: n.isRead ? Colors.transparent : scheme.primary.withValues(alpha: 0.06),
+      color: n.isRead ? Colors.white : const Color(0xFFEFF6FF),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: n.isRead ? Sp.border : const Color(0xFFBFDBFE))),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(

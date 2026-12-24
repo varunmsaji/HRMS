@@ -161,7 +161,7 @@ void main() {
       await pumpDetail(tester, _reg(), const []);
       expect(find.text('Forgot to punch out'), findsOneWidget);
       expect(find.text('Manager then hr'), findsOneWidget);
-      expect(find.text('OUT · Oct 1, 2026, 6:15 pm IST'), findsOneWidget);
+      expect(find.text('OUT · 1 Oct 2026, 6:15 pm IST'), findsOneWidget);
     });
 
     testWidgets('a reviewer approves with the row version and a comment', (tester) async {

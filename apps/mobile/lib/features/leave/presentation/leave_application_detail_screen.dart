@@ -7,6 +7,7 @@ import '../../../core/forms/choice_sources.dart';
 import '../../../core/forms/form_spec.dart' show Choice, prettyEnum;
 import '../../../core/providers.dart';
 import '../../../core/time.dart';
+import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/presentation/widgets/auth_form_field.dart';
 import '../../auth/state/auth_controller.dart';
@@ -134,7 +135,19 @@ class _LeaveApplicationDetailScreenState extends ConsumerState<LeaveApplicationD
     _load();
   }
 
-  Widget _section(String title, List<Widget> children, {IconData? icon}) => DetailSection(title: title, icon: icon, children: children);
+  Widget _section(String title, List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: Sp.slate500)),
+            const SizedBox(height: 8),
+            ...children,
+          ]),
+        ),
+      );
 
   Widget _kv(String k, String v) => KeyValueRow(k, v == '—' ? null : v);
 
@@ -178,20 +191,22 @@ class _LeaveApplicationDetailScreenState extends ConsumerState<LeaveApplicationD
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            HeroCard(
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Sp.border)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Expanded(child: Text(_typeNames[a.leaveTypeId] ?? 'Leave', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20))),
+                  Expanded(child: Text(_typeNames[a.leaveTypeId] ?? 'Leave', style: const TextStyle(color: Sp.ink, fontWeight: FontWeight.w700, fontSize: 18))),
                   LeaveStatusChip(status: a.status),
                 ]),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(children: [
-                  const Icon(Icons.event_rounded, size: 16, color: Colors.white70),
+                  const Icon(Icons.event_rounded, size: 16, color: Sp.slate500),
                   const SizedBox(width: 6),
-                  Text(formatDateRange(a.startDate, a.endDate), style: const TextStyle(color: Colors.white70)),
+                  Text(formatDateRange(a.startDate, a.endDate), style: const TextStyle(color: Sp.slate500, fontSize: 14)),
                 ]),
                 const SizedBox(height: 4),
-                Text('${s('total_days')} day(s)', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                Text('${s('total_days')} day(s)', style: const TextStyle(color: Sp.ink, fontWeight: FontWeight.w600, fontSize: 14)),
               ]),
             ),
             if (canCancel || canReview)
@@ -248,7 +263,7 @@ class _LeaveApplicationDetailScreenState extends ConsumerState<LeaveApplicationD
         ),
       );
     }
-    return Scaffold(appBar: AppBar(title: const Text('Leave application')), body: body);
+    return Scaffold(appBar: AppBar(title: const Text('Leave application', style: TextStyle(fontSize: 18))), body: body);
   }
 }
 

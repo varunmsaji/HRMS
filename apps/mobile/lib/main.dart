@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/api/api_client.dart';
+import 'core/device_clock_sync.dart';
 import 'core/diagnostics/app_diagnostics.dart';
 import 'core/providers.dart';
 import 'core/router/app_router.dart';
@@ -58,7 +59,7 @@ class HrmsApp extends ConsumerWidget {
       themeMode: selection.themeMode,
       routerConfig: router,
       // Above every screen, so a new notification can pop up wherever the user is.
-      builder: (context, child) => NotificationPopupHost(router: router, child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => DeviceClockSync(child: NotificationPopupHost(router: router, child: child ?? const SizedBox.shrink())),
     );
   }
 }

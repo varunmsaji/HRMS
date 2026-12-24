@@ -192,7 +192,7 @@ describe("FaceEnrollmentCard", () => {
     renderCard();
 
     await user.click(await screen.findByRole("button", { name: "Reject" }));
-    await user.type(screen.getByLabelText(/Reason/), "Different person");
+    await user.type(screen.getByLabelText(/Note/), "Different person");
     const confirm = screen.getAllByRole("button", { name: "Reject" }).at(-1)!;
     await user.click(confirm);
 
@@ -200,6 +200,36 @@ describe("FaceEnrollmentCard", () => {
     expect(await screen.findByText("Rejected")).toBeInTheDocument();
     expect(screen.getByText(/Different person/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Initiate face enrollment" })).toBeInTheDocument();
+  });
+
+  it("sends the picked reason and shows it on the rejected card", async () => {
+    statusSequence(
+      { profile: PROFILE, open_window: null },
+      {
+        profile: {
+          ...PROFILE,
+          status: "REJECTED",
+          has_review_photo: false,
+          reviewed_at: "2026-10-01T03:00:00Z",
+          review_note: null,
+          review_reason_code: "POOR_LIGHT",
+        },
+        open_window: null,
+      },
+    );
+    mockedDownload.mockResolvedValue({ blob: new Blob(["x"], { type: "image/jpeg" }), filename: null });
+    mockedPost.mockResolvedValue({ ...PROFILE, status: "REJECTED" });
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByRole("button", { name: "Reject" }));
+    await user.selectOptions(screen.getByLabelText(/What was wrong/), "POOR_LIGHT");
+    await user.click(screen.getAllByRole("button", { name: "Reject" }).at(-1)!);
+
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(`${BASE}/reject`, { note: null, reason_code: "POOR_LIGHT" }),
+    );
+    expect(await screen.findByText(/Reason: Too dark or backlit\./)).toBeInTheDocument();
   });
 
   it("revokes an enrolled profile after confirmation", async () => {

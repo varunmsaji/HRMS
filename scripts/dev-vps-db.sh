@@ -4,6 +4,9 @@
 # Usage:
 #   ./scripts/dev-vps-db.sh             # API + web
 #   ./scripts/dev-vps-db.sh --api-only  # API only
+#   ./scripts/dev-vps-db.sh --worker    # also a local Celery worker + beat. It works on the VPS
+#                                       # database, so it sends real emails and runs scheduled jobs
+#                                       # alongside the VPS's own worker.
 #   npm run dev:vps                     # same as the first
 #
 # What it does:
@@ -36,7 +39,9 @@ VPS_USER="${VPS_USER:-root}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/hostinger_hrms}"
 VPS_PG_CONTAINER="${VPS_PG_CONTAINER:-hrms-prod-postgres-1}"
 VPS_API_CONTAINER="${VPS_API_CONTAINER:-hrms-prod-api-1}"
-# MinIO is published on the VPS's loopback only (docker-compose.vps.yml).
+# MinIO is published on the VPS's loopback only (docker-compose.vps.yml). On a VPS that does not
+# publish it, set VPS_MINIO_HOST to the MinIO container's address and VPS_MINIO_PORT=9000.
+VPS_MINIO_HOST="${VPS_MINIO_HOST:-127.0.0.1}"
 VPS_MINIO_PORT="${VPS_MINIO_PORT:-9100}"
 
 LOCAL_PG_PORT="${LOCAL_PG_PORT:-15432}"
@@ -46,10 +51,12 @@ LOCAL_WEB_PORT="${LOCAL_WEB_PORT:-3000}"
 LOCAL_REDIS_URL="${LOCAL_REDIS_URL:-redis://localhost:6380/0}"
 
 API_ONLY=false
+WITH_WORKER=false
 for arg in "$@"; do
   case "$arg" in
     --api-only) API_ONLY=true ;;
-    -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --worker) WITH_WORKER=true ;;
+    -h|--help) sed -n '2,28p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) printf 'Unknown option: %s\n' "$arg" >&2; exit 2 ;;
   esac
 done
@@ -74,7 +81,7 @@ log() { printf '\n[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 require_cmd() { command -v "$1" >/dev/null 2>&1 || die "Missing required command: $1"; }
 
-SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
+SSH_OPTS=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
 vps() { ssh "${SSH_OPTS[@]}" "$VPS_USER@$VPS_HOST" "$@"; }
 
 cleanup() {
@@ -125,7 +132,7 @@ start_tunnel() {
     while true; do
       ssh "${SSH_OPTS[@]}" -N -o ExitOnForwardFailure=yes -o ServerAliveCountMax=3 \
         -L "127.0.0.1:$LOCAL_PG_PORT:$pg_ip:5432" \
-        -L "127.0.0.1:$LOCAL_MINIO_PORT:127.0.0.1:$VPS_MINIO_PORT" \
+        -L "127.0.0.1:$LOCAL_MINIO_PORT:$VPS_MINIO_HOST:$VPS_MINIO_PORT" \
         "$VPS_USER@$VPS_HOST" &
       child=$!
       wait "$child" || true
@@ -231,6 +238,14 @@ start_api() {
   PIDS+=("$!")
 }
 
+start_worker() {
+  log "Starting Celery worker + beat (log: $DEV_LOG_DIR/worker-vps.log)..."
+  cd "$API_DIR"
+  uv run python -m celery -A entrypoints.worker worker -B --loglevel=info \
+    --schedule="$DEV_LOG_DIR/celerybeat-schedule-vps" >"$DEV_LOG_DIR/worker-vps.log" 2>&1 &
+  PIDS+=("$!")
+}
+
 start_web() {
   log "Starting web on http://localhost:$LOCAL_WEB_PORT ..."
   cd "$WEB_DIR"
@@ -269,6 +284,7 @@ main() {
   check_migrations
   start_redis
   start_api
+  [[ "$WITH_WORKER" == true ]] && start_worker
   [[ "$API_ONLY" == true ]] || start_web
 
   wait_for_url "http://localhost:$LOCAL_API_PORT/health" "API"
