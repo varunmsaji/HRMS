@@ -33,6 +33,7 @@ class GeofenceRepository:
         session: AsyncSession,
         *,
         company_id: UUID,
+        visible_employee_ids: frozenset[UUID] | None = None,
         employee_id: UUID | None = None,
         branch_id: UUID | None = None,
         limit: int = 200,
@@ -41,6 +42,8 @@ class GeofenceRepository:
         stmt = select(EmployeeWorkplaceAuthorization).where(
             EmployeeWorkplaceAuthorization.company_id == company_id
         )
+        if visible_employee_ids is not None:
+            stmt = stmt.where(EmployeeWorkplaceAuthorization.employee_id.in_(visible_employee_ids))
         if employee_id is not None:
             stmt = stmt.where(EmployeeWorkplaceAuthorization.employee_id == employee_id)
         if branch_id is not None:
@@ -154,7 +157,13 @@ class GeofenceRepository:
         )
 
     async def authorization_counts_by_branch(
-        self, session: AsyncSession, *, company_id: UUID, today: date, include_upcoming: bool
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        today: date,
+        include_upcoming: bool,
+        visible_employee_ids: frozenset[UUID] | None = None,
     ) -> dict[UUID, int]:
         """Authorisations per branch, never the expired ones. `include_upcoming` also counts those
         that have not started: they would be stranded if the branch were switched off."""
@@ -164,6 +173,8 @@ class GeofenceRepository:
             .where(EmployeeWorkplaceAuthorization.company_id == company_id, in_scope)
             .group_by(EmployeeWorkplaceAuthorization.branch_id)
         )
+        if visible_employee_ids is not None:
+            stmt = stmt.where(EmployeeWorkplaceAuthorization.employee_id.in_(visible_employee_ids))
         return {branch_id: count for branch_id, count in (await session.execute(stmt)).all()}
 
     # -- attempts ----------------------------------------------------------------------------

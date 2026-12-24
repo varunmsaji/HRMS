@@ -51,7 +51,8 @@ import {
  * authorised by the API — hiding controls here is convenience only. */
 export default function AttendanceGeofencesPage() {
   const { can } = usePermissions();
-  const canConfigure = can("ATTENDANCE.POLICY_MANAGE");
+  const canConfigure = can("ATTENDANCE.WORKPLACE_ASSIGN");
+  const canEditBranch = can("ORG.BRANCH.MANAGE");
   const canReview = can("ATTENDANCE.VIEW_ALL");
 
   const [workplaces, setWorkplaces] = useState<GeofenceWorkplace[] | null>(null);
@@ -184,9 +185,11 @@ export default function AttendanceGeofencesPage() {
                 title="No branches yet"
                 description="A workplace is a branch with coordinates and a radius. Create a branch first."
                 action={
-                  <Button asChild>
-                    <Link href="/app/branches">Go to branches</Link>
-                  </Button>
+                  canEditBranch ? (
+                    <Button asChild>
+                      <Link href="/app/branches">Go to branches</Link>
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
@@ -201,7 +204,7 @@ export default function AttendanceGeofencesPage() {
                         <TableHead>Radius</TableHead>
                         <TableHead>Assigned</TableHead>
                         <TableHead>Also authorised</TableHead>
-                        <TableHead className="text-right">Edit</TableHead>
+                        {canEditBranch ? <TableHead className="text-right">Edit</TableHead> : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -234,14 +237,16 @@ export default function AttendanceGeofencesPage() {
                           <TableCell>{w.radius_m ? `${w.radius_m} m` : "—"}</TableCell>
                           <TableCell>{w.assigned_employee_count}</TableCell>
                           <TableCell>{w.authorized_employee_count}</TableCell>
-                          <TableCell className="text-right">
-                            <Link
-                              className="text-sm text-primary hover:underline"
-                              href={`/app/branches/${w.branch_id}`}
-                            >
-                              Edit coordinates &amp; radius
-                            </Link>
-                          </TableCell>
+                          {canEditBranch ? (
+                            <TableCell className="text-right">
+                              <Link
+                                className="text-sm text-primary hover:underline"
+                                href={`/app/branches/${w.branch_id}`}
+                              >
+                                Edit coordinates &amp; radius
+                              </Link>
+                            </TableCell>
+                          ) : null}
                         </TableRow>
                       ))}
                     </TableBody>

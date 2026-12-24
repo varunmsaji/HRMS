@@ -140,7 +140,7 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
       {can("ATTENDANCE.FACE_ENROLLMENT_MANAGE") ? (
         <FaceEnrollmentCard employeeId={employeeId} employeeLabel={employeeLabel} />
       ) : null}
-      {can("ATTENDANCE.POLICY_MANAGE") ? (
+      {can("ATTENDANCE.WORKPLACE_ASSIGN") ? (
         <EmployeeWorkplacesCard employeeId={employeeId} employeeLabel={employeeLabel} />
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-4">

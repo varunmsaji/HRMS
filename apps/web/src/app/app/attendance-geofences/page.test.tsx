@@ -69,7 +69,7 @@ afterEach(() => {
 
 describe("AttendanceGeofencesPage", () => {
   it("lists workplaces with usage counts and flags an unconfigured branch", async () => {
-    permissions.codes = ["ATTENDANCE.POLICY_MANAGE"];
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN"];
     route();
     render(<AttendanceGeofencesPage />);
 
@@ -84,8 +84,44 @@ describe("AttendanceGeofencesPage", () => {
     expect(screen.queryByText("Location attempts")).not.toBeInTheDocument();
   });
 
-  it("only offers usable workplaces for authorisation and validates the form", async () => {
+  it("offers the branch editor only to those who may edit branches", async () => {
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN"];
+    route();
+    const { unmount } = render(<AttendanceGeofencesPage />);
+    await screen.findByRole("button", { name: "Assign workplaces" });
+    expect(screen.queryByRole("link", { name: /Edit coordinates/ })).not.toBeInTheDocument();
+    unmount();
+
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN", "ORG.BRANCH.MANAGE"];
+    render(<AttendanceGeofencesPage />);
+    expect((await screen.findAllByRole("link", { name: /Edit coordinates/ })).length).toBeGreaterThan(0);
+  });
+
+  it("links to branches from the empty state only for those who may edit branches", async () => {
+    mockedGetList.mockResolvedValue(envelope([]));
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN"];
+    const { unmount } = render(<AttendanceGeofencesPage />);
+    await screen.findByText("No branches yet");
+    expect(screen.queryByRole("link", { name: "Go to branches" })).not.toBeInTheDocument();
+    unmount();
+
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN", "ORG.BRANCH.MANAGE"];
+    render(<AttendanceGeofencesPage />);
+    expect(await screen.findByRole("link", { name: "Go to branches" })).toBeInTheDocument();
+  });
+
+  it("does not open workplace assignment to attendance policy managers", async () => {
     permissions.codes = ["ATTENDANCE.POLICY_MANAGE"];
+    route();
+    render(<AttendanceGeofencesPage />);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Assign workplaces" })).not.toBeInTheDocument(),
+    );
+    expect(mockedGetList).not.toHaveBeenCalled();
+  });
+
+  it("only offers usable workplaces for authorisation and validates the form", async () => {
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN"];
     route();
     const user = userEvent.setup();
     render(<AttendanceGeofencesPage />);
@@ -105,7 +141,7 @@ describe("AttendanceGeofencesPage", () => {
   });
 
   it("assigns people picked from the no-workplace list and shows server refusals", async () => {
-    permissions.codes = ["ATTENDANCE.POLICY_MANAGE"];
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN"];
     route([], { missing: [stranded] });
     mockedPost
       .mockRejectedValueOnce(
@@ -137,7 +173,7 @@ describe("AttendanceGeofencesPage", () => {
   });
 
   it("shows an ended workplace and lets its dates be cleared", async () => {
-    permissions.codes = ["ATTENDANCE.POLICY_MANAGE"];
+    permissions.codes = ["ATTENDANCE.WORKPLACE_ASSIGN"];
     route([], { auths: [ended] });
     mockedPatch.mockResolvedValueOnce({});
     const user = userEvent.setup();

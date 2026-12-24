@@ -142,7 +142,7 @@ const navSettingsGroups = [
     NavEntry('Weekly-Off Patterns', AppIcon.weeklyOffPatterns, '/app/weekly-off-patterns', anyOf: [orgCalendarManage]),
   ]),
   NavGroup('Where people punch', [
-    NavEntry('Workplace Geofences', AppIcon.geofences, '/app/attendance-geofences', anyOf: [attendancePolicyManage, attendanceViewAll]),
+    NavEntry('Workplace Geofences', AppIcon.geofences, '/app/attendance-geofences', anyOf: [attendanceWorkplaceAssign, attendanceViewAll]),
   ]),
   NavGroup('Attendance rules', [
     NavEntry('Attendance Policies', AppIcon.attendancePolicies, '/app/attendance-policies', anyOf: [attendancePolicyManage]),

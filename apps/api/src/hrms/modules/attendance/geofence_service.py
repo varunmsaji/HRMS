@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -151,6 +151,17 @@ class GeofenceService:
             mode=version.geofence_mode,
             max_accuracy_m=version.geofence_max_accuracy_m,
             max_age_seconds=version.geofence_max_age_seconds,
+        )
+
+    async def visible_employee_ids(
+        self, company_id: UUID, scope: DataScope, caller_employee_id: UUID | None
+    ) -> frozenset[UUID] | None:
+        """The employees whose workplaces the caller may see and change; None = the whole company.
+        Any approved workplace of the company may be given to them: people are what is scoped."""
+        from hrms.modules.attendance.service import _resolve_visible_employee_ids
+
+        return await _resolve_visible_employee_ids(
+            self._session, company_id, scope, caller_employee_id
         )
 
     async def company_timezone(self, company_id: UUID) -> str:
@@ -409,6 +420,7 @@ class GeofenceService:
         self,
         company_id: UUID,
         *,
+        visible: frozenset[UUID] | None,
         employee_id: UUID,
         branch_id: UUID,
         today: date,
@@ -419,7 +431,7 @@ class GeofenceService:
         user_agent: str | None = None,
     ) -> EmployeeWorkplaceAuthorization:
         self._require_not_over(effective_to, today)
-        await self._require_employees(company_id, {employee_id})
+        await self._require_employees(company_id, {employee_id}, visible)
         await self._require_usable_branches(company_id, {branch_id})
         try:
             async with self._session.begin_nested():
@@ -464,8 +476,14 @@ class GeofenceService:
         if effective_to is not None and effective_to < today:
             raise ValidationError("The end date must be today or later")
 
-    async def _require_employees(self, company_id: UUID, employee_ids: set[UUID]) -> None:
+    async def _require_employees(
+        self, company_id: UUID, employee_ids: set[UUID], visible: frozenset[UUID] | None
+    ) -> None:
+        """Unknown, another company's and out-of-scope employees all give the same 404."""
         from hrms.modules.employee.models import Employee
+
+        if visible is not None and not employee_ids <= visible:
+            raise NotFoundError("Employee not found")
 
         found = await self._session.execute(
             select(Employee.id).where(
@@ -500,6 +518,7 @@ class GeofenceService:
         authorization_id: UUID,
         patch: WorkplaceAuthorizationUpdate,
         *,
+        visible: frozenset[UUID] | None,
         today: date,
         actor_user_id: UUID | None,
         ip_address: str | None = None,
@@ -510,7 +529,7 @@ class GeofenceService:
         row = await self._repo.get_authorization(
             self._session, company_id=company_id, authorization_id=authorization_id
         )
-        if row is None:
+        if row is None or (visible is not None and row.employee_id not in visible):
             raise NotFoundError("Authorization not found")
         sent = patch.model_fields_set
         start = patch.effective_from if "effective_from" in sent else row.effective_from
@@ -543,6 +562,7 @@ class GeofenceService:
         self,
         company_id: UUID,
         *,
+        visible: frozenset[UUID] | None,
         employee_ids: set[UUID],
         branch_ids: set[UUID],
         effective_from: date | None,
@@ -555,7 +575,7 @@ class GeofenceService:
         """Give every employee every workplace, all or nothing. Access someone already has, now
         or from a later date, is never changed: a bulk action must not shorten it."""
         self._require_not_over(effective_to, today)
-        await self._require_employees(company_id, employee_ids)
+        await self._require_employees(company_id, employee_ids, visible)
         await self._require_usable_branches(company_id, branch_ids)
         # Sorted so two overlapping bulk requests take row locks in the same order.
         pairs = [(e, b) for e in sorted(employee_ids) for b in sorted(branch_ids)]
@@ -606,6 +626,7 @@ class GeofenceService:
         company_id: UUID,
         authorization_id: UUID,
         *,
+        visible: frozenset[UUID] | None,
         actor_user_id: UUID | None,
         ip_address: str | None = None,
         user_agent: str | None = None,
@@ -613,7 +634,7 @@ class GeofenceService:
         row = await self._repo.get_authorization(
             self._session, company_id=company_id, authorization_id=authorization_id
         )
-        if row is None:
+        if row is None or (visible is not None and row.employee_id not in visible):
             raise NotFoundError("Authorization not found")
         await self._repo.delete_authorization(
             self._session, company_id=company_id, authorization_id=authorization_id
@@ -654,7 +675,10 @@ class GeofenceService:
 
     # -- admin: reads -----------------------------------------------------------------------
 
-    async def list_workplaces(self, company_id: UUID) -> list[GeofenceWorkplaceRead]:
+    async def list_workplaces(
+        self, company_id: UUID, *, visible: frozenset[UUID] | None
+    ) -> list[GeofenceWorkplaceRead]:
+        """Every workplace of the company; counts cover only the employees the caller may see."""
         from hrms.modules.employee.models import EmployeeAssignment
         from hrms.modules.organisation.models import Branch
 
@@ -683,6 +707,7 @@ class GeofenceService:
                         EmployeeAssignment.effective_from <= today,
                         (EmployeeAssignment.effective_to.is_(None))
                         | (EmployeeAssignment.effective_to >= today),
+                        true() if visible is None else EmployeeAssignment.employee_id.in_(visible),
                     )
                     .group_by(EmployeeAssignment.branch_id)
                 )
@@ -690,7 +715,11 @@ class GeofenceService:
             if branch_id is not None
         }
         authorized = await self._repo.authorization_counts_by_branch(
-            self._session, company_id=company_id, today=today, include_upcoming=False
+            self._session,
+            company_id=company_id,
+            today=today,
+            include_upcoming=False,
+            visible_employee_ids=visible,
         )
         return [
             GeofenceWorkplaceRead(
@@ -713,13 +742,18 @@ class GeofenceService:
         ]
 
     async def employee_workplaces(
-        self, company_id: UUID, employee_id: UUID, *, include_expired: bool
+        self,
+        company_id: UUID,
+        employee_id: UUID,
+        *,
+        include_expired: bool,
+        visible: frozenset[UUID] | None,
     ) -> EmployeeWorkplacesRead:
         """Where this employee may punch: the branch on their assignment, then the extras."""
         from hrms.modules.employee.service import EmployeeAssignmentService
         from hrms.modules.organisation.models import Branch
 
-        await self._require_employees(company_id, {employee_id})
+        await self._require_employees(company_id, {employee_id}, visible)
         today = await self.company_today(company_id)
         policy = await self.resolve_policy(company_id, employee_id, datetime.now(UTC))
         assignment = await EmployeeAssignmentService(self._session).get_assignment_as_of(
@@ -770,7 +804,7 @@ class GeofenceService:
         return EmployeeWorkplacesRead(mode=policy.mode, workplaces=workplaces)
 
     async def employees_without_workplace(
-        self, company_id: UUID, *, limit: int, offset: int
+        self, company_id: UUID, *, visible: frozenset[UUID] | None, limit: int, offset: int
     ) -> tuple[list[EmployeeWithoutWorkplaceRead], int]:
         """Working employees with no workplace they could punch at today. `mode` tells whether it
         matters: only under REQUIRED is their punch refused."""
@@ -823,6 +857,7 @@ class GeofenceService:
             Employee.company_id == company_id,
             Employee.deleted_at.is_(None),
             Employee.status.in_(_LIVE_STATUSES),
+            true() if visible is None else Employee.id.in_(visible),
             ~assigned.where(usable_branch()).exists(),
             ~granted.where(usable_branch()).exists(),
         )
@@ -852,6 +887,7 @@ class GeofenceService:
         self,
         *,
         company_id: UUID,
+        visible: frozenset[UUID] | None,
         employee_id: UUID | None = None,
         branch_id: UUID | None = None,
         limit: int = 200,
@@ -860,6 +896,7 @@ class GeofenceService:
         return await self._repo.list_authorizations(
             self._session,
             company_id=company_id,
+            visible_employee_ids=visible,
             employee_id=employee_id,
             branch_id=branch_id,
             limit=limit,

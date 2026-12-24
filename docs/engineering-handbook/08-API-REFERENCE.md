@@ -91,10 +91,10 @@
 | Method | Path | Handler (line) | Auth | Permission | Body model | Returns | Status |
 |---|---|---|---|---|---|---|---|
 | GET | `/attendance/geofence-policy/me` | `get_my_geofence_policy` (63) | perm | `ATTENDANCE.PUNCH` | — | `DataEnvelope[GeofencePolicyMeRead]` | 200_OK |
-| GET | `/attendance/geofences` | `list_geofences` (85) | perm | `ATTENDANCE.POLICY_MANAGE` | — | `ListEnvelope[GeofenceWorkplaceRead]` | 200_OK |
-| GET | `/attendance/workplace-authorizations` | `list_workplace_authorizations` (95) | perm | `ATTENDANCE.POLICY_MANAGE` | — | `ListEnvelope[WorkplaceAuthorizationRead]` | 200_OK |
-| POST | `/attendance/workplace-authorizations` | `add_workplace_authorization` (118) | perm | `ATTENDANCE.POLICY_MANAGE` | `WorkplaceAuthorizationCreate` | `DataEnvelope[WorkplaceAuthorizationRead]` | 201_CREATED |
-| DELETE | `/attendance/workplace-authorizations/{authorization_id}` | `remove_workplace_authorization` (142) | perm | `ATTENDANCE.POLICY_MANAGE` | — | `Response` | 204_NO_CONTENT |
+| GET | `/attendance/geofences` | `list_geofences` (85) | perm | `ATTENDANCE.WORKPLACE_ASSIGN` | — | `ListEnvelope[GeofenceWorkplaceRead]` | 200_OK |
+| GET | `/attendance/workplace-authorizations` | `list_workplace_authorizations` (95) | perm | `ATTENDANCE.WORKPLACE_ASSIGN` | — | `ListEnvelope[WorkplaceAuthorizationRead]` | 200_OK |
+| POST | `/attendance/workplace-authorizations` | `add_workplace_authorization` (118) | perm | `ATTENDANCE.WORKPLACE_ASSIGN` | `WorkplaceAuthorizationCreate` | `DataEnvelope[WorkplaceAuthorizationRead]` | 201_CREATED |
+| DELETE | `/attendance/workplace-authorizations/{authorization_id}` | `remove_workplace_authorization` (142) | perm | `ATTENDANCE.WORKPLACE_ASSIGN` | — | `Response` | 204_NO_CONTENT |
 | GET | `/attendance/geofence-attempts` | `list_geofence_attempts` (160) | perm | `ATTENDANCE.VIEW_ALL` | — | `ListEnvelope[GeofenceAttemptRead]` | 200_OK |
 
 ## `modules/attendance/router.py`

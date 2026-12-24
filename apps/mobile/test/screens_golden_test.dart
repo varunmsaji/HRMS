@@ -312,7 +312,7 @@ void main() {
     apiClientProvider.overrideWithValue(FakeApiClient(objects: {'/employee-calendar/me': _calendarFixture()})),
   ]);
 
-  _golden('geofences', (v) => const GeofencesScreen(), permissions: const [attendancePolicyManage, attendanceViewAll, orgBranchManage], overrides: [
+  _golden('geofences', (v) => const GeofencesScreen(), permissions: const [attendanceWorkplaceAssign, attendanceViewAll, orgBranchManage], overrides: [
     apiClientProvider.overrideWithValue(FakeApiClient(lists: {
       '/attendance/geofences': const [
         {'branch_id': 'b-1', 'name': 'Head Office', 'code': null, 'is_active': true, 'latitude': 12.9716, 'longitude': 77.5946, 'radius_m': 150, 'configured': true, 'assigned_employee_count': 12, 'authorized_employee_count': 2},

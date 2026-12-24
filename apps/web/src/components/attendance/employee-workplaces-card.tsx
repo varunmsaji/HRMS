@@ -38,7 +38,7 @@ const MODE_NOTES: Record<string, string> = {
 };
 
 /** Where one employee may sign in and out: their own branch plus extra workplaces. Rendered only
- * for holders of `ATTENDANCE.POLICY_MANAGE`; the API enforces the same permission. */
+ * for holders of `ATTENDANCE.WORKPLACE_ASSIGN`; the API enforces the same permission. */
 export function EmployeeWorkplacesCard({
   employeeId,
   employeeLabel,
