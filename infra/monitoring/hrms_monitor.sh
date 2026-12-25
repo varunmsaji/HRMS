@@ -31,7 +31,7 @@
 #
 # HRMS_MONITOR_PING_URL (optional) is a "should hear from me every 5 minutes" address of an outside
 # service. It is pinged after every completed run, and `<url>/fail` when nobody could be told about
-# a failure. It is how a dead monitor, or a dead server, gets noticed.
+# a failure, or part of it was held back. It is how a dead monitor, or a dead server, gets noticed.
 #
 # Typical cron entry (every 5 minutes, from the deployment directory):
 #   */5 * * * * cd /opt/hrms && BACKUP_ROOT=/opt/hrms/backups \
@@ -327,7 +327,7 @@ elif [ -e "$STATE_FILE" ]; then
 fi
 
 if [ -n "$PING_URL" ]; then
-  case $delivery in failed | not_configured) PING_URL="${PING_URL%/}/fail" ;; esac
+  case $delivery in failed | deferred | not_configured) PING_URL="${PING_URL%/}/fail" ;; esac
   curl -fsS -m 10 --retry 2 -o /dev/null "$PING_URL" >/dev/null 2>&1 || echo '{"monitor_ping":"failed"}' >&2
 fi
 exit "$status"

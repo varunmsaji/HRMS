@@ -31,8 +31,8 @@ volumes:
   receiver_data:
 
 networks:
-  # Created and owned by the HRMS stack (docker-compose.prod.yml). `internal` there means the
-  # receiver has no route to the internet.
+  # Will be owned by the HRMS stack. docker-compose.prod.yml does not define it yet, on purpose: see
+  # README.md. It must be `internal`, so the receiver has no route to the internet.
   biometric:
     external: true
     name: hrms-prod_biometric

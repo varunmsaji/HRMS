@@ -54,7 +54,7 @@ deliberate test failure (staging checklist S-ALERT-1).
 
 Silence from the monitor is itself a failure mode. Set `HRMS_MONITOR_PING_URL` in
 `/etc/hrms-alerts/monitor.env` to the address of an outside "expected ping" service. It is pinged after
-every completed run, and `<url>/fail` when an alert could not be delivered; the service tells you when
+every completed run, and `<url>/fail` when an alert could not be delivered or was held back; the service tells you when
 the pings stop. Also use an external uptime check (decision D1/D3) that polls `https://<api domain>/health/ready`, so that "the whole VPS is down" is detected
 from outside.
 

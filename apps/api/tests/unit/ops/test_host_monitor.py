@@ -700,7 +700,8 @@ def _with_curl(env: dict[str, str], exit_code: int = 0) -> None:
 
 def test_the_ping_says_the_monitor_ran_and_could_tell_someone(env: dict[str, str]) -> None:
     """An outside service raises the alarm when the ping stops. A run that finds problems still
-    pings (the email covers those); a run whose alert could not be delivered pings `/fail`."""
+    pings (the email covers those); a run whose alert was not delivered, or held back by the
+    hourly mail limit, pings `/fail`."""
     _with_curl(env)
     _run(env)
     assert _pings(env) == []  # off unless configured
@@ -709,10 +710,11 @@ def test_the_ping_says_the_monitor_ran_and_could_tell_someone(env: dict[str, str
     _write(env, "ready_code", "1")
     env["HRMS_ALERT_COMMAND"] = "cat >/dev/null"
     _run(env)
-    env["HRMS_ALERT_COMMAND"] = "cat >/dev/null; exit 1"
-    _run(env)
+    for code in (1, 75):
+        env["HRMS_ALERT_COMMAND"] = f"cat >/dev/null; exit {code}"
+        _run(env)
     ping = "https://ping.test/abc"
-    assert _pings(env) == [ping, ping, f"{ping}/fail"]
+    assert _pings(env) == [ping, ping, f"{ping}/fail", f"{ping}/fail"]
 
 
 def test_a_failing_ping_changes_nothing(env: dict[str, str]) -> None:
