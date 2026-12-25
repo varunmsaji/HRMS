@@ -447,6 +447,19 @@ def get_shadow_face_verification_provider(settings: Settings) -> FaceVerificatio
     return _provider_by_selection(settings, settings.face_verification_shadow_provider)
 
 
+#: Engines run by another company. The others run on our own servers.
+_OUTSIDE_COMPANIES = {"facepp": "Face++", "azure": "Microsoft Azure"}
+
+
+def photo_recipients(settings: Settings) -> list[str]:
+    """The outside companies that face photos can be sent to, for the employee to read before
+    agreeing. Includes the comparison engine: it may see punch photos too."""
+    selected = [settings.face_verification_provider]
+    if settings.face_provider_comparison_enabled:
+        selected.append(settings.face_verification_shadow_provider)
+    return [_OUTSIDE_COMPANIES[name] for name in selected if name in _OUTSIDE_COMPANIES]
+
+
 def _provider_by_selection(settings: Settings, selection: str) -> FaceVerificationProvider | None:
     if selection == "opensource":
         return _shared_opensource_provider(settings)

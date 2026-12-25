@@ -91,6 +91,7 @@ from hrms.modules.attendance.face_verification import (
     FaceProviderMultipleFacesError,
     FaceProviderNoFaceError,
     FaceVerificationProvider,
+    photo_recipients,
 )
 from hrms.modules.attendance.geofence_service import GeofenceService
 from hrms.modules.attendance.liveness import (
@@ -414,6 +415,7 @@ class FaceEnrollmentService:
             ),
             attempts_remaining=attempts_remaining,
             max_attempts=max_attempts,
+            photo_recipients=photo_recipients(self._settings),
         )
 
     async def get_review_photo(

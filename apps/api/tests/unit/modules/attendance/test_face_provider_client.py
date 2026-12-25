@@ -19,6 +19,7 @@ from hrms.modules.attendance.face_verification import (
     FaceProviderError,
     close_face_verification_providers,
     get_face_verification_provider,
+    photo_recipients,
 )
 
 
@@ -269,3 +270,28 @@ async def test_provider_calls_are_measured_and_timeouts_are_a_distinct_category(
     assert sample("hrms_dependency_call_duration_seconds_count", dependency="face_provider") >= 2
     exposition = generate_latest(REGISTRY).decode()
     assert _API_KEY not in exposition and _API_SECRET not in exposition
+
+
+@pytest.mark.parametrize(
+    ("primary", "shadow", "expected"),
+    [
+        ("facepp", None, ["Face++"]),
+        ("azure", None, ["Microsoft Azure"]),
+        ("compreface", None, []),
+        ("opensource", None, []),
+        ("facepp", "opensource", ["Face++"]),
+        # The comparison engine may see punch photos too, so the employee is told.
+        ("opensource", "facepp", ["Face++"]),
+    ],
+)
+def test_photo_recipients_name_every_outside_company(
+    primary: str, shadow: str | None, expected: list[str]
+) -> None:
+    settings = _settings().model_copy(
+        update={
+            "face_verification_provider": primary,
+            "face_provider_comparison_enabled": shadow is not None,
+            "face_verification_shadow_provider": shadow or "facepp",
+        }
+    )
+    assert photo_recipients(settings) == expected

@@ -276,6 +276,8 @@ export interface FaceEnrollmentStatus {
   /** While a window is open: rejected submits it still allows (null otherwise / older server). */
   attempts_remaining?: number | null;
   max_attempts?: number | null;
+  /** Outside companies that face photos can be sent to; empty when only our servers check them. */
+  photo_recipients?: string[];
 }
 
 export type FaceEnrollmentState =

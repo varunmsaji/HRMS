@@ -5,5 +5,8 @@
  "face_verification_required": true,
  "max_attempts": null,
  "open_window": null,
+ "photo_recipients": [
+  "x"
+ ],
  "profile": null
 }

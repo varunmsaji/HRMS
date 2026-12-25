@@ -2849,6 +2849,9 @@ class FaceEnrollmentStatusRead(BaseModel):
     window is open. A provider outage never counts."""
     max_attempts: int | None = None
     """The per-window limit `attempts_remaining` counts down from; null when no window is open."""
+    photo_recipients: list[str] = Field(default_factory=list)
+    """Outside companies that face photos can be sent to, named on the consent page. Empty when
+    photos are checked only on our own servers."""
 
 
 FaceRejectReason = Literal["BLURRY", "POOR_LIGHT", "NOT_SAME_PERSON", "FACE_COVERED", "OTHER"]

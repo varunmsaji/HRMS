@@ -290,6 +290,7 @@ class FaceEnrollmentStatus {
     this.companyRequiresEnrollment = false,
     this.attemptsRemaining,
     this.maxAttempts,
+    this.photoRecipients,
   })
       : _faceVerificationRequired = faceVerificationRequired;
 
@@ -317,6 +318,10 @@ class FaceEnrollmentStatus {
   final int? attemptsRemaining;
   final int? maxAttempts;
 
+  /// Outside companies that face photos can be sent to; empty when only our own servers check them.
+  /// Null against an older server.
+  final List<String>? photoRecipients;
+
   bool get isEnrolled => profileStatus == 'ENROLLED';
 
   /// True when plain Punch in/out is refused for this employee (server: 403
@@ -339,6 +344,7 @@ class FaceEnrollmentStatus {
       companyRequiresEnrollment: json['company_requires_enrollment'] as bool? ?? false,
       attemptsRemaining: (json['attempts_remaining'] as num?)?.toInt(),
       maxAttempts: (json['max_attempts'] as num?)?.toInt(),
+      photoRecipients: (json['photo_recipients'] as List<dynamic>?)?.cast<String>(),
     );
   }
 }

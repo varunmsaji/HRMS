@@ -56,6 +56,11 @@ _MAX_COMPARE_REFERENCES = 8
 _NO_FACE_CODE = 28
 _NO_FACE_MESSAGE = "no face is found"
 
+#: The API key was refused, or the service behind the address is down. A plain 500 is left out:
+#: CompreFace may answer that for a picture it cannot process, and a picture must never earn a
+#: check-in without a face check.
+_OUTAGE_STATUSES = frozenset({401, 403, 502, 503, 504})
+
 _ID_PATTERN = re.compile(r"^[0-9a-fA-F-]{32,40}$")
 _NOT_FOUND_PATTERN = re.compile(r"\bnot found\b", re.IGNORECASE)
 
@@ -152,6 +157,7 @@ class CompreFaceVerificationProvider:
             files = {"file": ("face", image[0], image[1] or "application/octet-stream")}
         client, gate = self._pooled()
         started = time.perf_counter()
+        response: httpx.Response | None = None
         try:
             async with gate:
                 response = await client.request(
@@ -176,7 +182,10 @@ class CompreFaceVerificationProvider:
                 operation=operation,
                 error_type=type(exc).__name__,
             )
-            raise FaceProviderError(f"Face provider {operation} request failed.") from exc
+            raise FaceProviderError(
+                f"Face provider {operation} request failed.",
+                outage=response is None or response.status_code in _OUTAGE_STATUSES,
+            ) from exc
         safe_observe(DEPENDENCY_DURATION, time.perf_counter() - started, "face_provider")
         safe_count(DEPENDENCY_CALLS, "face_provider", "success")
         return response.status_code, body
@@ -190,7 +199,9 @@ class CompreFaceVerificationProvider:
             status_code=status,
             error_code=_error_code(body),
         )
-        return FaceProviderError(f"Face provider {operation} request failed.")
+        return FaceProviderError(
+            f"Face provider {operation} request failed.", outage=status in _OUTAGE_STATUSES
+        )
 
     def _unrecognised(self, operation: str) -> FaceProviderError:
         safe_count(DEPENDENCY_ERRORS, "face_provider", "unrecognised_response")

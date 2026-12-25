@@ -62,6 +62,12 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
 
   _Stage _stage = _Stage.consent;
   bool _consent = false;
+
+  /// Outside companies that get the photos (see [FaceEnrollmentStatus.photoRecipients]).
+  List<String>? _photoRecipients;
+
+  /// The employee can agree only once the page says where the photos really go.
+  bool _statusLoaded = false;
   String? _error;
   bool _cameraDenied = false;
   DateTime? _windowExpiresAt;
@@ -174,12 +180,40 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         setState(() {
           _windowExpiresAt = status.windowExpiresAt;
           _attemptsRemaining = status.attemptsRemaining;
+          _photoRecipients = status.photoRecipients;
           _rejectTip = status.profileStatus == 'REJECTED' ? faceRejectTip(status.reviewReasonCode) : null;
         });
       }
     } catch (e, s) {
       AppDiagnostics.instance.recordHandled(e, s);
     }
+    if (mounted) setState(() => _statusLoaded = true);
+  }
+
+  /// What the employee is told, and agrees to, about who receives the photos.
+  ({String where, String also, String consent}) _photoDisclosure() {
+    const agree = 'I agree to my face being used to verify my attendance';
+    final names = _photoRecipients;
+    if (names == null) {
+      return (
+        where: 'Your face photos may be sent to an outside face-checking company, such as Face++ or Microsoft Azure, now and each time you punch in with your face.',
+        also: 'Our own system may also check the same photos. HR sees your photos when approving them.',
+        consent: '$agree, and to my face photos being sent to an outside face-checking company.',
+      );
+    }
+    if (names.isEmpty) {
+      return (
+        where: 'Your face photos are checked by our own system, now and each time you punch in with your face. They are not sent to an outside company.',
+        also: 'HR sees your photos when approving them.',
+        consent: '$agree.',
+      );
+    }
+    final who = names.join(' and ');
+    return (
+      where: 'Your face photos are sent to $who, ${names.length == 1 ? 'an outside company' : 'outside companies'}, now and each time you punch in with your face, to check that it is you.',
+      also: 'Our own system may also check the same photos, to compare the results. HR sees your photos when approving them.',
+      consent: '$agree, and to my face photos being sent to $who.',
+    );
   }
 
   @override
@@ -806,6 +840,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   Widget _buildConsent(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final disclosure = _photoDisclosure();
     Widget tip(IconData icon, String text) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -860,15 +895,15 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         tip(Icons.check_circle_outline, 'You can check every photo and retake any of them before sending. HR then checks your photos before face punching is switched on.'),
         const SizedBox(height: 16),
         Text('Where your photos go', style: theme.textTheme.titleSmall),
-        tip(AppIcon.companyProfile.data(), 'Your face photos are sent to Face++, an outside company, now and each time you punch in with your face. Face++ checks that it is you.'),
-        tip(AppIcon.info.data(), 'Our own system may also check the same photos, to compare the results. HR sees your photos when approving them.'),
+        tip(AppIcon.companyProfile.data(), disclosure.where),
+        tip(AppIcon.info.data(), disclosure.also),
         const SizedBox(height: 8),
         CheckboxListTile(
           value: _consent,
-          onChanged: (v) => setState(() => _consent = v ?? false),
+          onChanged: _statusLoaded ? (v) => setState(() => _consent = v ?? false) : null,
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
-          title: const Text('I agree to my face being used to verify my attendance, and to my face photos being sent to Face++.'),
+          title: Text(disclosure.consent),
         ),
         if (_error != null) ...[
           const SizedBox(height: 8),

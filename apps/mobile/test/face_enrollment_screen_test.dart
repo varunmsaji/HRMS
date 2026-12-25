@@ -116,8 +116,27 @@ Future<void> _submit(WidgetTester tester) async {
 }
 
 void main() {
+  FaceEnrollmentStatus openWindow(List<String>? recipients) => FaceEnrollmentStatus.fromJson({
+        'profile': null,
+        'open_window': {'expires_at': '2099-01-01T00:00:00Z'},
+        if (recipients != null) 'photo_recipients': recipients,
+      });
+
+  for (final (recipients, where, consent) in [
+    (['Microsoft Azure'], 'sent to Microsoft Azure, an outside company', 'being sent to Microsoft Azure.'),
+    (<String>[], 'not sent to an outside company', 'used to verify my attendance.'),
+    (null, 'may be sent to an outside face-checking company', 'being sent to an outside face-checking company.'),
+  ]) {
+    testWidgets('the consent page names who gets the photos: $recipients', (tester) async {
+      await _open(tester, _Repo(const [])..status = openWindow(recipients), withPhotos: false);
+      await tester.scrollUntilVisible(find.textContaining(where), 200, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('Start'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining(consent), findsOneWidget);
+    });
+  }
+
   testWidgets('says that photos go to Face++, and cannot start until the employee agrees', (tester) async {
-    await _open(tester, _Repo(const []), withPhotos: false);
+    await _open(tester, _Repo(const [])..status = openWindow(['Face++']), withPhotos: false);
     await tester.scrollUntilVisible(find.textContaining('sent to Face++, an outside company'), 200, scrollable: find.byType(Scrollable).first);
     await tester.scrollUntilVisible(find.text('Start'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('my face photos being sent to Face++'), findsOneWidget);
