@@ -300,9 +300,10 @@ export interface FaceEnrollmentPolicy {
   require_enrollment_on_onboarding: boolean;
 }
 
-/** `GET /v1/attendance/punch-changes` — one punch a person added, replaced or dismissed by hand.
+/** `GET /v1/attendance/punch-changes` — one punch a person added, replaced or dismissed by hand,
+ * or a check-in the employee made without a face check while the face service was down (`UNVERIFIED`).
  * Read-only history: who did it (`changed_by_name`), when (`changed_at`) and the reason given. */
-export type PunchChangeKind = "ADDED" | "REPLACED" | "DISMISSED";
+export type PunchChangeKind = "ADDED" | "REPLACED" | "DISMISSED" | "UNVERIFIED";
 
 export interface PunchChange {
   id: string;
@@ -313,7 +314,7 @@ export interface PunchChange {
   direction: PunchDirection;
   /** The punch that was added / the replacement / the one dismissed. */
   punch_time: string;
-  source: "ADMIN" | "REGULARIZATION";
+  source: "ADMIN" | "REGULARIZATION" | "WEB";
   reason: string | null;
   /** `REPLACED` only — the wrong punch that no longer counts. */
   replaced_punch_time: string | null;

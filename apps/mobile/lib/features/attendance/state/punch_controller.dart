@@ -14,6 +14,9 @@ import '../presentation/punch_location_flow.dart';
 import 'active_liveness_config.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 
+/// Server code: the face service is down and one check-in without a face check is allowed.
+const faceProviderOutage = 'FACE_PROVIDER_OUTAGE';
+
 /// Where a face punch is in its flow (drives the face card's sentence and disables its buttons).
 enum FacePhase { idle, locating, challenge, capturing, verifying }
 
@@ -68,6 +71,10 @@ abstract class PunchUi {
 
   /// "Slow down" / "already punched" warning card; nothing was recorded and there is nothing to retry.
   Future<void> showPunchWarning(PunchWarning warning);
+
+  /// The face service is down and the server will take one check-in without it. True = the
+  /// employee chose to punch in that way.
+  Future<bool> offerPunchWithoutFace();
 
   /// Opens the camera for the server's challenge.
   Future<FaceCaptureOutcome> captureFace(FaceLivenessSession session);
@@ -194,6 +201,7 @@ class PunchController extends StateNotifier<PunchState> {
     _patch(facePhase: FacePhase.locating);
     List<List<int>>? frames;
     var retryAfter = false;
+    var withoutFace = false;
     try {
       // Location policy first (cheap): if a REQUIRED location cannot be had at all (services
       // off, permission refused) say so before the employee does the slow face capture.
@@ -290,6 +298,11 @@ class PunchController extends StateNotifier<PunchState> {
           // Refused as too early for the shift: nothing was recorded, and retrying cannot help.
           _facePending = null;
           if (ui.active) await ui.showOutsideShiftWindow(shiftWindow);
+        } else if (error is ApiError && error.code == faceProviderOutage && direction == 'IN') {
+          // The face service itself is down: nothing was recorded, and the server has noted the
+          // outage. It alone decides whether the plain check-in is accepted, and marks it for HR.
+          _facePending = null;
+          if (ui.active) withoutFace = await ui.offerPunchWithoutFace();
         } else {
           final unknown = facePunchOutcomeUnknown(error);
           // Unknown outcome: keep the key for the retry. Any real answer settles this attempt.
@@ -308,6 +321,7 @@ class PunchController extends StateNotifier<PunchState> {
       _patch(facePhase: FacePhase.idle);
     }
     if (retryAfter && ui.active) await punchFace(direction, ui);
+    if (withoutFace && ui.active) await punchPlain(direction, ui);
   }
 
   static String _atSite(String? site) => site == null || site.isEmpty ? '' : ' at $site';

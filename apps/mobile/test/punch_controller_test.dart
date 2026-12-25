@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,8 +36,17 @@ class _Ui implements PunchUi {
   Future<void> showOutsideShiftWindow(OutsideShiftWindow window) async => shiftWindows.add(window);
   @override
   Future<void> showPunchWarning(PunchWarning warning) async {}
+  var offers = 0;
+  var acceptOffer = false;
   @override
-  Future<FaceCaptureOutcome> captureFace(FaceLivenessSession session) async => const FaceCaptureCancelled();
+  Future<bool> offerPunchWithoutFace() async {
+    offers++;
+    return acceptOffer;
+  }
+
+  FaceCaptureOutcome capture = const FaceCaptureCancelled();
+  @override
+  Future<FaceCaptureOutcome> captureFace(FaceLivenessSession session) async => capture;
   @override
   void message(String text) => messages.add(text);
   @override
@@ -74,8 +84,23 @@ class _Repo implements AttendanceRepository {
   Future<FaceLivenessSession> startFaceLivenessSession(String direction) async {
     challenges.add(direction);
     if (challengeError != null) throw challengeError!;
-    throw StateError('not reached');
+    if (faceError == null) throw StateError('not reached');
+    return FaceLivenessSession(sessionId: 's-1', direction: direction, expiresAt: DateTime.now().add(const Duration(minutes: 2)), framesRequired: 3);
   }
+
+  /// Set to let a face punch reach the server, which answers with this.
+  Object? faceError;
+
+  @override
+  Future<FacePunchResult> facePunchMe({
+    required String direction,
+    required String livenessSessionId,
+    required List<List<int>> frames,
+    String? idempotencyKey,
+    PunchLocation? location,
+    LocationFailure? locationError,
+  }) async =>
+      throw faceError!;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -214,6 +239,42 @@ void main() {
     expect(ui.messages, ['No face is enrolled.']);
     expect(ui.notEnrolled, 1);
     expect(s.container.read(punchControllerProvider).facePhase, FacePhase.idle);
+  });
+
+  group('face service down', () {
+    ApiError failure(String code) => ApiError(status: 503, code: code, message: 'The face check is not working right now.');
+
+    Future<(_Repo, _Ui)> facePunch(String direction, String code, {required bool accept}) async {
+      final s = _setup();
+      s.repo.faceError = failure(code);
+      final ui = _Ui('home')
+        ..acceptOffer = accept
+        ..capture = FaceCaptureFrames([for (var i = 0; i < 3; i++) Uint8List.fromList([i])], activeLivenessPassed: true);
+      await s.ctl.punchFace(direction, ui);
+      return (s.repo, ui);
+    }
+
+    test('an outage offers a check-in without the face, and punches only when accepted', () async {
+      final (repo, ui) = await facePunch('IN', 'FACE_PROVIDER_OUTAGE', accept: true);
+      expect(ui.offers, 1);
+      expect(repo.directions, ['IN']);
+      expect(ui.punched, 1);
+    });
+
+    test('declining the offer records nothing', () async {
+      final (repo, ui) = await facePunch('IN', 'FACE_PROVIDER_OUTAGE', accept: false);
+      expect(ui.offers, 1);
+      expect(repo.directions, isEmpty);
+    });
+
+    test('any other face failure offers nothing', () async {
+      for (final code in ['FACE_PROVIDER_FAILED', 'FACE_NOT_MATCHED', 'FACE_SPOOF_SUSPECTED', 'FACE_LIVENESS_UNAVAILABLE']) {
+        final (repo, ui) = await facePunch('IN', code, accept: true);
+        expect(ui.offers, 0, reason: code);
+        expect(repo.directions, isEmpty, reason: code);
+        expect(ui.messages, hasLength(1), reason: code);
+      }
+    });
   });
 
   test('plain and face have separate guards, exactly as before the refactor', () async {

@@ -6,6 +6,7 @@ revoked profile keep the plain punch; the HR on-behalf correction (`POST /attend
 the recovery path and stays available. Challenge replay / expiry / cross-employee semantics are
 covered in `test_face_liveness_session.py` and `test_face_punch.py`."""
 
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -27,7 +28,7 @@ from tests.integration.modules.attendance.test_face_punch import (
 )
 
 from hrms.core.db.session import get_session_factory, set_rls_company_id
-from hrms.modules.attendance.face_verification import FaceProviderError
+from hrms.modules.attendance.face_verification import FaceMatchResult, FaceProviderError
 
 pytestmark = pytest.mark.asyncio
 
@@ -251,9 +252,11 @@ async def test_unenrolled_plain_punch_duplicate_protection_is_unchanged(
 # --- verification failure, outage, and the HR recovery path -----------------------------------
 
 
-async def test_provider_outage_does_not_fall_back_to_a_plain_punch(
+async def test_a_provider_error_that_is_not_an_outage_keeps_the_face_check_mandatory(
     client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
 ) -> None:
+    """e.g. the provider rejected the picture itself: a crafted picture must not earn a plain
+    check-in."""
     me, _ = await _enrolled_self(client, face_tenant)
     fake_face_provider.fail_with["verify"] = FaceProviderError("down")
 
@@ -263,6 +266,118 @@ async def test_provider_outage_does_not_fall_back_to_a_plain_punch(
     assert failed.status_code == 502
     assert plain.status_code == 403
     assert await _punch_count(client, me) == 0
+
+
+async def _outage(client: AsyncClient, me: dict[str, str], fake: FakeFaceProvider) -> None:
+    fake.fail_with["verify"] = FaceProviderError("down", outage=True)
+    failed = await face_punch(client, me, "IN")
+    assert failed.status_code == 503, failed.text
+    assert failed.json()["error"]["code"] == "FACE_PROVIDER_OUTAGE"
+
+
+async def test_provider_outage_allows_one_plain_check_in_marked_for_hr(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    admin, _ = face_tenant
+    me, employee_id = await _enrolled_self(client, face_tenant)
+    await _outage(client, me, fake_face_provider)
+
+    body = {"direction": "IN", "idempotency_key": "outage-" + "k" * 16}
+    plain = await client.post(PLAIN, headers=me, json=body)
+    assert plain.status_code == 201, plain.text
+    assert plain.json()["data"]["face_check_skipped"] is True
+    assert plain.json()["data"]["source"] == "WEB"
+
+    # A lost response: the same key returns the same punch although the outage is used up.
+    again = await client.post(PLAIN, headers=me, json=body)
+    assert again.status_code == 201, again.text
+    assert again.json()["data"]["id"] == plain.json()["data"]["id"]
+
+    # Anything else is a second check-in, and one outage pays for one.
+    second = await client.post(PLAIN, headers=me, json={"direction": "IN"})
+    assert second.status_code == 403, second.text
+    assert await _punch_count(client, me) == 1
+
+    changes = await client.get(
+        "/v1/attendance/punch-changes", headers=admin, params={"employee_id": employee_id}
+    )
+    (row,) = changes.json()["data"]
+    assert row["kind"] == "UNVERIFIED"
+    assert row["punch_id"] == plain.json()["data"]["id"]
+    assert row["reason"] == "The face check service was not working"
+
+
+async def test_ordinary_punches_are_not_listed_as_unverified(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    admin, _ = face_tenant
+    me, employee_id = await _enrolled_self(client, face_tenant)
+    assert (await face_punch(client, me, "IN")).status_code == 201
+
+    changes = await client.get(
+        "/v1/attendance/punch-changes", headers=admin, params={"employee_id": employee_id}
+    )
+    assert changes.json()["data"] == []
+
+
+async def test_a_face_that_did_not_match_just_before_an_outage_is_still_refused(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    me, _ = await _enrolled_self(client, face_tenant)
+    fake_face_provider.verify_results = [FaceMatchResult("NO_MATCH", Decimal("0.4100"), "r")]
+    assert (await face_punch(client, me, "IN")).status_code == 422
+
+    fake_face_provider.fail_with["verify"] = FaceProviderError("down", outage=True)
+    failed = await face_punch(client, me, "IN")
+    plain = await client.post(PLAIN, headers=me, json={"direction": "IN"})
+
+    assert failed.json()["error"]["code"] == "FACE_PROVIDER_FAILED"  # the app offers nothing
+    assert plain.status_code == 403
+    assert await _punch_count(client, me) == 0
+
+
+async def test_an_outage_on_check_out_does_not_allow_a_plain_check_in(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    me, _ = await _enrolled_self(client, face_tenant)
+    fake_face_provider.fail_with["verify"] = FaceProviderError("down", outage=True)
+
+    failed = await face_punch(client, me, "OUT")
+    plain = await client.post(PLAIN, headers=me, json={"direction": "IN"})
+
+    assert failed.json()["error"]["code"] == "FACE_PROVIDER_FAILED"
+    assert plain.status_code == 403
+
+
+async def test_one_employees_outage_does_not_open_check_in_for_another(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    me, _ = await _enrolled_self(client, face_tenant)
+    other, _ = await _enrolled_self(client, face_tenant)
+    await _outage(client, me, fake_face_provider)
+
+    assert (await client.post(PLAIN, headers=other, json={"direction": "IN"})).status_code == 403
+    assert (await client.post(PLAIN, headers=me, json={"direction": "IN"})).status_code == 201
+
+
+async def test_an_old_outage_no_longer_allows_a_plain_check_in(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    _, company_id = face_tenant
+    me, _ = await _enrolled_self(client, face_tenant)
+    await _outage(client, me, fake_face_provider)
+    async with get_session_factory()() as session:
+        await set_rls_company_id(session, str(company_id))
+        await session.execute(
+            text(
+                "UPDATE face_verification_attempt SET created_at = now() - interval '11 minutes' "
+                "WHERE company_id = :c"
+            ),
+            {"c": str(company_id)},
+        )
+        await session.commit()
+
+    assert (await client.post(PLAIN, headers=me, json={"direction": "IN"})).status_code == 403
 
 
 async def test_hr_on_behalf_correction_remains_the_recovery_path(

@@ -56,7 +56,8 @@ class PunchChange {
 
   final String id;
 
-  /// `ADDED`, `REPLACED` or `DISMISSED`.
+  /// `ADDED`, `REPLACED`, `DISMISSED` or `UNVERIFIED` (a check-in without a face check while the
+  /// face service was down).
   final String kind;
   final String employeeId;
   final String? employeeName;
@@ -85,7 +86,7 @@ class PunchChange {
       );
 }
 
-const punchChangeKindLabels = {'ADDED': 'Punch added', 'REPLACED': 'Punch corrected', 'DISMISSED': 'Punch dismissed'};
+const punchChangeKindLabels = {'ADDED': 'Punch added', 'REPLACED': 'Punch corrected', 'DISMISSED': 'Punch dismissed', 'UNVERIFIED': 'Punch without face check'};
 
 /// Web `describePunchChange` (`apps/web/src/lib/attendance/punch-changes.ts`).
 String describePunchChange(PunchChange change, String zone) {
@@ -95,6 +96,7 @@ String describePunchChange(PunchChange change, String zone) {
   return switch (change.kind) {
     'REPLACED' => '$who corrected a punch-$direction from ${change.replacedPunchTime == null ? 'an earlier time' : formatDateTime(change.replacedPunchTime, zone)} to $at',
     'DISMISSED' => '$who dismissed the punch-$direction at $at',
+    'UNVERIFIED' => '$who punched $direction without a face check at $at',
     _ => '$who added a punch-$direction at $at',
   };
 }

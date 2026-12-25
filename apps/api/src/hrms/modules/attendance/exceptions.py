@@ -861,6 +861,19 @@ class FaceProviderFailedError(AppError):
         super().__init__(message)
 
 
+class FaceProviderOutageError(FaceProviderFailedError):
+    """The face provider's own service is down and this employee may check in once without a face
+    check (`PunchService._ensure_plain_punch_allowed`). The code is how the app knows to offer
+    that; it grants nothing by itself. Older apps only show the message, so it must stand alone."""
+
+    code = "FACE_PROVIDER_OUTAGE"
+    status_code = 503
+    public_message = (
+        "The face check is not working right now. Try again shortly, or ask HR to record your "
+        "punch."
+    )
+
+
 class FaceProfileNotFoundError(NotFoundError):
     code = "FACE_PROFILE_NOT_FOUND"
 
@@ -1066,9 +1079,10 @@ class PunchAlreadyRecordedError(ConflictError):
 
 
 class FaceVerificationRequiredError(PermissionDeniedError):
-    """A plain self-service punch from an employee whose face is ENROLLED. The only way such an
-    employee punches themselves is `POST /attendance/face-punches/me`; recovery when that fails
-    is an HR on-behalf correction, never a fallback to a plain punch."""
+    """A plain self-service check-in from an employee whose face is ENROLLED. Such an employee
+    checks in with `POST /attendance/face-punches/me`. The one exception is a recorded outage of
+    the face provider, which allows a single plain check-in that is marked for HR; every other
+    failure is recovered by an HR on-behalf correction."""
 
     code = "FACE_VERIFICATION_REQUIRED"
 
@@ -1144,10 +1158,17 @@ class FaceLivenessUnavailableError(AppError):
 
     code = "FACE_LIVENESS_UNAVAILABLE"
     status_code = 503
-    public_message = "Face attendance is temporarily unavailable; use another punch method"
+    public_message = (
+        "Face attendance is temporarily unavailable. Try again shortly, or ask HR to record "
+        "your punch."
+    )
 
     def __init__(
-        self, message: str = "Face attendance is temporarily unavailable; use another punch method"
+        self,
+        message: str = (
+            "Face attendance is temporarily unavailable. Try again shortly, or ask HR to record "
+            "your punch."
+        ),
     ) -> None:
         super().__init__(message)
 

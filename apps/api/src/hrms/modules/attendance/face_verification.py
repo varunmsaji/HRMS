@@ -65,7 +65,16 @@ class FaceMatchResult:
 
 class FaceProviderError(Exception):
     """Transport failure, auth failure, or a response this adapter does not recognise. The
-    message never contains the API key/secret or the provider's response body."""
+    message never contains the API key/secret or the provider's response body.
+
+    `outage` is True only when the provider's *service* failed (unreachable, timed out, over its
+    call limit, account refused). It stays False for anything the submitted picture could have
+    caused, because an outage lets an enrolled employee check in once without a face check: a
+    picture crafted to be rejected must never earn that."""
+
+    def __init__(self, message: str = "", *, outage: bool = False) -> None:
+        super().__init__(message)
+        self.outage = outage
 
 
 class FaceProviderNoFaceError(FaceProviderError):
@@ -121,6 +130,25 @@ def _error_code(error_message: str) -> str:
     argument, so it is dropped before logging; anything unrecognisable becomes `UNKNOWN`."""
     match = _ERROR_CODE_PATTERN.match(error_message.strip())
     return match.group(0) if match else "UNKNOWN"
+
+
+#: Face++ error codes that mean its service or our account failed, never the picture we sent.
+_OUTAGE_ERROR_CODES = frozenset(
+    {
+        "AUTHENTICATION_ERROR",
+        "AUTHORIZATION_ERROR",
+        "CONCURRENCY_LIMIT_EXCEEDED",
+        "INTERNAL_ERROR",
+    }
+)
+#: Used-up call allowances: the vendor does not publish one fixed code for these.
+_OUTAGE_ERROR_WORDS = ("QUOTA", "BALANCE", "LIMIT_EXCEEDED")
+
+
+def _is_outage_code(code: str) -> bool:
+    if code.startswith(("IMAGE_", "INVALID_")):
+        return False
+    return code in _OUTAGE_ERROR_CODES or any(word in code for word in _OUTAGE_ERROR_WORDS)
 
 
 def _is_missing_faceset(error_message: str) -> bool:
@@ -195,6 +223,7 @@ class FaceppFaceVerificationProvider:
         payload = {"api_key": self._api_key, "api_secret": self._api_secret, **(data or {})}
         client, gate = self._pooled()
         started = time.perf_counter()
+        response: httpx.Response | None = None
         try:
             async with gate:
                 response = await client.post(path, data=payload, files=files)
@@ -217,7 +246,12 @@ class FaceppFaceVerificationProvider:
                 error_type=type(exc).__name__,
                 status_code=status_code,
             )
-            raise FaceProviderError(f"Face provider {operation} request failed.") from exc
+            # No answer at all, or a server-side failure page. A 4xx page is not an outage: the
+            # upload itself (e.g. its size) could have caused it.
+            raise FaceProviderError(
+                f"Face provider {operation} request failed.",
+                outage=response is None or response.status_code >= 500,
+            ) from exc
         safe_observe(DEPENDENCY_DURATION, time.perf_counter() - started, "face_provider")
         safe_count(DEPENDENCY_CALLS, "face_provider", "success")
         if not isinstance(body, dict):
@@ -252,7 +286,10 @@ class FaceppFaceVerificationProvider:
             operation=operation,
             error_code=_error_code(body["_error_message"]),
         )
-        return FaceProviderError(f"Face provider {operation} request failed.")
+        return FaceProviderError(
+            f"Face provider {operation} request failed.",
+            outage=_is_outage_code(_error_code(body["_error_message"])),
+        )
 
     async def _detect_face_token(
         self, image: bytes, content_type: str, *, operation: str

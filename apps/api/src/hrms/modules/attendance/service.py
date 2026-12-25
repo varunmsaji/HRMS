@@ -137,6 +137,7 @@ from hrms.modules.attendance.repository import (
     AttendanceRegularizationRequestedPunchRepository,
     AttendanceRegularizationRequestRepository,
     CompOffFactRow,
+    FaceAttemptRepository,
     FaceProfileRepository,
     LeaveDayProjectionRepository,
     OvertimeActionRepository,
@@ -217,6 +218,8 @@ from hrms.modules.attendance.schemas import (
     build_regularization_policy_update_values,
     build_regularization_policy_version_update_values,
     build_shift_roster_update_values,
+    face_outage_payload,
+    is_face_outage_punch,
     late_penalty_problem,
     leave_day_projection_to_audit_dict,
     leave_day_projection_to_read,
@@ -3108,11 +3111,13 @@ class PunchService:
         # (review finding on PR 61). It is re-entrant: a day entry already holds it for each of its
         # employees and takes it again here for free. Taken before anything else in this method.
         await _lock_manual_day(self._session, company_id, employee_id)
+        outage_attempt_id: UUID | None = None
         if source == "WEB" and direction == "IN":
             # Face verification gates check-in only; a plain check-out is always allowed.
-            await self._ensure_plain_punch_allowed(
+            outage_attempt_id = await self._ensure_plain_punch_allowed(
                 company_id,
                 employee_id,
+                idempotency_key=idempotency_key,
                 actor_user_id=actor_user_id,
                 ip_address=ip_address,
                 user_agent=user_agent,
@@ -3192,7 +3197,7 @@ class PunchService:
         await _ensure_punch_date_open(self._session, company_id, employee_id, punch_time)
         punch_id = uuid4()
         workplace = geofence.punched_at if geofence is not None else None
-        data = {
+        data: dict[str, Any] = {
             "id": punch_id,
             "company_id": company_id,
             "employee_id": employee_id,
@@ -3208,6 +3213,9 @@ class PunchService:
             "reference": reference,
             "created_at": now,
         }
+        if outage_attempt_id is not None:
+            # Server-assigned marker: lists the punch for HR in the attendance change log.
+            data["raw_payload"] = face_outage_payload(outage_attempt_id)
         try:
             # SAVEPOINT: a lost race on the unique index must not poison the outer transaction,
             # so the winner's row can be read back and replayed below.
@@ -3511,10 +3519,11 @@ class PunchService:
         company_id: UUID,
         employee_id: UUID,
         *,
+        idempotency_key: str | None,
         actor_user_id: UUID | None,
         ip_address: str | None,
         user_agent: str | None,
-    ) -> None:
+    ) -> UUID | None:
         """Mandatory face verification (check-in only; the caller skips check-outs): an
         employee whose face profile is ENROLLED may not self-punch in without it. `WEB` is the
         source only the plain self-service route assigns; face punches (`FACE`) have already
@@ -3522,12 +3531,45 @@ class PunchService:
         no profile, PENDING_APPROVAL or a rejected / revoked profile keep the plain punch. The
         profile is read in the caller's tenant (RLS + explicit company filter), and the refusal
         is audited in its own transaction
-        because the request transaction rolls back with the error."""
+        because the request transaction rolls back with the error.
+
+        One exception, decided only from what this server recorded itself: when the face
+        provider's own service failed on this employee's check-in moments ago, one plain check-in
+        is accepted and the failed attempt's id is returned so the punch can be marked for HR."""
         profile = await FaceProfileRepository().get_for_employee(
             self._session, company_id=company_id, employee_id=employee_id
         )
         if profile is None or profile.status != "ENROLLED":
-            return
+            return None
+        window = get_settings().face_outage_punch_window_minutes
+        if window > 0:
+            attempt_id = await FaceAttemptRepository().usable_outage(
+                self._session,
+                company_id=company_id,
+                employee_id=employee_id,
+                since=datetime.now(UTC) - timedelta(minutes=window),
+            )
+            if attempt_id is not None:
+                security_event(
+                    "punch.face_check_waived",
+                    level="warning",
+                    reason="FACE_PROVIDER_OUTAGE",
+                    company_id=str(company_id),
+                    employee_id=str(employee_id),
+                )
+                return attempt_id
+        if idempotency_key:
+            # A retry of an outage punch whose response was lost: that outage is used up, but the
+            # caller only replays the punch it already made.
+            earlier = await self._repo.get_by_idempotency_key(
+                self._session, company_id=company_id, idempotency_key=idempotency_key
+            )
+            if (
+                earlier is not None
+                and earlier.employee_id == employee_id
+                and is_face_outage_punch(earlier)
+            ):
+                return None
         async with session_scope(company_id=str(company_id)) as audit_session:
             await self._audit.record(
                 audit_session,
