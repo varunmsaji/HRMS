@@ -81,7 +81,7 @@ class _LauncherState extends State<_Launcher> {
       );
 }
 
-Future<void> _open(WidgetTester tester, _Repo repo) async {
+Future<void> _open(WidgetTester tester, _Repo repo, {bool withPhotos = true}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -90,7 +90,7 @@ Future<void> _open(WidgetTester tester, _Repo repo) async {
     child: MaterialApp(
       home: _Launcher(
         screen: FaceEnrollmentScreen(
-          debugInitialPhotos: _photos(),
+          debugInitialPhotos: withPhotos ? _photos() : null,
           confirmPollInterval: const Duration(seconds: 1),
           confirmTimeout: const Duration(seconds: 4),
         ),
@@ -116,6 +116,20 @@ Future<void> _submit(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('says that photos go to Face++, and cannot start until the employee agrees', (tester) async {
+    await _open(tester, _Repo(const []), withPhotos: false);
+    await tester.scrollUntilVisible(find.textContaining('sent to Face++, an outside company'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('Start'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('my face photos being sent to Face++'), findsOneWidget);
+
+    FilledButton start() => tester.widget<FilledButton>(find.ancestor(of: find.text('Start'), matching: find.bySubtype<FilledButton>()));
+    expect(start().onPressed, isNull);
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    expect(start().onPressed, isNotNull);
+  });
+
   testWidgets('review shows all five photos, each with its own Retake button', (tester) async {
     final semantics = tester.ensureSemantics();
     await _open(tester, _Repo([null]));

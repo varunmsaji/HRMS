@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart' show Geolocator;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
+import '../../../core/icons/app_icon.dart';
+import '../../../core/icons/app_icon_set.dart';
 import '../../../core/api/api_error.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../domain/face_enrollment_errors.dart';
@@ -856,13 +858,17 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         tip(Icons.phone_android, 'Hold the phone at eye level, about an arm\'s length away.'),
         tip(Icons.face_retouching_off, 'Take off sunglasses, a cap or a mask. Make sure only you are in view.'),
         tip(Icons.check_circle_outline, 'You can check every photo and retake any of them before sending. HR then checks your photos before face punching is switched on.'),
+        const SizedBox(height: 16),
+        Text('Where your photos go', style: theme.textTheme.titleSmall),
+        tip(AppIcon.companyProfile.data(), 'Your face photos are sent to Face++, an outside company, now and each time you punch in with your face. Face++ checks that it is you.'),
+        tip(AppIcon.info.data(), 'Our own system may also check the same photos, to compare the results. HR sees your photos when approving them.'),
         const SizedBox(height: 8),
         CheckboxListTile(
           value: _consent,
           onChanged: (v) => setState(() => _consent = v ?? false),
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
-          title: const Text('I agree to my face being used to verify my attendance.'),
+          title: const Text('I agree to my face being used to verify my attendance, and to my face photos being sent to Face++.'),
         ),
         if (_error != null) ...[
           const SizedBox(height: 8),
