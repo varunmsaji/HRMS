@@ -68,7 +68,8 @@ async def report_client_error(body: ClientErrorReport) -> Response:
         source=body.source,
         kind=body.kind,
         error_class=body.error_class,
-        frames=[frame[:200] for frame in body.frames],
+        # Not `frames`: that name is masked everywhere, because it also means face images.
+        code_locations=[frame[:200] for frame in body.frames],
         # The page path can carry a bearer token (`/reset-password/<token>`); mask it like every
         # other logged path.
         page_path=redact_path(body.path) if body.path else None,

@@ -56,7 +56,21 @@ async def test_a_report_becomes_one_client_error_log_event(
     assert event == "client_error"
     assert fields["source"] == "web" and fields["reference"] == "ERR-1A2B3C4D"
     assert fields["client_request_id"] == "req-1"
-    assert fields["frames"] == ["/_next/static/chunks/page-1.js:10:5"]
+    assert fields["code_locations"] == ["/_next/static/chunks/page-1.js:10:5"]
+
+
+async def test_the_code_locations_survive_redaction(
+    client: AsyncClient, recorder: _Recorder
+) -> None:
+    """`frames` is a masked name (face images), so logging the locations under it stored
+    `[REDACTED]`: a crash report that could not say where the crash was."""
+    from hrms.core.observability.redaction import redact_event
+
+    await client.post("/v1/client-errors", json=GOOD)
+    [(event, fields)] = recorder.events
+    stored = redact_event(None, "error", {"event": event, **fields})
+    assert stored["code_locations"] == ["/_next/static/chunks/page-1.js:10:5"]
+    assert "[REDACTED]" not in str({k: v for k, v in stored.items() if k != "page_path"})
 
 
 async def test_a_token_in_the_page_path_is_masked(client: AsyncClient, recorder: _Recorder) -> None:

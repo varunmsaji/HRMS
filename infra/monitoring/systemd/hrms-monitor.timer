@@ -4,6 +4,8 @@ Description=HRMS health monitor every 5 minutes
 [Timer]
 OnBootSec=5min
 OnUnitActiveSec=5min
+# The default accuracy of 1 minute would let runs drift apart.
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

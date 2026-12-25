@@ -35,14 +35,27 @@ monitor could not run (for example, `jq` is missing).
 | `{"alert_delivery":"sent"}` | `HRMS_ALERT_COMMAND` exited 0. This proves the *command* ran, not that a person received anything. |
 | `{"alert_delivery":"failed"}` | The command is missing, not executable, exited non-zero, or exceeded `HRMS_ALERT_TIMEOUT` (default 30 s). |
 | `{"alert_delivery":"not_configured"}` | A check failed and `HRMS_ALERT_COMMAND` is unset: **nobody was notified.** |
+| `{"alert_delivery":"deferred"}` | The command exited 75: it kept something back (the hourly mail limit) and is called again on the next run. |
 
-The monitor is stateless: it alerts on every failing run (every 5 minutes while the fault lasts)
-and sends no "recovered" message. The alert command's own stdout is discarded so it cannot corrupt
+The alert command is called on every failing run, and once more when everything passes again
+(`"ok":true`). `hrms_notify_email.py` turns that into few mails:
+
+- One mail per run. It names what is new: error type, page or task, count and `ERR-` reference.
+- Each distinct error is remembered on its own for `ALERT_REPEAT_HOURS` (6). A second bug is mailed at
+  once, although the first is still being reported.
+- A condition that ends (`api_ready`, containers, disk, backups, job health) is mailed as recovered. A
+  one-off error is not: no new error for 7 minutes does not mean it is fixed.
+- At most `ALERT_MAX_PER_HOUR` (6) mails. The rest is kept for the next mail. A critical check that has
+  just started to fail is always sent.
+
+The alert command's own stdout is discarded so it cannot corrupt
 the JSON report. Real notifications are *not* proven until a configured destination has received a
 deliberate test failure (staging checklist S-ALERT-1).
 
-Silence from the monitor is itself a failure mode. Use an external uptime check (decision D1/D3)
-that also polls `https://<api domain>/health/ready`, so that "the whole VPS is down" is detected
+Silence from the monitor is itself a failure mode. Set `HRMS_MONITOR_PING_URL` in
+`/etc/hrms-alerts/monitor.env` to the address of an outside "expected ping" service. It is pinged after
+every completed run, and `<url>/fail` when an alert could not be delivered; the service tells you when
+the pings stop. Also use an external uptime check (decision D1/D3) that polls `https://<api domain>/health/ready`, so that "the whole VPS is down" is detected
 from outside.
 
 ### 1.1 Configuring and verifying a real alert destination
@@ -72,7 +85,8 @@ Severity guide:
 - **High** — degraded or failing silently. Act the same working day.
 - **Medium** — investigate.
 
-The default window is the last 5 minutes (`HRMS_MONITOR_WINDOW`).
+The default window is the last 7 minutes (`HRMS_MONITOR_WINDOW`): longer than the 5 minutes between
+runs, so nothing falls between two of them.
 
 | Check | Trigger (provisional) | Source | Sev. | False-positive notes |
 |---|---|---|---|---|
@@ -85,6 +99,15 @@ The default window is the last 5 minutes (`HRMS_MONITOR_WINDOW`).
 | `disk_usage_pct` | Any path in `HRMS_DISK_PATHS` above 85 % | `df` | High (Critical above 90 %) | Backups and image layers grow steadily. |
 | `api_5xx` | More than 5 `http_request` events with status ≥ 500 | API logs | High | One client retrying a broken call can produce bursts. |
 | `api_unhandled_exceptions` | At least 1 `unhandled_exception` | API logs | High | Each one is a bug until proven otherwise. |
+| `error_events` | At least 1 error-level record that no other check covers | API, worker and Beat logs | High | None by design: the code logs expected failures below error level. If one is not worth a mail, lower its level in the code. |
+| `api_process_killed` | At least 1 `WORKER TIMEOUT`, or a process ended by SIGKILL, SIGABRT or SIGSEGV | gunicorn lines in the API log | High | `KILLED` usually means out of memory. |
+| `gateway_errors` | More than 2 answers 502 or 504 that nginx gave by itself (`HRMS_MAX_GATEWAY_ERRORS`) | nginx log | High | A deploy or restart. |
+| `slow_requests` | At least 1 request over 30 s (`HRMS_SLOW_REQUEST_MS`) | API logs | Medium | The web app stops waiting at 30 s, so the user saw an error although the API may have finished. |
+| `face_provider_failures` | More than 2 `FACE_PROVIDER_FAILED` or `FACE_PROVIDER_OUTAGE` answers (`HRMS_MAX_FACE_PROVIDER_FAILURES`) | API logs | High | A short Face++ hiccup, or the plan's call limit. |
+| `client_crashes` | More than 2 web or mobile crash reports (`HRMS_MAX_CLIENT_CRASHES`); failed API calls are not counted | API logs | High | Reports need no login, so they can be faked. They are mailed as one problem, at most once per 6 h. |
+| `biometric_receiver` | The receiver is stopped or unhealthy | `docker ps` | High | Checked only where the `hrms-biometric` project exists. |
+| `biometric_receiver_errors` | At least 1 error line: it could not store a message, or its storage is full | Its log | High | None. The device may keep the punch and send it again. |
+| `biometric_messages_refused` | More than 5 messages refused or not understood (`HRMS_MAX_BIOMETRIC_REFUSED`) | Its log | Medium | Internet scanners; a device that is not registered yet. |
 | `db_connectivity_errors` | At least 1 event with `error_category` `db_connection` or `db_pool_exhausted` | API logs | Critical | A single Postgres restart. |
 | `rate_limiter_unavailable` | At least 1 response with `RATE_LIMITER_UNAVAILABLE` | API logs | Critical | None: login is down while Redis is down. |
 | `pii_integrity_errors` | At least 1 `app_error` with `DECRYPTION_FAILED`, `MALFORMED_CIPHERTEXT` or `UNKNOWN_KEY_VERSION` | API logs | Critical | None. |
