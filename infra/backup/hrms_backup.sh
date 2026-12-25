@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Encrypted, offsite HRMS backup for the Hostinger VPS (docker-compose.vps.yml). Supersedes
+# Encrypted, offsite HRMS backup for the Hostinger VPS (docker-compose.prod.yml). Supersedes
 # pg_backup.sh/minio_backup.sh there; see docs/deployment/BACKUPS_GOOGLE_DRIVE.md.
 #
 # Every run (hourly, via infra/backup/systemd/hrms-backup.timer):
@@ -23,7 +23,7 @@ set -Eeuo pipefail
 umask 077
 
 COMPOSE_PROJECT_DIR="${COMPOSE_PROJECT_DIR:-/opt/hrms}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.vps.yml}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 POSTGRES_SERVICE="${POSTGRES_SERVICE:-postgres}"
 BACKUP_DATABASES="${BACKUP_DATABASES:?BACKUP_DATABASES must list the databases to back up}"
 BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/hrms}"

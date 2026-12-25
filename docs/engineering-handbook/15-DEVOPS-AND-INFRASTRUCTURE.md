@@ -8,8 +8,8 @@ Sources read: `docker-compose.yml` (dev), `docker-compose.prod.yml`, `docker-com
 |---|---|---|
 | **Local dev** | Infra in Docker (postgres :5433, redis :6380, minio :9000/:9001, minio-init), API + web run **on the host**: `npm run dev` → `scripts/dev.sh` (also `./dev.sh`); or `npm run dev:up` + `dev:api` (`uv run uvicorn entrypoints.api:app --reload --port 8000`) + `dev:web` (`next dev --port 3000 --webpack`) | `docker-compose.yml` |
 | **CI** | Service containers for Postgres/Redis + a disposable MinIO | `.github/workflows/ci.yml` |
-| **Production (self-contained)** | nginx + certbot containers in the stack | `docker-compose.prod.yml`, project name `hrms-prod` |
-| **Production (shared VPS — what the comments say is real)** | Host nginx on 80/443 terminates TLS and proxies to loopback ports published by the stack; no nginx/certbot containers | `docker-compose.vps.yml` ("the shared Hostinger VPS") |
+| **Production (live since 2026-12-07)** | nginx + certbot containers in the stack | `docker-compose.prod.yml`, project name `hrms-prod` |
+| **Old shared VPS (not production)** | Host nginx on 80/443 terminates TLS and proxies to loopback ports published by the stack; no nginx/certbot containers | `docker-compose.vps.yml` ("the shared Hostinger VPS") |
 | **Monitoring (optional)** | Prometheus + node-exporter | `docker-compose.monitoring.yml` |
 
 Why non-default dev ports: "this machine already runs a system Postgres 14 on 5432 / Redis on 6379 for other projects" (compose comments) — 5433 and 6380 are load-bearing for CI and tests.
@@ -88,7 +88,7 @@ flowchart LR
 * Docs: `docs/deployment/DISASTER_RECOVERY.md`, `HRMS_BACKUP_AND_DISASTER_RECOVERY.md`, `BACKUPS_GOOGLE_DRIVE.md` ❓ unread.
 
 ## 7. Monitoring on the host
-`infra/monitoring/hrms_monitor.sh` (systemd `hrms-monitor.timer`): read-only; checks readiness inside the api container, job health (`python -m hrms.ops.job_health`: heartbeat age, queue depth via `LLEN/LINDEX`), unhealthy containers/restarts/disk, structured-log events in the last 5 minutes (5xx, unhandled exceptions, DB/limiter outages, task failures, security events), and backup log freshness; prints one JSON report; exits 0/1/2; pipes to `HRMS_ALERT_COMMAND` if set (e-mail via `hrms_notify_email.py` + `hrms-alert@.service`).
+`infra/monitoring/hrms_monitor.sh` (systemd `hrms-monitor.timer`): read-only; checks readiness inside the api container, job health (`python -m hrms.ops.job_health`: heartbeat age, queue depth via `LLEN/LINDEX`), unhealthy containers/restarts/disk, structured-log events in the last 7 minutes (5xx, unhandled exceptions, DB/limiter outages, task failures, security events), and backup log freshness; prints one JSON report; exits 0/1/2; pipes to `HRMS_ALERT_COMMAND` if set (e-mail via `hrms_notify_email.py` + `hrms-alert@.service`).
 
 ## 8. Domain, DNS, SSL
 Three hostnames (web, api, storage) must resolve to the VPS; Let's Encrypt certificates via the `certbot` container (prod file) or the host's certbot (VPS file); the **web certificate path is also used by the API server block** (`/etc/letsencrypt/live/${WEB_DOMAIN}/…` in both blocks — a SAN/multi-domain cert is needed ❓ verify in the runbook). HSTS is emitted by the apps once they see `https`.

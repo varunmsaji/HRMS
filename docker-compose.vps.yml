@@ -1,3 +1,6 @@
+# NOT used by production since 2026-12-07: krewoxa.com runs docker-compose.prod.yml (see
+# docs/deployment/PRODUCTION_DEPLOYMENT.md). Kept for a host shared with another app.
+#
 # VPS variant of docker-compose.prod.yml for a host that already runs its own nginx on 80/443
 # (the shared Hostinger VPS). No nginx/certbot containers: the HOST nginx terminates TLS and proxies
 # to the loopback ports published below. Same project name/network/volume names as prod, none of

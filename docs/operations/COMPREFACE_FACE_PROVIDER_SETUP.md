@@ -35,7 +35,8 @@ docker compose --profile compreface up -d
 
 The admin UI and API are at http://localhost:8090 (loopback only).
 
-VPS: set `COMPREFACE_POSTGRES_PASSWORD` in the repo-root `.env`, then:
+VPS (this profile exists only in `docker-compose.vps.yml`, which production no longer uses; it would have to be added to
+`docker-compose.prod.yml` first): set `COMPREFACE_POSTGRES_PASSWORD` in the repo-root `.env`, then:
 
 ```bash
 docker compose -f docker-compose.vps.yml --profile compreface up -d

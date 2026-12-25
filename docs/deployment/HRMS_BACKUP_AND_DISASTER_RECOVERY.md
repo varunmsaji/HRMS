@@ -1,5 +1,7 @@
 # HRMS Backup & Disaster Recovery Plan
 
+> **Proposal from before launch.** What is in use: [BACKUPS_GOOGLE_DRIVE.md](BACKUPS_GOOGLE_DRIVE.md) and [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+
 ## 1. Current state (verified [REPO])
 
 | Item | Today | Gap |

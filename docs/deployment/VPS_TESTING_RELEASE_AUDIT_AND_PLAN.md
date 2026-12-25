@@ -1,5 +1,7 @@
 # VPS Testing Release: Audit, Blockers, Architecture, Plan and Checklists
 
+> **Dated audit of the old server.** Production moved on 2026-12-07. Do not take server facts or deploy steps from here; use [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md).
+
 Audit date: 2026-12-07. Branch audited: `test` at `ece262f` (48 commits ahead of `origin/main`).
 
 This file combines six documents: readiness audit, blockers, architecture, implementation plan,
