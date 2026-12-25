@@ -1,0 +1,38 @@
+# Its own project, so starting, stopping or removing it never touches the HRMS stack:
+#   docker compose up -d --build     docker compose down
+# No `ports:` on purpose. Only the HRMS nginx reaches it, over a network that holds just the two.
+name: hrms-biometric
+
+services:
+  biometric-receiver:
+    build: .
+    image: hrms-biometric-receiver:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      BIOMETRIC_ALLOW_DEVICE_ID_ONLY: ${BIOMETRIC_ALLOW_DEVICE_ID_ONLY:-false}
+    volumes:
+      - receiver_data:/data
+      - ./devices.json:/config/devices.json:ro
+    networks: [biometric]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  receiver_data:
+
+networks:
+  # Created and owned by the HRMS stack (docker-compose.prod.yml). `internal` there means the
+  # receiver has no route to the internet.
+  biometric:
+    external: true
+    name: hrms-prod_biometric
