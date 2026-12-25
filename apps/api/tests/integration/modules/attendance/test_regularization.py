@@ -1055,6 +1055,169 @@ async def test_wrong_shift_applies_via_roster(
         await _cleanup_scoped_users()
 
 
+async def _create_shift(client: AsyncClient, headers: dict[str, str], name: str) -> dict[str, Any]:
+    """A shift published from 2026-08-01."""
+    shift: dict[str, Any] = (
+        await client.post("/v1/shifts", headers=headers, json={"name": name})
+    ).json()["data"]
+    version_url = f"/v1/shifts/{shift['id']}/versions/{shift['draft_version_id']}"
+    patched = await client.patch(
+        version_url,
+        headers={**headers, "If-Match": "1"},
+        json={
+            "shift_type": "FIXED",
+            "effective_from": "2026-08-01",
+            "start_time": "22:00",
+            "end_time": "06:00",
+            "timezone": "UTC",
+        },
+    )
+    assert patched.status_code == 200, patched.text
+    published = await client.post(
+        f"{version_url}/publish", headers={**headers, "If-Match": "2"}, json={}
+    )
+    assert published.status_code == 200, published.text
+    return shift
+
+
+async def _deactivate_shift(client: AsyncClient, headers: dict[str, str], shift_id: str) -> None:
+    current = await client.get(f"/v1/shifts/{shift_id}", headers=headers)
+    response = await client.delete(
+        f"/v1/shifts/{shift_id}",
+        headers={**headers, "If-Match": str(current.json()["data"]["version"])},
+    )
+    assert response.status_code == 200, response.text
+
+
+def _wrong_shift_body(employee_id: str, shift_id: str, day: str = "2026-08-10") -> dict[str, str]:
+    return {
+        "employee_id": employee_id,
+        "attendance_date": day,
+        "request_type": "WRONG_SHIFT",
+        "reason": "Worked a different shift",
+        "requested_shift_id": shift_id,
+    }
+
+
+def _assert_shift_refused(response: Any, code: str) -> None:
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == code
+    # The field name is what puts the message under the shift picker in the web form.
+    assert error["details"][0]["field"] == "requested_shift_id"
+
+
+@pytest.mark.parametrize("approval_chain", ["HR", "AUTO"])
+async def test_shift_correction_refuses_an_unusable_shift_at_submit(
+    client: AsyncClient, seeded_plan_catalogue: None, approval_chain: str
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        wired = await _build_wired_employee(client, headers)
+        employee_id = wired["employee"]["id"]
+        await _create_regularization_policy(client, headers, approval_chain=approval_chain)
+
+        draft_only = (
+            await client.post("/v1/shifts", headers=headers, json={"name": "Draft only"})
+        ).json()["data"]
+        starts_later = await _create_shift(client, headers, "Starts in August")
+        retired = await _create_shift(client, headers, "Retired")
+        await _deactivate_shift(client, headers, retired["id"])
+
+        for shift_id, day, code in (
+            (draft_only["id"], "2026-08-10", "SHIFT_NOT_SCHEDULED_ON_DATE"),
+            (starts_later["id"], "2026-07-31", "SHIFT_NOT_SCHEDULED_ON_DATE"),
+            (retired["id"], "2026-08-10", "INACTIVE_SHIFT"),
+        ):
+            response = await client.post(
+                "/v1/regularizations",
+                headers=headers,
+                json=_wrong_shift_body(employee_id, shift_id, day),
+            )
+            _assert_shift_refused(response, code)
+
+        requests = await client.get("/v1/regularizations", headers=headers)
+        assert requests.json()["data"] == []
+        rosters = await client.get(
+            "/v1/rosters", headers=headers, params={"employee_id": employee_id}
+        )
+        assert rosters.json()["data"] == []
+    finally:
+        await _cleanup_regularization(company_id=company_id)
+        await _cleanup_attendance_day(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.parametrize("already_rostered", [False, True])
+async def test_shift_deactivated_while_waiting_cannot_be_approved(
+    client: AsyncClient, seeded_plan_catalogue: None, already_rostered: bool
+) -> None:
+    """The approval used to write a published roster row for the inactive shift, whether it
+    created the row or changed an existing one."""
+    from hrms.modules.attendance.permissions import ATTENDANCE_REGULARIZATION_APPROVE
+
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        wired = await _build_wired_employee(client, headers)
+        employee_id = wired["employee"]["id"]
+        await _create_regularization_policy(client, headers, approval_chain="HR")
+        if already_rostered:
+            rostered = await client.post(
+                "/v1/rosters",
+                headers=headers,
+                json={
+                    "employee_id": employee_id,
+                    "roster_date": "2026-08-10",
+                    "shift_id": wired["shift"]["id"],
+                },
+            )
+            assert rostered.status_code == 201, rostered.text
+
+        async def roster_rows() -> Any:
+            response = await client.get(
+                "/v1/rosters", headers=headers, params={"employee_id": employee_id}
+            )
+            return response.json()["data"]
+
+        rosters_before = await roster_rows()
+        assert len(rosters_before) == int(already_rostered)
+
+        night = await _create_shift(client, headers, "Night")
+        created = await client.post(
+            "/v1/regularizations", headers=headers, json=_wrong_shift_body(employee_id, night["id"])
+        )
+        assert created.status_code == 201, created.text
+        request = created.json()["data"]
+        await _deactivate_shift(client, headers, night["id"])
+
+        hr_headers, _ = await _create_permission_scoped_user(
+            company_id=company_id, permission_codes=[ATTENDANCE_REGULARIZATION_APPROVE]
+        )
+        review_headers = {**hr_headers, "If-Match": str(request["version"])}
+        refused = await client.post(
+            f"/v1/regularizations/{request['id']}/approve", headers=review_headers, json={}
+        )
+        _assert_shift_refused(refused, "INACTIVE_SHIFT")
+
+        # The whole approval rolled back: nothing rostered, and the request is still open.
+        assert await roster_rows() == rosters_before
+        after = await client.get(f"/v1/regularizations/{request['id']}", headers=headers)
+        assert after.json()["data"]["status"] == "SUBMITTED"
+        assert after.json()["data"]["version"] == request["version"]
+
+        rejected = await client.post(
+            f"/v1/regularizations/{request['id']}/reject",
+            headers=review_headers,
+            json={"rejection_reason": "That shift is retired"},
+        )
+        assert rejected.status_code == 200, rejected.text
+    finally:
+        await _cleanup_regularization(company_id=company_id)
+        await _cleanup_attendance_day(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+        await _cleanup_scoped_users()
+
+
 async def test_on_duty_approval_produces_on_duty_status(
     client: AsyncClient, seeded_plan_catalogue: None
 ) -> None:

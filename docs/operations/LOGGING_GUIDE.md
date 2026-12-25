@@ -310,7 +310,7 @@ the `reference` field, so one search finds the whole story:
    other event from the same request or the Celery task it started.
 3. A failure on the user's *device* (a crashed screen, an unhandled promise rejection) arrives as a
    `client_error` event (`POST /v1/client-errors`, rate limited, no message text): `source`
-   (`web`/`mobile`), `error_class`, the top code locations in `frames`, `page_path`, and the
+   (`web`/`mobile`), `error_class`, the top `code_locations`, `page_path`, and the
    `reference`/`client_request_id` of the API call that failed, when there was one.
 
 Retention: `LOG_RETENTION_DAYS` (default 30) deletes rotated log files older than that; the

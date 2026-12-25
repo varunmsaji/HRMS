@@ -2,8 +2,10 @@
 
 Punches are append-only (WD-11), so every manual change already leaves a permanent row that says
 who made it and why: an HR-entered punch (`source = ADMIN`, from a single punch or a whole-day
-entry), a regularization applied by an approver (`source = REGULARIZATION`, which can *replace* a
-wrong punch via `supersedes_punch_id`), and an orphan punch HR dismissed (`punch_dismissal`).
+entry), a check-in taken without a face check because the face service was down (marked in
+`raw_payload`), a regularization applied by an approver (`source = REGULARIZATION`, which can
+*replace* a wrong punch via `supersedes_punch_id`), and an orphan punch HR dismissed
+(`punch_dismissal`).
 This module only reads those rows and puts names to the user ids; it writes nothing, and it does
 not read `audit_log` (which also holds IP and user agent — those stay there, for platform
 support, not for tenants).
@@ -17,13 +19,14 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from hrms.core.db.models.identity import User
 from hrms.modules.attendance.models import AttendanceRegularizationRequest, Punch, PunchDismissal
 from hrms.modules.attendance.muster_export import display_name
+from hrms.modules.attendance.schemas import FACE_OUTAGE_MARKER, is_face_outage_punch
 from hrms.modules.employee.models import Employee
 from hrms.shared.pagination import PageParams
 from hrms.shared.timezone import resolve_zoneinfo
@@ -33,11 +36,13 @@ CHANGE_SOURCES = ("ADMIN", "REGULARIZATION")
 _REGULARIZATION_REF = "regularization:"
 #: Who a change is attributed to when the account has no name at all (e.g. the company admin).
 _NEUTRAL = "Administrator"
+_OUTAGE_REASON = "The face check service was not working"
 
 
 class PunchChangeRead(BaseModel):
     #: The punch id for `ADDED`/`REPLACED`, the dismissal id for `DISMISSED`.
     id: UUID
+    #: `UNVERIFIED` — the employee's own check-in, taken without a face check during an outage.
     #: `ADDED` — a punch put in by hand; `REPLACED` — a wrong punch corrected; `DISMISSED` — an
     #: orphan punch HR ruled is not attendance.
     kind: str
@@ -117,7 +122,12 @@ class PunchChangeLogService:
         added_stmt = bounded(
             select(Punch, replaced.punch_time, replaced.direction)
             .outerjoin(replaced, replaced.id == Punch.supersedes_punch_id)
-            .where(Punch.source.in_(CHANGE_SOURCES))
+            .where(
+                or_(
+                    Punch.source.in_(CHANGE_SOURCES),
+                    Punch.raw_payload.contains(FACE_OUTAGE_MARKER),
+                )
+            )
         )
         dismissed_stmt = bounded(
             select(PunchDismissal, Punch).join(Punch, Punch.id == PunchDismissal.punch_id)
@@ -156,15 +166,22 @@ class PunchChangeLogService:
 
         entries: list[tuple[datetime, UUID, dict[str, Any]]] = []
         for punch, replaced_time, replaced_direction in added_rows:
+            unverified = is_face_outage_punch(punch)
             entries.append(
                 (
                     punch.created_at,
                     punch.id,
                     {
                         "id": punch.id,
-                        "kind": "REPLACED" if punch.supersedes_punch_id else "ADDED",
+                        "kind": (
+                            "UNVERIFIED"
+                            if unverified
+                            else "REPLACED"
+                            if punch.supersedes_punch_id
+                            else "ADDED"
+                        ),
                         "punch": punch,
-                        "reason": punch.reference,
+                        "reason": _OUTAGE_REASON if unverified else punch.reference,
                         "user_id": punch.recorded_by_user_id,
                         "at": punch.created_at,
                         "replaced_time": replaced_time,

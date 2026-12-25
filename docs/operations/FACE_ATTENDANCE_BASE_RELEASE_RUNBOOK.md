@@ -55,6 +55,7 @@ All in `apps/api/.env.example`; production values are set in the environment, ne
 | `FACE_LIVENESS_ENGINE` | `minifasnet` + `FACE_LIVENESS_MODEL_DIR=/app/models/liveness/minifasnet-v1`. With `disabled` (the default) face punching and enrollment are unavailable — that is the safe off switch |
 | `FACE_ENROLLMENT_PROVIDER_BUDGET_SECONDS` / `FACE_ENROLLMENT_LEASE_SECONDS` | defaults 120 / 240. Lease **must exceed** budget (boot validation) |
 | `FACE_PROVIDER_MAX_CONCURRENCY`, `FACE_PROVIDER_TIMEOUT_SECONDS`, `FACE_PROVIDER_CONNECT_TIMEOUT_SECONDS` | defaults 4 / 15 / 5. These are *our* bounds, not Face++ quotas. Set concurrency from the vendor's confirmed limit (§9) |
+| `FACE_OUTAGE_PUNCH_WINDOW_MINUTES` | default 10. How long after a Face++ service failure the employee may check in once without a face check. `0` turns it off; HR must then add the punch |
 | `FACE_*_REQUESTS_PER_MINUTE_PER_IP` | defaults 600 / 60 / 120. Flood ceilings per (tenant, IP), deliberately generous |
 | `TRUSTED_PROXY_HOSTS` | **Must list the reverse proxy** or every request appears to come from the proxy's address and shares one bucket. Left empty, forwarded headers are ignored (safe, but then the per-IP limit is per proxy) |
 | `FACE_*_RETENTION_DAYS`, `FACE_CLEANUP_DRY_RUN` | leave **unset / true**. No retention period is decided (§10). Do not turn destructive cleanup on |
@@ -187,8 +188,9 @@ the reservation is still its own.
 3. **Functional verification on staging** (real Face++ test account, test employees only): enroll →
    approve → face punch IN/OUT; reject; revoke; confirm the FaceSet disappears at Face++ within a
    few minutes of reject/revoke and the photo disappears from storage after approve/reject.
-4. **Failure drills:** make Face++ unreachable → punches return `FACE_PROVIDER_FAILED`, employees
-   are *not* locked out, and recover when it returns; stop the worker → deletions queue and then
+4. **Failure drills:** make Face++ unreachable → check-ins return `FACE_PROVIDER_OUTAGE`, the
+   app offers one check-in without a face check, that punch shows in Attendance Changes as "Punch
+   without face check", employees are *not* locked out, and face punching recovers when it returns; stop the worker → deletions queue and then
    drain.
 5. **Health checks:** `/health`; Beat heartbeat; `SELECT count(*) FROM face_external_deletion WHERE
    status='PENDING' AND next_attempt_at < now() - interval '15 minutes'` is 0.

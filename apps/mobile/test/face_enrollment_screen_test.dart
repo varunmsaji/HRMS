@@ -81,7 +81,7 @@ class _LauncherState extends State<_Launcher> {
       );
 }
 
-Future<void> _open(WidgetTester tester, _Repo repo) async {
+Future<void> _open(WidgetTester tester, _Repo repo, {bool withPhotos = true}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -90,7 +90,7 @@ Future<void> _open(WidgetTester tester, _Repo repo) async {
     child: MaterialApp(
       home: _Launcher(
         screen: FaceEnrollmentScreen(
-          debugInitialPhotos: _photos(),
+          debugInitialPhotos: withPhotos ? _photos() : null,
           confirmPollInterval: const Duration(seconds: 1),
           confirmTimeout: const Duration(seconds: 4),
         ),
@@ -116,6 +116,39 @@ Future<void> _submit(WidgetTester tester) async {
 }
 
 void main() {
+  FaceEnrollmentStatus openWindow(List<String>? recipients) => FaceEnrollmentStatus.fromJson({
+        'profile': null,
+        'open_window': {'expires_at': '2099-01-01T00:00:00Z'},
+        if (recipients != null) 'photo_recipients': recipients,
+      });
+
+  for (final (recipients, where, consent) in [
+    (['Microsoft Azure'], 'sent to Microsoft Azure, an outside company', 'being sent to Microsoft Azure.'),
+    (<String>[], 'not sent to an outside company', 'used to verify my attendance.'),
+    (null, 'may be sent to an outside face-checking company', 'being sent to an outside face-checking company.'),
+  ]) {
+    testWidgets('the consent page names who gets the photos: $recipients', (tester) async {
+      await _open(tester, _Repo(const [])..status = openWindow(recipients), withPhotos: false);
+      await tester.scrollUntilVisible(find.textContaining(where), 200, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('Start'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining(consent), findsOneWidget);
+    });
+  }
+
+  testWidgets('says that photos go to Face++, and cannot start until the employee agrees', (tester) async {
+    await _open(tester, _Repo(const [])..status = openWindow(['Face++']), withPhotos: false);
+    await tester.scrollUntilVisible(find.textContaining('sent to Face++, an outside company'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('Start'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('my face photos being sent to Face++'), findsOneWidget);
+
+    FilledButton start() => tester.widget<FilledButton>(find.ancestor(of: find.text('Start'), matching: find.bySubtype<FilledButton>()));
+    expect(start().onPressed, isNull);
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    expect(start().onPressed, isNotNull);
+  });
+
   testWidgets('review shows all five photos, each with its own Retake button', (tester) async {
     final semantics = tester.ensureSemantics();
     await _open(tester, _Repo([null]));

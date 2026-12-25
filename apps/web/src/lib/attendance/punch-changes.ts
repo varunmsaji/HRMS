@@ -10,6 +10,7 @@ const KIND_LABELS: Record<PunchChange["kind"], string> = {
   ADDED: "Punch added",
   REPLACED: "Punch corrected",
   DISMISSED: "Punch dismissed",
+  UNVERIFIED: "Punch without face check",
 };
 
 export function changeKindLabel(kind: PunchChange["kind"]): string {
@@ -34,6 +35,8 @@ export function describePunchChange(change: PunchChange, timezone: string): stri
     }
     case "DISMISSED":
       return `${who} dismissed the punch-${dir} at ${at}`;
+    case "UNVERIFIED":
+      return `${who} punched ${dir} without a face check at ${at}`;
     default:
       return `${who} added a punch-${dir} at ${at}`;
   }

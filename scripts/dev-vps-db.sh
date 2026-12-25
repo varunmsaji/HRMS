@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Run the API and web app on this machine against the VPS (testing) database.
+# Run the API and web app on this machine against a TEST server's database. Never production:
+# the script stops if the server's API uses the live database (hrms_prod).
 #
-# Usage:
-#   ./scripts/dev-vps-db.sh             # API + web
+# Usage (VPS_HOST is required; there is no default, so nobody reaches a server by accident):
+#   VPS_HOST=<test-server> ./scripts/dev-vps-db.sh   # API + web
 #   ./scripts/dev-vps-db.sh --api-only  # API only
 #   ./scripts/dev-vps-db.sh --worker    # also a local Celery worker + beat. It works on the VPS
 #                                       # database, so it sends real emails and runs scheduled jobs
 #                                       # alongside the VPS's own worker.
-#   npm run dev:vps                     # same as the first
+#   VPS_HOST=<test-server> npm run dev:vps           # same as the first
 #
 # What it does:
 #   1. Opens an SSH tunnel to the VPS: its HRMS Postgres container and its MinIO.
@@ -34,7 +35,7 @@ API_DIR="$ROOT/apps/api"
 WEB_DIR="$ROOT/apps/web"
 DEV_LOG_DIR="$ROOT/.dev-logs"
 
-VPS_HOST="${VPS_HOST:-147.93.103.147}"
+VPS_HOST="${VPS_HOST:-}"
 VPS_USER="${VPS_USER:-root}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/hostinger_hrms}"
 VPS_PG_CONTAINER="${VPS_PG_CONTAINER:-hrms-prod-postgres-1}"
@@ -114,6 +115,18 @@ check_ports() {
   if [[ "$API_ONLY" == false ]]; then
     port_free "$LOCAL_WEB_PORT" || die "Port $LOCAL_WEB_PORT is already in use on this machine."
   fi
+}
+
+# Runs before the tunnel opens and before any secret is read. Only the database name comes back.
+# An unreadable name stops the script too.
+refuse_production() {
+  log "Checking that $VPS_HOST is not production..."
+  local db
+  db="$(vps "docker exec $VPS_API_CONTAINER sh -c 'u=\${DATABASE_URL##*/}; echo \"\${u%%\\?*}\"'")" \
+    || die "Could not reach $VPS_HOST over SSH, or $VPS_API_CONTAINER is not running."
+  [[ -n "$db" ]] || die "Could not tell which database $VPS_API_CONTAINER uses, so not continuing."
+  [[ "$db" != "hrms_prod" ]] \
+    || die "$VPS_HOST runs the live database (hrms_prod). Local development must not use it."
 }
 
 start_tunnel() {
@@ -276,9 +289,11 @@ main() {
   require_cmd curl
   require_cmd docker
   [[ "$API_ONLY" == true ]] || { require_cmd node; require_cmd npm; }
+  [[ -n "$VPS_HOST" ]] || die "Set VPS_HOST to the test server, e.g. VPS_HOST=<address> npm run dev:vps"
   [[ -f "$SSH_KEY" ]] || die "SSH key not found: $SSH_KEY"
 
   check_ports
+  refuse_production
   start_tunnel
   load_vps_settings
   check_migrations

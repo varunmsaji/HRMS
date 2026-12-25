@@ -44,6 +44,8 @@ class _Ui implements PunchUi {
   @override
   Future<void> showPunchWarning(PunchWarning warning) async {}
   @override
+  Future<bool> offerPunchWithoutFace() async => false;
+  @override
   Future<FaceCaptureOutcome> captureFace(FaceLivenessSession session) async {
     captures++;
     return outcome();

@@ -66,6 +66,7 @@ from hrms.modules.attendance.exceptions import (
     FaceProfileNotPendingError,
     FaceProfilePendingApprovalError,
     FaceProviderFailedError,
+    FaceProviderOutageError,
     FacePunchAttemptsExceededError,
     FaceReviewPhotoNotFoundError,
     FaceSpoofSuspectedError,
@@ -90,6 +91,7 @@ from hrms.modules.attendance.face_verification import (
     FaceProviderMultipleFacesError,
     FaceProviderNoFaceError,
     FaceVerificationProvider,
+    photo_recipients,
 )
 from hrms.modules.attendance.geofence_service import GeofenceService
 from hrms.modules.attendance.liveness import (
@@ -101,6 +103,7 @@ from hrms.modules.attendance.liveness import (
 )
 from hrms.modules.attendance.models import EmployeeFaceProfile, FaceEnrollmentWindow
 from hrms.modules.attendance.repository import (
+    FACE_OUTAGE_KEY,
     FaceAttemptRepository,
     FaceEnrollmentAttemptRepository,
     FaceEnrollmentWindowRepository,
@@ -412,6 +415,7 @@ class FaceEnrollmentService:
             ),
             attempts_remaining=attempts_remaining,
             max_attempts=max_attempts,
+            photo_recipients=photo_recipients(self._settings),
         )
 
     async def get_review_photo(
@@ -1956,6 +1960,7 @@ class FacePunchService:
                 )
             except FaceProviderError as exc:
                 primary_ms += int((time.perf_counter() - verify_started) * 1000)
+                outage = {FACE_OUTAGE_KEY: direction} if exc.outage else {}
                 await self._record_rejection(
                     company_id,
                     employee_id,
@@ -1963,9 +1968,15 @@ class FacePunchService:
                     person_id=person_id,
                     liveness_score=assessment.live_score,
                     session_id=session_id,
-                    response=evidence(),
+                    response={**evidence(), **outage},
                 )
                 await observe_shadow("PROVIDER_ERROR", False, None, "PROVIDER_ERROR")
+                if (
+                    exc.outage
+                    and direction == "IN"
+                    and await self._outage_punch_available(company_id, employee_id)
+                ):
+                    raise FaceProviderOutageError() from exc
                 raise FaceProviderFailedError() from exc
             primary_ms += int((time.perf_counter() - verify_started) * 1000)
             checked.append(
@@ -2238,6 +2249,20 @@ class FacePunchService:
         return FacePunchRead(
             punch=punch, similarity=attempt.similarity, liveness_score=attempt.liveness_score
         )
+
+    async def _outage_punch_available(self, company_id: UUID, employee_id: UUID) -> bool:
+        window = self._settings.face_outage_punch_window_minutes
+        if window <= 0:
+            return False
+        # Its own transaction: the request's connection was released before the provider call.
+        async with session_scope(company_id=str(company_id)) as session:
+            attempt_id = await self._attempts.usable_outage(
+                session,
+                company_id=company_id,
+                employee_id=employee_id,
+                since=datetime.now(UTC) - timedelta(minutes=window),
+            )
+        return attempt_id is not None
 
     async def _enforce_attempt_limit(self, company_id: UUID, employee_id: UUID) -> None:
         window = self._settings.face_punch_attempt_window_minutes

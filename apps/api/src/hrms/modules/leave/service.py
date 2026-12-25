@@ -2081,6 +2081,16 @@ class LeaveAccrualService:
             employee_service=EmployeeService(self._session),
         )
 
+        # On probation at the leave-year start, by status or by date (as in monthly accrual), so a
+        # catch-up run a few days later decides the same as a run on the day itself.
+        employee = await EmployeeService(self._session).get_employee(company_id, employee_id)
+        on_probation = employee.status == "PROBATION" or (
+            await _probation_days_in_period(
+                self._session, company_id, employee_id, year_start, year_start
+            )
+            > 0
+        )
+
         for leave_type in accrual_types:
             found = await resolver.resolve_policy_assignment(
                 company_id,
@@ -2181,6 +2191,7 @@ class LeaveAccrualService:
                 version.accrual_frequency == "YEARLY"
                 and version.accrual_rate_per_cycle
                 and version.accrual_rate_per_cycle > 0
+                and (version.accrue_during_probation or not on_probation)
             ):
                 already_accrued = await self._ledger_repo.exists_for_cycle(
                     self._session,
@@ -3232,6 +3243,15 @@ class LeaveApplicationService:
         )
         if any(
             booked.get(d["date"], Decimal("0.00")) + d["fraction"] > d["cap"] for d in day_breakdown
+        ):
+            raise LeaveApplicationOverlapError()
+        # The same half twice adds up to one day, so the total above lets it through.
+        if body.half_day is not None and await self._repo.has_active_half_day(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            on=body.start_date,
+            half=body.half_day,
         ):
             raise LeaveApplicationOverlapError()
 

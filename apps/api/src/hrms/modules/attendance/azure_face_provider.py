@@ -135,6 +135,7 @@ class AzureFaceVerificationProvider:
         client, gate = self._pooled()
         for attempt in range(_MAX_RATE_LIMIT_RETRIES + 1):
             started = time.perf_counter()
+            response: httpx.Response | None = None
             try:
                 async with gate:
                     response = await client.request(
@@ -160,7 +161,11 @@ class AzureFaceVerificationProvider:
                     operation=operation,
                     error_type=type(exc).__name__,
                 )
-                raise FaceProviderError(f"Face provider {operation} request failed.") from exc
+                # No answer at all, or a server-side failure page (see `FaceProviderError.outage`).
+                raise FaceProviderError(
+                    f"Face provider {operation} request failed.",
+                    outage=response is None or response.status_code >= 500,
+                ) from exc
             safe_observe(DEPENDENCY_DURATION, time.perf_counter() - started, "face_provider")
             safe_count(DEPENDENCY_CALLS, "face_provider", "success")
             if response.status_code == 429 and attempt < _MAX_RATE_LIMIT_RETRIES:
@@ -182,7 +187,12 @@ class AzureFaceVerificationProvider:
             status_code=status,
             error_code=_error_code(body),
         )
-        return FaceProviderError(f"Face provider {operation} request failed.")
+        return FaceProviderError(
+            f"Face provider {operation} request failed.",
+            # Key or account refused, call limit used up (after the retries), or Azure's own
+            # failure. Any other 4xx could have been caused by the picture.
+            outage=status in (401, 403, 429) or status >= 500,
+        )
 
     def _unrecognised(self, operation: str) -> FaceProviderError:
         safe_count(DEPENDENCY_ERRORS, "face_provider", "unrecognised_response")

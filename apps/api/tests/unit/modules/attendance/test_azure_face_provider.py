@@ -135,3 +135,38 @@ async def test_rate_limit_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_delete_person_tolerates_already_gone() -> None:
     gone = {"error": {"code": "PersonNotFound"}}
     await _provider(lambda r: httpx.Response(404, json=gone)).delete_person(person_id=_PERSON)
+
+
+@pytest.mark.parametrize(
+    ("reply", "outage"),
+    [
+        (httpx.Response(401, json={}), True),
+        (httpx.Response(403, json={"error": {"code": "QuotaExceeded"}}), True),
+        (httpx.Response(429, json={}), True),
+        (httpx.Response(500, json={}), True),
+        (httpx.Response(502, text="<html>bad gateway</html>"), True),
+        # Anything the submitted picture could cause is never an outage.
+        (httpx.Response(400, json={"error": {"code": "BadArgument"}}), False),
+        (httpx.Response(413, text="<html>too large</html>"), False),
+        (httpx.Response(200, json={"unexpected": True}), False),
+    ],
+)
+async def test_only_service_failures_count_as_an_outage(
+    reply: httpx.Response, outage: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_sleep(_s: float) -> None: ...
+
+    monkeypatch.setattr("hrms.modules.attendance.azure_face_provider.asyncio.sleep", no_sleep)
+    provider = _provider(lambda _r: httpx.Response(reply.status_code, content=reply.content))
+    with pytest.raises(FaceProviderError) as caught:
+        await provider.verify(person_id=_PERSON, image=b"x", content_type="image/jpeg")
+    assert caught.value.outage is outage
+
+
+async def test_an_unreachable_service_is_an_outage() -> None:
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("no answer")
+
+    with pytest.raises(FaceProviderError) as caught:
+        await _provider(refuse).verify(person_id=_PERSON, image=b"x", content_type="image/jpeg")
+    assert caught.value.outage is True

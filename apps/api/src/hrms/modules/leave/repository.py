@@ -828,6 +828,34 @@ class LeaveApplicationRepository:
         )
         return {row[0]: Decimal(row[1]) for row in (await session.execute(stmt)).all()}
 
+    async def has_active_half_day(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        employee_id: UUID,
+        on: date,
+        half: str,
+    ) -> bool:
+        """Whether an active (`SUBMITTED` or `APPROVED`) application of ANY leave type already
+        books this half of the day: nobody can be on two leaves in the same half."""
+        stmt = (
+            select(LeaveApplicationDay.id)
+            .join(
+                LeaveApplication,
+                LeaveApplication.id == LeaveApplicationDay.leave_application_id,
+            )
+            .where(
+                LeaveApplication.company_id == company_id,
+                LeaveApplication.employee_id == employee_id,
+                LeaveApplication.status.in_(("SUBMITTED", "APPROVED")),
+                LeaveApplicationDay.calendar_date == on,
+                LeaveApplicationDay.half == half,
+            )
+            .limit(1)
+        )
+        return (await session.execute(stmt)).first() is not None
+
     async def list_active_overlapping_other_types(
         self,
         session: AsyncSession,

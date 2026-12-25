@@ -30,6 +30,12 @@ describe("describePunchChange", () => {
     expect(describePunchChange(change(), "UTC")).toMatch(/^Asha Rao added a punch-out at .*Aug.*2026.*6:00 pm UTC$/);
   });
 
+  it("names a check-in taken without a face check", () => {
+    const unverified = change({ kind: "UNVERIFIED", source: "WEB", direction: "IN" });
+    expect(changeKindLabel("UNVERIFIED")).toBe("Punch without face check");
+    expect(describePunchChange(unverified, "UTC")).toMatch(/^Asha Rao punched in without a face check at /);
+  });
+
   it("shows the wrong time a correction replaced", () => {
     const text = describePunchChange(
       change({ kind: "REPLACED", direction: "IN", punch_time: "2026-08-10T09:00:00Z", replaced_punch_time: "2026-08-10T10:30:00Z" }),

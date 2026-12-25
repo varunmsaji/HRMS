@@ -306,6 +306,9 @@ class Settings(BaseSettings):
     # Failed face punches allowed per employee within the window before further tries get a 429.
     face_punch_max_failed_attempts: int = Field(default=5, ge=1)
     face_punch_attempt_window_minutes: int = Field(default=10, ge=1)
+    # When the face provider's own service fails, how long the enrolled employee may check in once
+    # without a face check. The punch is marked for HR. 0 turns this off (HR must add the punch).
+    face_outage_punch_window_minutes: int = Field(default=10, ge=0, le=60)
     # How long an HR-opened self-enrollment window stays usable.
     face_enrollment_window_hours: int = Field(default=48, ge=1)
     # Turned-head captures score lower than straight-on ones; each must still clear this against

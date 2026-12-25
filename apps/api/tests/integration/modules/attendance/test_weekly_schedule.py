@@ -705,3 +705,105 @@ async def test_approving_a_swap_is_refused_when_a_draft_roster_row_is_in_the_way
         await _drop_link_users(link_users)
         await _cleanup_attendance_day(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)
+
+
+async def _deactivate_shift(client: AsyncClient, headers: dict[str, str], shift_id: str) -> None:
+    current = await client.get(f"/v1/shifts/{shift_id}", headers=headers)
+    response = await client.delete(
+        f"/v1/shifts/{shift_id}",
+        headers={**headers, "If-Match": str(current.json()["data"]["version"])},
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_a_draft_cannot_be_published_once_its_shift_is_deactivated(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """The shift was checked when the draft was saved, but not when it went live."""
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        wired = await _build_wired_employee(client, headers)
+        night = await _create_night_shift(client, headers)
+        day = (date.today() + timedelta(days=5)).isoformat()
+        draft = await client.post(
+            "/v1/rosters",
+            headers=headers,
+            json={
+                "employee_id": wired["employee"]["id"],
+                "roster_date": day,
+                "shift_id": night["id"],
+            },
+        )
+        assert draft.status_code == 201, draft.text
+        roster_url = f"/v1/rosters/{draft.json()['data']['id']}"
+        await _deactivate_shift(client, headers, night["id"])
+
+        refused = await client.post(
+            f"{roster_url}/publish", headers={**headers, "If-Match": "1"}, json={}
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"]["code"] == "INACTIVE_SHIFT"
+
+        # Still a draft, and it goes live once it is moved to a usable shift.
+        moved = await client.patch(
+            roster_url,
+            headers={**headers, "If-Match": "1"},
+            json={"shift_id": wired["shift"]["id"]},
+        )
+        assert moved.status_code == 200, moved.text
+        assert moved.json()["data"]["status"] == "DRAFT"
+        published = await client.post(
+            f"{roster_url}/publish",
+            headers={**headers, "If-Match": str(moved.json()["data"]["version"])},
+            json={},
+        )
+        assert published.status_code == 200, published.text
+    finally:
+        await _cleanup_attendance_day(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+async def test_a_swap_cannot_be_approved_once_one_of_its_shifts_is_deactivated(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        day = (date.today() + timedelta(days=20)).isoformat()
+        a_id, b_id = await _two_on_different_shifts(client, headers, day)
+        created = await client.post(
+            "/v1/rosters/swap-requests",
+            headers=headers,
+            json={
+                "requester_employee_id": a_id,
+                "counterpart_employee_id": b_id,
+                "swap_date": day,
+                "counterpart_consented": True,
+            },
+        )
+        assert created.status_code == 201, created.text
+        swap = created.json()["data"]
+        await _deactivate_shift(client, headers, swap["counterpart"]["shift_id"])
+
+        async def rostered() -> dict[str, str]:
+            rows = await client.get(
+                "/v1/rosters", headers=headers, params={"date_from": day, "date_to": day}
+            )
+            return {r["employee_id"]: r["shift_id"] for r in rows.json()["data"]}
+
+        before = await rostered()
+        assert set(before) == {a_id, b_id}
+        refused = await client.post(
+            f"/v1/rosters/swap-requests/{swap['id']}/approve", headers=headers, json={}
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"]["code"] == "INACTIVE_SHIFT"
+        assert await rostered() == before
+
+        # The request is still open, so it can be declined.
+        declined = await client.post(
+            f"/v1/rosters/swap-requests/{swap['id']}/decline", headers=headers, json={}
+        )
+        assert declined.status_code == 200, declined.text
+    finally:
+        await _cleanup_attendance_day(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)

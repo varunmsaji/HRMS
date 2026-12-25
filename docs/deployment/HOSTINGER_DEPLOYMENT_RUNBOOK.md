@@ -1,5 +1,7 @@
 # Hostinger Deployment Runbook (proposed; supplements `PRODUCTION_DEPLOYMENT.md`)
 
+> **Proposal from before launch, never executed.** To release, use [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md).
+
 Nothing here has been executed. Existing, previously exercised steps live in `docs/deployment/PRODUCTION_DEPLOYMENT.md`; this runbook adds the gates identified by the audit. `$` = on the VPS as the `deploy` user.
 
 ## A. One-time provisioning

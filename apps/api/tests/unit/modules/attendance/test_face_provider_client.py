@@ -19,6 +19,7 @@ from hrms.modules.attendance.face_verification import (
     FaceProviderError,
     close_face_verification_providers,
     get_face_verification_provider,
+    photo_recipients,
 )
 
 
@@ -157,6 +158,49 @@ async def test_http_error_statuses_with_error_bodies_are_provider_errors() -> No
     await provider.aclose()
 
 
+@pytest.mark.parametrize(
+    ("reply", "outage"),
+    [
+        (httpx.Response(401, json={"error_message": "AUTHENTICATION_ERROR"}), True),
+        (httpx.Response(403, json={"error_message": "AUTHORIZATION_ERROR:Denied"}), True),
+        (httpx.Response(403, json={"error_message": "MONTHLY_QUOTA_EXCEEDED"}), True),
+        (httpx.Response(500, json={"error_message": "INTERNAL_ERROR"}), True),
+        (httpx.Response(502, text="<html>bad gateway</html>"), True),
+        # Anything the submitted picture could cause is never an outage.
+        (httpx.Response(413, text="<html>too large</html>"), False),
+        (httpx.Response(400, json={"error_message": "IMAGE_ERROR_UNSUPPORTED_FORMAT: x"}), False),
+        (httpx.Response(400, json={"error_message": "INVALID_IMAGE_SIZE: image_file"}), False),
+        (httpx.Response(400, json={"error_message": "IMAGE_LIMIT_EXCEEDED"}), False),
+        (httpx.Response(400, json={"error_message": "SOMETHING_NEW"}), False),
+        (httpx.Response(200, json={"unexpected": True}), False),
+    ],
+)
+async def test_only_service_failures_count_as_an_outage(
+    reply: httpx.Response, outage: bool
+) -> None:
+    provider = FaceppFaceVerificationProvider(
+        _settings(),
+        transport=httpx.MockTransport(
+            lambda _r: httpx.Response(reply.status_code, content=reply.content)
+        ),
+    )
+    with pytest.raises(FaceProviderError) as caught:
+        await provider.verify(person_id=_PERSON, image=b"x", content_type="image/jpeg")
+    await provider.aclose()
+    assert caught.value.outage is outage
+
+
+async def test_an_unreachable_provider_is_an_outage() -> None:
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("no answer")
+
+    provider = FaceppFaceVerificationProvider(_settings(), transport=httpx.MockTransport(refuse))
+    with pytest.raises(FaceProviderError) as caught:
+        await provider.verify(person_id=_PERSON, image=b"x", content_type="image/jpeg")
+    await provider.aclose()
+    assert caught.value.outage is True
+
+
 async def test_factory_shares_one_provider_per_configuration_and_shutdown_closes_it() -> None:
     settings = _settings()
     first = get_face_verification_provider(settings)
@@ -226,3 +270,28 @@ async def test_provider_calls_are_measured_and_timeouts_are_a_distinct_category(
     assert sample("hrms_dependency_call_duration_seconds_count", dependency="face_provider") >= 2
     exposition = generate_latest(REGISTRY).decode()
     assert _API_KEY not in exposition and _API_SECRET not in exposition
+
+
+@pytest.mark.parametrize(
+    ("primary", "shadow", "expected"),
+    [
+        ("facepp", None, ["Face++"]),
+        ("azure", None, ["Microsoft Azure"]),
+        ("compreface", None, []),
+        ("opensource", None, []),
+        ("facepp", "opensource", ["Face++"]),
+        # The comparison engine may see punch photos too, so the employee is told.
+        ("opensource", "facepp", ["Face++"]),
+    ],
+)
+def test_photo_recipients_name_every_outside_company(
+    primary: str, shadow: str | None, expected: list[str]
+) -> None:
+    settings = _settings().model_copy(
+        update={
+            "face_verification_provider": primary,
+            "face_provider_comparison_enabled": shadow is not None,
+            "face_verification_shadow_provider": shadow or "facepp",
+        }
+    )
+    assert photo_recipients(settings) == expected

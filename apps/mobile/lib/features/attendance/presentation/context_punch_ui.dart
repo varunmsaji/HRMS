@@ -11,6 +11,21 @@ import 'face_punch_card.dart';
 import 'punch_warning_card.dart';
 import 'punch_location_flow.dart';
 
+/// "Face check not working" dialog; true = punch in without it.
+Future<bool> showPunchWithoutFaceDialog(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Face check is not working'),
+        content: const Text('The face check service is down right now. You can punch in without it this time. HR will see that your face was not checked.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Punch in without face')),
+        ],
+      ),
+    ) ??
+    false;
+
 /// [PunchUi] backed by a widget's `BuildContext`: the dialogs, camera route and snackbars the
 /// punch flows used to open inline.
 class ContextPunchUi implements PunchUi {
@@ -45,6 +60,9 @@ class ContextPunchUi implements PunchUi {
 
   @override
   Future<void> showPunchWarning(PunchWarning warning) => showPunchWarningCard(context, warning);
+
+  @override
+  Future<bool> offerPunchWithoutFace() => showPunchWithoutFaceDialog(context);
 
   @override
   Future<FaceCaptureOutcome> captureFace(FaceLivenessSession session) => ref.read(faceLivenessCaptureProvider)(context, session);

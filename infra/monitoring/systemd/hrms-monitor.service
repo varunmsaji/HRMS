@@ -9,8 +9,11 @@ OnFailure=hrms-alert@%n.service
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/hrms
-Environment=HRMS_COMPOSE_CMD="docker compose -f docker-compose.vps.yml"
+Environment=HRMS_COMPOSE_CMD="docker compose -f docker-compose.prod.yml"
 Environment=BACKUP_ROOT=/var/backups/hrms
+# Optional (root, 600): HRMS_MONITOR_PING_URL=<address of an outside "expected ping" service>, and
+# any HRMS_* limit of the script.
+EnvironmentFile=-/etc/hrms-alerts/monitor.env
 Environment=HRMS_ALERT_COMMAND=/opt/hrms/infra/monitoring/hrms_notify_email.py
 ExecStart=/opt/hrms/infra/monitoring/hrms_monitor.sh
 SuccessExitStatus=1

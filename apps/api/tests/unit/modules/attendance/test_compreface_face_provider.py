@@ -221,3 +221,39 @@ async def test_delete_person_tolerates_already_gone() -> None:
 async def test_delete_person_surfaces_other_failures() -> None:
     with pytest.raises(FaceProviderError):
         await _provider(lambda r: httpx.Response(500, json={})).delete_person(person_id=_SUBJECT)
+
+
+@pytest.mark.parametrize(
+    ("reply", "outage"),
+    [
+        (httpx.Response(401, json={"code": 5}), True),
+        (httpx.Response(503, text="<html>unavailable</html>"), True),
+        # Anything the submitted picture could cause is never an outage, a plain 500 included.
+        (httpx.Response(500, json={"code": 0}), False),
+        (httpx.Response(400, json={"code": 26}), False),
+        (httpx.Response(413, text="<html>too large</html>"), False),
+        (httpx.Response(200, json={"unexpected": True}), False),
+    ],
+)
+async def test_only_service_failures_count_as_an_outage(
+    reply: httpx.Response, outage: bool
+) -> None:
+    """The stored examples are listed first, so the reply under test is the one to the picture."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return _examples(_SUBJECT)
+        return httpx.Response(reply.status_code, content=reply.content)
+
+    with pytest.raises(FaceProviderError) as caught:
+        await _provider(handler).verify(person_id=_SUBJECT, image=b"x", content_type="image/jpeg")
+    assert caught.value.outage is outage
+
+
+async def test_an_unreachable_service_is_an_outage() -> None:
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(FaceProviderError) as caught:
+        await _provider(refuse).verify(person_id=_SUBJECT, image=b"x", content_type="image/jpeg")
+    assert caught.value.outage is True

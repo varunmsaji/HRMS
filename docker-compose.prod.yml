@@ -131,6 +131,10 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
+      # Bundles the open-source face models (checked by SHA-256 at build time). `migrate` below sets
+      # the same value because both build the same image tag.
+      args:
+        FACE_OS_ASSETS: "true"
     image: hrms-api:${IMAGE_TAG:-latest}
     restart: unless-stopped
     env_file:
@@ -163,6 +167,8 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
+      args:
+        FACE_OS_ASSETS: "true"
     image: hrms-api:${IMAGE_TAG:-latest}
     env_file:
       - apps/api/env/.env.production

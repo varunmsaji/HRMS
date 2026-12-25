@@ -18,6 +18,13 @@ from tests.integration.modules.leave.test_leave_accrual import (
     _run_accrual,
     _teardown,
 )
+from tests.integration.modules.leave.test_leave_application import (
+    _setup_leave_policy,
+)
+from tests.integration.modules.leave.test_leave_application import (
+    _teardown as _teardown_leave,
+)
+from tests.integration.modules.leave.test_leave_year import _run_year_end, _teardown_year_setting
 from tests.integration.modules.organisation.test_registration_flow import _cleanup
 
 from hrms.core.db.session import get_session_factory, set_rls_company_id
@@ -162,4 +169,49 @@ async def test_confirmation_records_the_end_of_probation(
         assert await _probation_end(client, headers, employee["id"]) == expected
     finally:
         await _teardown(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.parametrize(
+    ("accrue_during_probation", "confirmed", "probation_end", "balance"),
+    [
+        (False, False, "2026-03-31", None),
+        # Confirmed before a catch-up run, but on probation when the leave year started.
+        (False, True, "2026-01-02", None),
+        # Probation was over by the start of the leave year.
+        (False, True, "2025-12-31", "12.00"),
+        # The policy accrues during probation, as before.
+        (True, False, "2026-03-31", "12.00"),
+    ],
+)
+async def test_yearly_accrual_follows_the_probation_switch(
+    client: AsyncClient,
+    seeded_plan_catalogue: None,
+    accrue_during_probation: bool,
+    confirmed: bool,
+    probation_end: str,
+    balance: str | None,
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        employee = await _hire(client, headers, probation_end_date=probation_end)
+        if confirmed:
+            await _confirm(client, headers, employee["id"])
+        leave_type = await _create_leave_type(client, headers)
+        await _setup_leave_policy(
+            client,
+            headers,
+            leave_type_id=leave_type["id"],
+            accrual_frequency="YEARLY",
+            accrual_rate_per_cycle="12.00",
+            accrue_during_probation=accrue_during_probation,
+        )
+
+        written = await _run_year_end(company_id, as_of=date(2026, 1, 1))
+        assert written == (0 if balance is None else 1)
+        if balance is not None:
+            assert await _get_balance(client, headers, employee["id"]) == balance
+    finally:
+        await _teardown_year_setting(company_id=company_id)
+        await _teardown_leave(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)

@@ -2763,6 +2763,19 @@ class FaceProfileRepository:
 INFRASTRUCTURE_FAILURE_DECISIONS = ("PROVIDER_ERROR", "LIVENESS_ERROR")
 
 
+#: Set on a PROVIDER_ERROR attempt's `provider_response` when the provider's service failed.
+FACE_OUTAGE_KEY = "provider_outage"
+
+#: Outcomes suggesting the person at the phone is not the employee. One of these shortly before
+#: an outage keeps the face check mandatory.
+FACE_SUSPICIOUS_DECISIONS = (
+    "NO_MATCH",
+    "IDENTITY_INCONSISTENT",
+    "SPOOF_SUSPECTED",
+    "CAPTURE_REPLAYED",
+)
+
+
 class FaceAttemptRepository:
     async def insert(
         self, session: AsyncSession, *, data: dict[str, Any]
@@ -2802,6 +2815,44 @@ class FaceAttemptRepository:
             FaceVerificationAttempt.created_at >= since,
         )
         return int((await session.execute(stmt)).scalar_one())
+
+    async def usable_outage(
+        self, session: AsyncSession, *, company_id: UUID, employee_id: UUID, since: datetime
+    ) -> UUID | None:
+        """The attempt that lets this employee check in once without a face check, or None: the
+        provider's service failed on a check-in since `since`, nothing suspicious happened in the
+        same period, and no punch has been recorded after it (so one outage allows one punch)."""
+        recent = (
+            FaceVerificationAttempt.company_id == company_id,
+            FaceVerificationAttempt.employee_id == employee_id,
+            FaceVerificationAttempt.created_at >= since,
+        )
+        suspicious = select(FaceVerificationAttempt.id).where(
+            *recent, FaceVerificationAttempt.decision.in_(FACE_SUSPICIOUS_DECISIONS)
+        )
+        if (await session.execute(suspicious.limit(1))).first() is not None:
+            return None
+        punched_after = (
+            select(Punch.id)
+            .where(
+                Punch.company_id == company_id,
+                Punch.employee_id == employee_id,
+                Punch.created_at >= FaceVerificationAttempt.created_at,
+            )
+            .exists()
+        )
+        outage = (
+            select(FaceVerificationAttempt.id)
+            .where(
+                *recent,
+                FaceVerificationAttempt.decision == "PROVIDER_ERROR",
+                FaceVerificationAttempt.provider_response[FACE_OUTAGE_KEY].astext == "IN",
+                ~punched_after,
+            )
+            .order_by(FaceVerificationAttempt.created_at.desc())
+            .limit(1)
+        )
+        return (await session.execute(outage)).scalar_one_or_none()
 
 
 class FaceEnrollmentWindowRepository:

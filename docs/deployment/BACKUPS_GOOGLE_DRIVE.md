@@ -1,12 +1,19 @@
 # HRMS backups to Google Drive
 
-Encrypted, hourly, offsite backups for the Hostinger VPS. Script: `infra/backup/hrms_backup.sh`. Units: `infra/backup/systemd/`. This replaces `pg_backup.sh`/`minio_backup.sh` on the VPS. Those scripts dump only `$POSTGRES_DB` (`hrms_prod`), not `hrms_demo`, which the app actually runs on.
+Encrypted, hourly, offsite backups for the Hostinger VPS. Script: `infra/backup/hrms_backup.sh`. Units: `infra/backup/systemd/`. This replaces `pg_backup.sh`/`minio_backup.sh` for scheduled backups.
+
+Production moved to a new server on 2026-12-07 and uses the database `hrms_prod`. **Always check which server a backup came from.** Each server has its own Drive folder, because retention deletes old files in a folder whichever server wrote them:
+
+| Server | Drive folder |
+|---|---|
+| Live (`ssh hrms-live`, see [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md)) | `HRMS-Backups-Live/` |
+| Old, not production | `HRMS-Backups/` |
 
 ## What runs
 
 | When | What |
 |---|---|
-| Every hour at :15 UTC | `pg_dumpall --globals-only` + `pg_dump -Fc` of every DB in `BACKUP_DATABASES`, each checked with `pg_restore --list`; manifest of row counts and alembic head; `tar \| age` encrypted; uploaded to `HRMS-Backups/hourly/` |
+| Every hour at :15 UTC | `pg_dumpall --globals-only` + `pg_dump -Fc` of every DB in `BACKUP_DATABASES`, each checked with `pg_restore --list`; manifest of row counts and alembic head; `tar \| age` encrypted; uploaded to `HRMS-Backups-Live/hourly/` |
 | First run after 00:00 UTC (05:30 IST) | The hourly backup above, plus: a restore test of every dump into a throwaway, network-less container with row counts and alembic head compared; an encrypted copy of the MinIO volume; the compose and app env files (they hold `PII_MASTER_KEY`). Copied to `daily/`, on Sundays also `weekly/`, on the 1st `monthly/`, on 1 Jan `yearly/` |
 
 Retention:
@@ -33,7 +40,7 @@ Files Drive deletes go to its trash and stay recoverable for 30 days.
 1. On the owner's computer: `sudo apt install age rclone`, then `age-keygen -o ~/hrms-backup-age.key`. Keep the file in the password manager. Put the printed `age1…` public key on the server in `/etc/hrms-backup/age-recipients.txt` (mode 600).
 2. Connect Drive with the `drive.file` scope. The owner's laptop has rclone 1.53, which cannot pass a scope to `rclone authorize`, so run the authorisation on the server (1.60) through an SSH tunnel:
    ```bash
-   ssh -t -L 53682:127.0.0.1:53682 -i ~/.ssh/hostinger_hrms root@147.93.103.147 \
+   ssh -t -L 53682:127.0.0.1:53682 hrms-live \
      rclone authorize drive eyJzY29wZSI6ImRyaXZlLmZpbGUifQ --auth-no-open-browser
    ```
    The last argument is unpadded URL-safe base64 of `{"scope":"drive.file"}`. Open the printed `http://127.0.0.1:53682/auth?...` link in the laptop browser and sign in. The consent screen must offer access only to files rclone creates. Then write `/root/.config/rclone/rclone.conf` (600) on the server:
@@ -43,10 +50,11 @@ Files Drive deletes go to its trash and stay recoverable for 30 days.
    scope = drive.file
    token = <the "token" value: base64-decode the blob rclone prints, then take its "token" field>
    ```
-   Don't paste the token into chats or tickets. Check with `rclone about hrms-gdrive:`.
-3. `cp infra/backup/systemd/hrms-backup.env.example /etc/hrms-backup/hrms-backup.env` (already done), edit if needed.
+   Don't paste the token into chats or tickets. Check with `sudo rclone about hrms-gdrive:`.
+3. Copy `infra/backup/systemd/hrms-backup.env.example` to `/etc/hrms-backup/hrms-backup.env` (600) and check every value. Copy `hrms-backup.service`, `hrms-backup.timer` and `infra/monitoring/systemd/hrms-alert@.service` to `/etc/systemd/system/`, then run `systemctl daemon-reload`.
 4. First run: `systemctl start hrms-backup.service`. It is a daily run automatically, because no daily file exists yet today. Watch it with `journalctl -fu hrms-backup`.
-5. `systemctl enable --now hrms-backup.timer`.
+5. Decrypt one uploaded file on the owner's computer ("Restoring" below) before relying on the backups.
+6. `systemctl enable --now hrms-backup.timer`.
 
 ## Checking
 
@@ -54,7 +62,7 @@ Files Drive deletes go to its trash and stay recoverable for 30 days.
 systemctl list-timers hrms-backup.timer
 tail -5 /var/backups/hrms/postgres/backup.log      # SUCCESS / FAILED lines, read by hrms_monitor.sh
 journalctl -u hrms-backup --since today
-rclone lsl hrms-gdrive:HRMS-Backups/daily/postgres/
+rclone lsl hrms-gdrive:HRMS-Backups-Live/daily/postgres/
 ```
 
 ## Restoring
@@ -62,7 +70,7 @@ rclone lsl hrms-gdrive:HRMS-Backups/daily/postgres/
 On a machine that holds the private key:
 
 ```bash
-rclone copy hrms-gdrive:HRMS-Backups/daily/postgres/hrms_<TS>_daily.tar.age .     # or download from drive.google.com
+rclone copy hrms-gdrive:HRMS-Backups-Live/daily/postgres/hrms_<TS>_daily.tar.age .     # or download from drive.google.com
 sha256sum -c hrms_<TS>_daily.tar.age.sha256
 mkdir restore && age -d -i ~/hrms-backup-age.key hrms_<TS>_daily.tar.age | tar -C restore -xf -
 cat restore/manifest.txt
@@ -94,10 +102,10 @@ MinIO: `age -d -i key minio_<TS>_daily.tar.age | tar -C <empty minio data dir> -
   - 5xx responses, task failures and other error events in the logs;
   - backup age (over 26 h counts as failed).
 
-  Failing checks are emailed. The same set is not re-sent for 6 h (`ALERT_REPEAT_HOURS`). No "recovered" mail is sent.
+  Failures are emailed with the error, page and `ERR-` reference. The same problem is not re-sent for 6 h (`ALERT_REPEAT_HOURS`); a different one is. Details: `docs/operations/ALERTS_AND_RUNBOOKS.md` §1.
 - Test: `/opt/hrms/infra/monitoring/hrms_notify_email.py --test`.
 
-## Host hardening (10 Nov 2026)
+## Host hardening (10 Nov 2026, old server only)
 
 Backups of the changed files are in `/opt/hrms-backups/hardening-20261110-133323/`.
 - SSH: `/etc/ssh/sshd_config.d/00-hrms-hardening.conf` turns off password and keyboard-interactive login and X11 forwarding, and sets root to key-only and a 30 s login grace. Rollback: delete the file, `systemctl reload ssh`. If you are ever locked out, use the hPanel browser console.
@@ -109,4 +117,5 @@ Backups of the changed files are in `/opt/hrms-backups/hardening-20261110-133323
 
 | Date | Change |
 |---|---|
+| 2026-12-24 | Guide, defaults and Drive folder changed for the new production server. |
 | 2026-11-10 | Script, units and Drive destination added. `hrms_app` UPDATE/DELETE/TRUNCATE revoked on the six append-only tables in `hrms_demo` and `hrms_prod` (`mkdemo.sh`'s blanket GRANT had re-opened them). |

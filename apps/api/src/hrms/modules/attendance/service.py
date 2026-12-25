@@ -137,6 +137,7 @@ from hrms.modules.attendance.repository import (
     AttendanceRegularizationRequestedPunchRepository,
     AttendanceRegularizationRequestRepository,
     CompOffFactRow,
+    FaceAttemptRepository,
     FaceProfileRepository,
     LeaveDayProjectionRepository,
     OvertimeActionRepository,
@@ -217,6 +218,8 @@ from hrms.modules.attendance.schemas import (
     build_regularization_policy_update_values,
     build_regularization_policy_version_update_values,
     build_shift_roster_update_values,
+    face_outage_payload,
+    is_face_outage_punch,
     late_penalty_problem,
     leave_day_projection_to_audit_dict,
     leave_day_projection_to_read,
@@ -2403,11 +2406,17 @@ async def _ensure_shift_in_company(
 
 
 async def _ensure_shift_usable_on(
-    session: AsyncSession, company_id: UUID, shift_id: UUID | None, on: date
+    session: AsyncSession,
+    company_id: UUID,
+    shift_id: UUID | None,
+    on: date,
+    *,
+    field: str = "shift_id",
 ) -> None:
     """SH-18 - a roster row may only name an active shift of this company that has a published
     version covering the roster date. Before, an inactive shift or one with no version that day
-    was accepted and the day calculated as a configuration error."""
+    was accepted and the day calculated as a configuration error. A shift correction writes a
+    roster row when it is approved, so it follows the same rule (`field="requested_shift_id"`)."""
     if shift_id is None:
         return
     from hrms.modules.attendance.exceptions import RosterShiftNotUsableError
@@ -2417,12 +2426,16 @@ async def _ensure_shift_usable_on(
     organisation = OrganisationService(session)
     shift = await organisation.get_shift(company_id, shift_id)
     if not shift.is_active:
-        raise RosterShiftNotUsableError("INACTIVE_SHIFT", "This shift is no longer active")
+        raise RosterShiftNotUsableError(
+            "INACTIVE_SHIFT", "This shift is no longer active", field=field
+        )
     try:
         await organisation.resolve_shift_version_as_of(company_id, shift_id, on)
     except ShiftVersionNotFoundForDateError as exc:
         raise RosterShiftNotUsableError(
-            "SHIFT_NOT_SCHEDULED_ON_DATE", "The shift has no published version on this date"
+            "SHIFT_NOT_SCHEDULED_ON_DATE",
+            "The shift has no published version on this date",
+            field=field,
         ) from exc
 
 
@@ -2819,6 +2832,10 @@ class ShiftRosterService:
         before_read = shift_roster_to_read(row)
         if before_read.status == "PUBLISHED":
             return before_read
+        # Checked again here, not only when the draft was saved: the shift can be deactivated while
+        # the draft waits. A day off runs on no shift, so its shift does not matter.
+        if not row.is_week_off_override:
+            await _ensure_shift_usable_on(self._session, company_id, row.shift_id, row.roster_date)
 
         now = datetime.now(UTC)
         updated = await self._repo.update(
@@ -3094,11 +3111,13 @@ class PunchService:
         # (review finding on PR 61). It is re-entrant: a day entry already holds it for each of its
         # employees and takes it again here for free. Taken before anything else in this method.
         await _lock_manual_day(self._session, company_id, employee_id)
+        outage_attempt_id: UUID | None = None
         if source == "WEB" and direction == "IN":
             # Face verification gates check-in only; a plain check-out is always allowed.
-            await self._ensure_plain_punch_allowed(
+            outage_attempt_id = await self._ensure_plain_punch_allowed(
                 company_id,
                 employee_id,
+                idempotency_key=idempotency_key,
                 actor_user_id=actor_user_id,
                 ip_address=ip_address,
                 user_agent=user_agent,
@@ -3178,7 +3197,7 @@ class PunchService:
         await _ensure_punch_date_open(self._session, company_id, employee_id, punch_time)
         punch_id = uuid4()
         workplace = geofence.punched_at if geofence is not None else None
-        data = {
+        data: dict[str, Any] = {
             "id": punch_id,
             "company_id": company_id,
             "employee_id": employee_id,
@@ -3194,6 +3213,9 @@ class PunchService:
             "reference": reference,
             "created_at": now,
         }
+        if outage_attempt_id is not None:
+            # Server-assigned marker: lists the punch for HR in the attendance change log.
+            data["raw_payload"] = face_outage_payload(outage_attempt_id)
         try:
             # SAVEPOINT: a lost race on the unique index must not poison the outer transaction,
             # so the winner's row can be read back and replayed below.
@@ -3497,10 +3519,11 @@ class PunchService:
         company_id: UUID,
         employee_id: UUID,
         *,
+        idempotency_key: str | None,
         actor_user_id: UUID | None,
         ip_address: str | None,
         user_agent: str | None,
-    ) -> None:
+    ) -> UUID | None:
         """Mandatory face verification (check-in only; the caller skips check-outs): an
         employee whose face profile is ENROLLED may not self-punch in without it. `WEB` is the
         source only the plain self-service route assigns; face punches (`FACE`) have already
@@ -3508,12 +3531,45 @@ class PunchService:
         no profile, PENDING_APPROVAL or a rejected / revoked profile keep the plain punch. The
         profile is read in the caller's tenant (RLS + explicit company filter), and the refusal
         is audited in its own transaction
-        because the request transaction rolls back with the error."""
+        because the request transaction rolls back with the error.
+
+        One exception, decided only from what this server recorded itself: when the face
+        provider's own service failed on this employee's check-in moments ago, one plain check-in
+        is accepted and the failed attempt's id is returned so the punch can be marked for HR."""
         profile = await FaceProfileRepository().get_for_employee(
             self._session, company_id=company_id, employee_id=employee_id
         )
         if profile is None or profile.status != "ENROLLED":
-            return
+            return None
+        window = get_settings().face_outage_punch_window_minutes
+        if window > 0:
+            attempt_id = await FaceAttemptRepository().usable_outage(
+                self._session,
+                company_id=company_id,
+                employee_id=employee_id,
+                since=datetime.now(UTC) - timedelta(minutes=window),
+            )
+            if attempt_id is not None:
+                security_event(
+                    "punch.face_check_waived",
+                    level="warning",
+                    reason="FACE_PROVIDER_OUTAGE",
+                    company_id=str(company_id),
+                    employee_id=str(employee_id),
+                )
+                return attempt_id
+        if idempotency_key:
+            # A retry of an outage punch whose response was lost: that outage is used up, but the
+            # caller only replays the punch it already made.
+            earlier = await self._repo.get_by_idempotency_key(
+                self._session, company_id=company_id, idempotency_key=idempotency_key
+            )
+            if (
+                earlier is not None
+                and earlier.employee_id == employee_id
+                and is_face_outage_punch(earlier)
+            ):
+                return None
         async with session_scope(company_id=str(company_id)) as audit_session:
             await self._audit.record(
                 audit_session,
@@ -6240,7 +6296,13 @@ class RegularizationRequestService:
             # APPROVER_UNRESOLVED. Never auto-approve on failure."
             approval_stage = "MANAGER" if resolved_manager_id is not None else "HR"
 
-        await _ensure_shift_in_company(self._session, company_id, body.requested_shift_id)
+        await _ensure_shift_usable_on(
+            self._session,
+            company_id,
+            body.requested_shift_id,
+            body.attendance_date,
+            field="requested_shift_id",
+        )
         if body.request_type == "BREAK_CORRECTION":
             # A break correction is never self-approving: an AUTO chain would let the employee
             # resolve their own break, so it is routed to HR instead.
@@ -6731,6 +6793,16 @@ class RegularizationRequestService:
         )
 
         if row.requested_shift_id is not None:
+            # Checked again here, not only at submit: the shift can be deactivated while the request
+            # waits, and requests made before the submit check existed may name an unusable one.
+            # Raising rolls the approval back, so the request stays open and can be rejected.
+            await _ensure_shift_usable_on(
+                self._session,
+                company_id,
+                row.requested_shift_id,
+                row.attendance_date,
+                field="requested_shift_id",
+            )
             existing_roster = await self._roster_repo.get_for_date(
                 self._session,
                 company_id=company_id,
@@ -9095,6 +9167,15 @@ class LeaveProjectionService:
         ]
         already_active = sum((Decimal(str(p.fraction)) for p in other_active), Decimal("0.00"))
         if already_active + backing.fraction > Decimal("1.00"):
+            raise LeaveProjectionOverlapError()
+        # The same half twice adds up to one day, so the total above lets it through. Submission
+        # refuses it; this covers requests that were already waiting. A resync of a day that is
+        # already projected is not a new booking and is left alone.
+        if (
+            backing.half is not None
+            and (existing is None or existing.status != "APPROVED")
+            and any(p.half == backing.half for p in other_active)
+        ):
             raise LeaveProjectionOverlapError()
 
         now = datetime.now(UTC)

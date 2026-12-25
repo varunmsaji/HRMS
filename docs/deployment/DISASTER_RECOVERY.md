@@ -4,6 +4,16 @@ RELEASE_HARDENING_PHASE_3B. Companion to `docs/deployment/PRODUCTION_DEPLOYMENT.
 deployment) — this document covers recovery from loss or corruption of the VPS, the database, the
 object store, or a critical secret.
 
+## Which backup to use
+
+Scheduled backups come from `infra/backup/hrms_backup.sh` and are encrypted files in Google Drive, folder
+`HRMS-Backups-Live/`. Setup, retention and how to decrypt one: [BACKUPS_GOOGLE_DRIVE.md](BACKUPS_GOOGLE_DRIVE.md).
+Files in `HRMS-Backups/` are from the old server and are **not** production data.
+
+`pg_backup.sh` and `minio_backup.sh` make manual, unencrypted copies in `/opt/hrms/backups`, for example before a
+migration. `pg_restore.sh` and `minio_restore.sh` below read only those files. For a scheduled backup, follow "Restoring"
+in the guide above, then continue here from step 3 of the PostgreSQL restore.
+
 ## The one thing that matters most: `PII_MASTER_KEY`
 
 Every PAN, Aadhaar, and bank account number in this system is stored as AES-256-GCM ciphertext,
@@ -74,11 +84,9 @@ docker compose -f docker-compose.prod.yml --profile tools run --rm migrate
 docker compose -f docker-compose.prod.yml up -d api worker beat
 ```
 
-**Recovery point**: data since the last successful `pg_backup.sh` run is lost (default: up to 24h,
-if backups run nightly per the cron example in the deployment runbook — tune
-`PG_BACKUP_RETENTION_DAYS`/backup frequency to your actual acceptable data-loss window; this repo
-ships a working backup mechanism, not a specific RPO commitment, since that's a business decision
-this phase's own scope doesn't make on your behalf).
+**Recovery point**: data since the last successful backup is lost. With the hourly timer running, that is up to about
+one hour for the database and 24 hours for documents. Confirm the timer is on, rather than assuming it:
+`systemctl list-timers hrms-backup.timer`.
 
 ## MinIO (document storage) restore
 
@@ -95,10 +103,8 @@ overwrite a bucket that's merely *suspected* damaged without checking first).
 between the two backup runs can end up referenced in Postgres (an `employee.*_document_key`
 column) with no matching object in a MinIO restore taken from a slightly earlier point, or vice
 versa. This is an accepted, documented gap for a single-VPS deployment without a distributed
-transaction mechanism across two independent storage systems — not a hidden defect. Minimize the
-window by running both backup scripts back-to-back (see the cron example in the deployment
-runbook, which schedules them 30 minutes apart deliberately to avoid overlapping load, not because
-a wider gap is desirable).
+transaction mechanism across two independent storage systems — not a hidden defect. The daily run
+of `hrms_backup.sh` copies both within minutes of each other, so use that pair when you restore both.
 
 ## Encryption master-key recovery
 
@@ -144,29 +150,14 @@ is required to live *outside* the VPS:
 | What | Where it lives today | Survives VPS loss? |
 | --- | --- | --- |
 | Application code | This Git repository (pushed to a remote) | Yes |
-| Postgres data | `postgres_data` Docker volume, on the VPS's own disk | **No** — restore from the latest `pg_backup.sh` output, which must itself live off-VPS (§ below) |
-| MinIO document data | `minio_data` Docker volume, on the VPS's own disk | **No** — restore from the latest `minio_backup.sh` output, same off-VPS requirement |
+| Postgres data | `postgres_data` Docker volume, on the VPS's own disk | **No** — restore from the latest encrypted backup in Google Drive |
+| MinIO document data | `minio_data` Docker volume, on the VPS's own disk | **No** — restore from the latest daily encrypted backup in Google Drive |
 | `PII_MASTER_KEY` | Wherever you stored it per this document's first section | **Only if you followed that section** |
 | `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET` | `apps/api/env/.env.production`, on the VPS's own disk | **No**, but losing them is not a data-loss event (see above) — regenerate |
 | Let's Encrypt certificates | `certbot_certs` Docker volume | No, but trivially re-obtained (docs/deployment/PRODUCTION_DEPLOYMENT.md §11) once DNS points at a new VPS |
 
-**This means: `infra/backup/pg_backup.sh` and `infra/backup/minio_backup.sh`'s output directory
-(`$BACKUP_ROOT`) must itself be copied somewhere off this VPS on a schedule** — this repository's
-backup scripts write to local disk only (by design: no AWS S3, no paid external destination added
-without a decision to spend on one — see the cost/operational note below). A single-VPS deployment
-where backups only ever live on that same VPS's disk protects against data corruption/accidental
-deletion but **not** against VPS loss (hardware failure, provider account loss, etc.) — closing
-that gap requires one of:
-
-- A cheap, non-AWS off-site copy: `rsync`/`rclone` to a second, small VPS or a self-hosted target
-  you control, on a cron schedule after each backup script completes.
-- A backup-focused object storage provider (e.g. Backblaze B2, Hetzner Storage Box) — not AWS S3,
-  consistent with this deployment's cost-constrained, no-AWS architecture, but still a real
-  recurring cost this phase does not commit you to without you choosing it.
-
-This repository does not pick one of these for you — it is flagged here, and in the Phase 3B audit
-report's Remaining Risks, as a deliberate, currently-open decision rather than something silently
-assumed to be handled.
+**Copies on the server's own disk do not survive losing the server.** That is why the scheduled backups go to Google
+Drive. Opening them needs the private `age` key, which is kept off the server. Without that key they cannot be read.
 
 ## Recovery drill
 

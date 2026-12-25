@@ -11,6 +11,69 @@ Production readiness status remains **NOT READY FOR PUBLIC RELEASE** — this ru
 tracked in `docs/audits/RELEASE_HARDENING_PHASE_3A_SECURITY_REMEDIATION.md` §17 and
 `docs/audits/PAYROLL_BLOCKER_REGISTER.md`.
 
+## Current production
+
+This is the one guide for releasing HRMS. Sections 1 to 12 set up a new server; for an ordinary change, use
+"Routine release" below.
+
+| Item | Value |
+| --- | --- |
+| Live since | 2026-12-07, on its own Hostinger VPS |
+| Code | `/opt/hrms`, a git checkout of `main` |
+| Compose file | `docker-compose.prod.yml`, project `hrms-prod` |
+| Database | `hrms_prod` |
+| Proxy and certificates | `nginx` and `certbot` containers from the same compose file |
+| Login | SSH as `deploy` |
+
+The server address is not written here because this repository is public. Keep it in `~/.ssh/config` on your own
+computer, so `ssh hrms-live` works:
+
+```
+Host hrms-live
+    HostName <live server address, from the Hostinger panel>
+    User deploy
+    IdentityFile <your key>
+```
+
+An older server still runs a stale HRMS copy next to another product. It is not production. Never deploy to it.
+`docker-compose.vps.yml` belongs to that setup.
+
+## Routine release
+
+Merging to `main` does not deploy. A person runs this after CI has passed and the change is in `main`. Expect a short
+interruption while the containers are replaced.
+
+```bash
+ssh hrms-live
+cd /opt/hrms
+git status --short                # must print nothing
+git log -1 --format=%H            # write this down: it is the version to go back to
+alias dc='docker compose -f docker-compose.prod.yml'
+
+# 1. Keep the running images for a quick rollback, then get and build the new version.
+docker tag hrms-api:latest hrms-api:previous
+docker tag hrms-web:latest hrms-web:previous
+git pull --ff-only origin main
+dc build api web
+
+# 2. Back up before migrating. Stop here if this fails.
+BACKUP_ROOT=/opt/hrms/backups ./infra/backup/pg_backup.sh
+
+# 3. Pause background work, migrate once, start the new version.
+dc stop beat worker
+dc --profile tools run --rm migrate
+dc up -d api worker beat web
+
+# 4. Check.
+dc ps
+curl -fsS https://api.krewoxa.com/health/ready
+```
+
+Then sign in at https://krewoxa.com and open one page that the release changed. If the migration fails, do not continue
+to `up`: run `dc start worker beat` to resume the old version, then find the cause.
+
+To go back, see §13.
+
 ## 1. Server prerequisites
 
 - A VPS reachable at the domains you intend to use (§2), with ports **80** and **443** open to
@@ -269,10 +332,20 @@ untrusted Nginx means `request.url.scheme` is always seen as plain HTTP by the a
 
 ## 13. Rollback procedure
 
-Every deployable is a tagged image (`IMAGE_TAG` in the root `.env`). To roll back:
+"Routine release" keeps the images it replaces under the tag `previous`. To roll back:
 
 ```bash
-IMAGE_TAG=<previous-tag> docker compose -f docker-compose.prod.yml up -d api worker beat web
+IMAGE_TAG=previous docker compose -f docker-compose.prod.yml up -d --no-build api worker beat web
+```
+
+This works only while those images exist. The server removes unused images every night, so by the next day you have to
+rebuild the older version instead:
+
+```bash
+git checkout <the commit you wrote down>
+docker compose -f docker-compose.prod.yml build api web
+docker compose -f docker-compose.prod.yml up -d api worker beat web
+git checkout main        # otherwise the next `git pull` fails
 ```
 
 **Migrations do not automatically roll back.** Check whether the previous release's code is
@@ -284,22 +357,20 @@ needs a database restore (`docs/deployment/DISASTER_RECOVERY.md`), not just a co
 
 ## 14. Backup verification
 
+Scheduled backups use `infra/backup/hrms_backup.sh` with a systemd timer: hourly, encrypted and copied to Google Drive.
+See [BACKUPS_GOOGLE_DRIVE.md](BACKUPS_GOOGLE_DRIVE.md). The two scripts below are for a manual copy, such as the one
+before a migration. They write unencrypted files to the server's own disk, so they do not replace the scheduled backups.
+
 ```bash
 BACKUP_ROOT=/opt/hrms/backups ./infra/backup/pg_backup.sh
 BACKUP_ROOT=/opt/hrms/backups ./infra/backup/minio_backup.sh
 ```
 
 Both scripts log to `$BACKUP_ROOT/{postgres,minio}/backup.log` and delete their own backups older
-than `PG_BACKUP_RETENTION_DAYS`/`MINIO_BACKUP_RETENTION_DAYS` (default 14 days each). **Cron**
-(as the same user that can run `docker compose`, e.g. via `crontab -e`):
-
-```cron
-0 2 * * * BACKUP_ROOT=/opt/hrms/backups /opt/hrms/HRMS/infra/backup/pg_backup.sh >> /opt/hrms/backups/cron.log 2>&1
-30 2 * * * BACKUP_ROOT=/opt/hrms/backups MINIO_ROOT_USER=... MINIO_ROOT_PASSWORD=... MINIO_BUCKET_DOCUMENTS=... /opt/hrms/HRMS/infra/backup/minio_backup.sh >> /opt/hrms/backups/cron.log 2>&1
-```
+than `PG_BACKUP_RETENTION_DAYS`/`MINIO_BACKUP_RETENTION_DAYS` (default 14 days each).
 
 (The Postgres script reads credentials from inside the running container's own environment and
-needs none on the cron line; the MinIO script needs them in its own environment or the repo's root
+needs none itself; the MinIO script needs them in its own environment or the repo's root
 `.env` — see the script's own comments.)
 
 **A backup is not verified until it has been restored.** Periodically (recommended: monthly, and

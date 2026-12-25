@@ -1681,9 +1681,23 @@ class PunchRead(BaseModel):
     #: (`geofence.workplace_name` is the *nearest* workplace, even for a punch outside it.)
     workplace_branch_id: UUID | None = None
     workplace_name: str | None = None
+    #: True for a check-in taken without a face check because the face service was down.
+    face_check_skipped: bool = False
     created_at: str
     #: Present only when the punch was evaluated by a geofence policy (OPTIONAL/REQUIRED).
     geofence: GeofenceDecisionRead | None = None
+
+
+#: In `punch.raw_payload` of a check-in taken without a face check during a provider outage.
+FACE_OUTAGE_MARKER = {"face_check": "SKIPPED_PROVIDER_OUTAGE"}
+
+
+def face_outage_payload(attempt_id: UUID) -> dict[str, Any]:
+    return {**FACE_OUTAGE_MARKER, "face_attempt_id": str(attempt_id)}
+
+
+def is_face_outage_punch(row: "Punch") -> bool:
+    return (row.raw_payload or {}).get("face_check") == FACE_OUTAGE_MARKER["face_check"]
 
 
 def punch_to_read(row: "Punch") -> PunchRead:
@@ -1700,6 +1714,7 @@ def punch_to_read(row: "Punch") -> PunchRead:
         supersedes_punch_id=row.supersedes_punch_id,
         workplace_branch_id=row.workplace_branch_id,
         workplace_name=row.workplace_name,
+        face_check_skipped=is_face_outage_punch(row),
         created_at=_format_timestamp(row.created_at) or "",
     )
 
@@ -2834,6 +2849,9 @@ class FaceEnrollmentStatusRead(BaseModel):
     window is open. A provider outage never counts."""
     max_attempts: int | None = None
     """The per-window limit `attempts_remaining` counts down from; null when no window is open."""
+    photo_recipients: list[str] = Field(default_factory=list)
+    """Outside companies that face photos can be sent to, named on the consent page. Empty when
+    photos are checked only on our own servers."""
 
 
 FaceRejectReason = Literal["BLURRY", "POOR_LIGHT", "NOT_SAME_PERSON", "FACE_COVERED", "OTHER"]
