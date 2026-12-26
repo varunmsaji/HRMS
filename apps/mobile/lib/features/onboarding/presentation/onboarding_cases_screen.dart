@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/permissions.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../../../core/forms/choice_sources.dart';
 import '../../../core/forms/spec_form_screen.dart';
@@ -10,6 +11,7 @@ import '../../../core/providers.dart';
 import '../../../core/widgets/async_list_screen.dart';
 import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
+import '../../auth/state/auth_controller.dart';
 import '../data/onboarding_repository.dart';
 import '../domain/onboarding_form_spec.dart';
 import '../domain/onboarding_invitation.dart';
@@ -105,13 +107,14 @@ class _OnboardingCasesScreenState extends ConsumerState<OnboardingCasesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final permissions = ref.watch(authControllerProvider).user?.permissions ?? const <String>[];
     return AsyncListScreen<OnboardingCase>(
       key: _listKey,
       title: 'Onboarding',
       fetch: () => ref.read(onboardingRepositoryProvider).listCases(status: _status),
       header: _tabs(),
       createLabel: 'New case',
-      onCreate: _openWizard,
+      onCreate: permissions.contains(onboardingCreate) ? _openWizard : null,
       emptyLabel: 'No onboarding cases yet.',
       searchText: (c) => '${c.candidateName} ${c.personalEmail} ${c.status}',
       itemBuilder: (context, onboardingCase) => Material(

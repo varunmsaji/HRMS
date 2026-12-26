@@ -322,6 +322,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.listed.last, 'INVITED');
     });
+
+    testWidgets('only someone who can create a case is offered New case', (tester) async {
+      await _pump(tester, _Repo(), const OnboardingCasesScreen(), permissions: const [onboardingView, onboardingCreate]);
+      expect(find.text('New case'), findsOneWidget);
+    });
+
+    testWidgets('viewing, reviewing or activating alone does not offer New case', (tester) async {
+      await _pump(tester, _Repo(), const OnboardingCasesScreen(), permissions: const [onboardingView, onboardingReview, onboardingActivate]);
+      expect(find.text('Asha'), findsOneWidget);
+      expect(find.text('New case'), findsNothing);
+    });
   });
 
 }
