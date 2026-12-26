@@ -206,6 +206,35 @@ def _fallback_handler(
     return handler
 
 
+@pytest.mark.parametrize(
+    ("thresholds", "expected"),
+    [
+        ({"1e-3": 62.0, "1e-4": 69.9, "1e-5": 73.8}, Decimal("0.738")),
+        ({"1e-3": 62.0}, None),
+        ({"1e-5": "73.8"}, None),
+        ({"1e-5": 0}, None),
+        ({"1e-5": 173.8}, None),
+        ({"1e-5": True}, None),
+        ([73.8], None),
+        (None, None),
+    ],
+)
+async def test_verify_reports_facepps_own_strictest_threshold(
+    thresholds: object, expected: Decimal | None
+) -> None:
+    body = {
+        "request_id": "req-9",
+        "results": [{"face_token": "ft_x", "confidence": 84.0}],
+        "thresholds": thresholds,
+    }
+    result = await _provider(_search_handler(body)).verify(
+        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
+    )
+    assert result.provider_threshold == expected
+    # It never changes the adapter's own verdict, which enrollment and the original rules use.
+    assert result.decision == "NO_MATCH"
+
+
 async def test_verify_empty_search_falls_back_to_compare_and_matches() -> None:
     calls: list[str] = []
     handler = _fallback_handler(stored=["ft_a", "ft_b"], confidence=91.0, calls=calls)
@@ -217,6 +246,33 @@ async def test_verify_empty_search_falls_back_to_compare_and_matches() -> None:
     assert result.decision == "MATCHED"
     assert result.similarity == Decimal("0.91")
     assert calls.count("/facepp/v3/compare") == 2
+
+
+@pytest.mark.parametrize(
+    ("marks", "expected"),
+    [([73.8, 76.5], Decimal("0.765")), ([73.8, None], None), ([None, None], None)],
+)
+async def test_verify_compare_fallback_reports_the_strictest_threshold(
+    marks: list[float | None], expected: Decimal | None
+) -> None:
+    """Accounts whose search always comes back empty depend on this path. One answer without a
+    threshold makes it unknown, which keeps the original pass mark."""
+    base = _fallback_handler(stored=["ft_a", "ft_b"], confidence=84.0)
+    remaining = list(marks)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        response = base(request)
+        if request.url.path != "/facepp/v3/compare":
+            return response
+        mark = remaining.pop(0)
+        thresholds = {} if mark is None else {"thresholds": {"1e-5": mark}}
+        return httpx.Response(200, json={**response.json(), **thresholds})
+
+    result = await _provider(handler).verify(
+        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
+    )
+    assert (result.decision, result.similarity) == ("NO_MATCH", Decimal("0.84"))
+    assert result.provider_threshold == expected
 
 
 async def test_verify_empty_search_fallback_below_threshold_is_no_match() -> None:

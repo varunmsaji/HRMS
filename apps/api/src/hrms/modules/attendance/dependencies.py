@@ -9,6 +9,7 @@ from hrms.core.config.settings import get_settings
 from hrms.core.db.session import get_session
 from hrms.core.storage import DocumentStorageService
 from hrms.modules.attendance.face_policy import FacePolicyService
+from hrms.modules.attendance.face_punch_policy import FaceEmbedder
 from hrms.modules.attendance.face_service import (
     FaceEnrollmentService,
     FacePhotoStorage,
@@ -16,6 +17,7 @@ from hrms.modules.attendance.face_service import (
 )
 from hrms.modules.attendance.face_verification import (
     FaceVerificationProvider,
+    get_face_embedder_for,
     get_face_verification_provider,
     get_shadow_face_verification_provider,
 )
@@ -92,6 +94,10 @@ def get_face_liveness_engine() -> LivenessEngine | None:
     return get_liveness_engine(get_settings())
 
 
+def get_face_embedder() -> FaceEmbedder | None:
+    return get_face_embedder_for(get_settings())
+
+
 def get_face_photo_storage() -> FacePhotoStorage:
     return DocumentStorageService(get_settings())
 
@@ -116,5 +122,8 @@ def get_face_punch_service(
     provider: Annotated[FaceVerificationProvider | None, Depends(get_face_provider)],
     liveness: Annotated[LivenessEngine | None, Depends(get_face_liveness_engine)],
     shadow: Annotated[FaceVerificationProvider | None, Depends(get_shadow_face_provider)],
+    embedder: Annotated[FaceEmbedder | None, Depends(get_face_embedder)],
 ) -> FacePunchService:
-    return FacePunchService(session, provider, get_settings(), liveness, shadow_provider=shadow)
+    return FacePunchService(
+        session, provider, get_settings(), liveness, shadow_provider=shadow, embedder=embedder
+    )

@@ -28,7 +28,7 @@ import re
 import time
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import httpx
 
@@ -41,6 +41,9 @@ from hrms.core.observability.metrics import (
     safe_count,
     safe_observe,
 )
+
+if TYPE_CHECKING:
+    from hrms.modules.attendance.opensource_face.embedding_service import SFaceEmbeddingService
 
 PROVIDER_FACEPP = "FACEPP"
 
@@ -61,6 +64,9 @@ class FaceMatchResult:
     decision: MatchDecision
     similarity: Decimal | None
     provider_request_id: str | None = None
+    #: The provider's own strictest pass mark for this answer (0..1), when it sends one. `decision`
+    #: does not use it; only `face_punch_policy.py` does.
+    provider_threshold: Decimal | None = None
 
 
 class FaceProviderError(Exception):
@@ -111,6 +117,17 @@ def _similarity(confidence: object) -> Decimal | None:
     if not isinstance(confidence, int | float) or isinstance(confidence, bool):
         return None
     return Decimal(str(round(min(max(float(confidence) / 100.0, 0.0), 1.0), 4)))
+
+
+def _strictest_threshold(body: dict[str, Any]) -> Decimal | None:
+    """Face++'s "1e-5" threshold (one wrong match in 100,000), 0..1. It can change between
+    answers, so it is read from each one and never stored for later use. None when absent or not a
+    sensible number: zero must not become a pass mark."""
+    thresholds = body.get("thresholds")
+    value = thresholds.get("1e-5") if isinstance(thresholds, dict) else None
+    if not isinstance(value, int | float) or isinstance(value, bool) or not 0 < value <= 100:
+        return None
+    return _similarity(value)
 
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
@@ -379,7 +396,7 @@ class FaceppFaceVerificationProvider:
             similarities.append(similarity)
         best = max(similarities)
         decision: MatchDecision = "MATCHED" if best >= self._min_similarity else "NO_MATCH"
-        return FaceMatchResult(decision, best, request_id)
+        return FaceMatchResult(decision, best, request_id, _strictest_threshold(body))
 
     async def _compare_against_faceset(
         self, person_id: str, token: str, request_id: str | None
@@ -397,6 +414,7 @@ class FaceppFaceVerificationProvider:
             raise self._unrecognised("verify", detail)
         references = [t for t in stored if isinstance(t, str) and t][:_MAX_COMPARE_REFERENCES]
         similarities: list[Decimal] = []
+        thresholds: list[Decimal | None] = []
         for reference in references:
             body = await self._request(
                 "/facepp/v3/compare",
@@ -409,12 +427,16 @@ class FaceppFaceVerificationProvider:
             if similarity is None:
                 raise self._unrecognised("verify", body)
             similarities.append(similarity)
+            thresholds.append(_strictest_threshold(body))
             request_id = _request_id(body) or request_id
         if not similarities:
             return FaceMatchResult("NO_MATCH", None, request_id)
         best = max(similarities)
         decision: MatchDecision = "MATCHED" if best >= self._min_similarity else "NO_MATCH"
-        return FaceMatchResult(decision, best, request_id)
+        # The highest of the answers' thresholds; unknown if any answer lacked one.
+        known = [t for t in thresholds if t is not None]
+        threshold = max(known) if len(known) == len(thresholds) else None
+        return FaceMatchResult(decision, best, request_id, threshold)
 
     async def delete_person(self, *, person_id: str) -> None:
         body = await self._request(
@@ -549,6 +571,18 @@ def _shared_opensource_provider(settings: Settings) -> FaceVerificationProvider:
     if provider is None:
         provider = _shared_opensource[key] = OpenSourceFaceVerificationProvider(settings)
     return provider
+
+
+def get_face_embedder_for(settings: Settings) -> "SFaceEmbeddingService | None":
+    """Our own face model for the adaptive punch rules, or None when they are off. It is the shared
+    open-source engine's instance, so the models load once per process."""
+    if not settings.face_punch_adaptive_enabled:
+        return None
+    from hrms.modules.attendance.opensource_face.engine import OpenSourceFaceVerificationProvider
+
+    provider = _shared_opensource_provider(settings)
+    assert isinstance(provider, OpenSourceFaceVerificationProvider)
+    return provider.embedding_service()
 
 
 def provider_for_stored_name(

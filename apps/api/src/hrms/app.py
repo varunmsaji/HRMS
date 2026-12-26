@@ -23,6 +23,7 @@ from hrms.core.tenancy.middleware import TenancyMiddleware
 from hrms.core.uploads import MaxUploadSizeMiddleware
 from hrms.modules.attendance.face_verification import (
     close_face_verification_providers,
+    get_face_embedder_for,
     get_face_verification_provider,
 )
 from hrms.modules.attendance.liveness import MiniFasNetLivenessEngine, get_liveness_engine
@@ -68,6 +69,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         warm = getattr(face_engine, "warm_up", None)
         if warm is not None:
             await asyncio.to_thread(warm)
+    # The adaptive punch rules use the same models to compare frames. Missing assets would only make
+    # every punch fall back to the original rule, unnoticed, so they fail the boot too.
+    embedder = get_face_embedder_for(settings)
+    if embedder is not None:
+        await asyncio.to_thread(embedder.warm_up)
 
     yield
     await close_face_verification_providers()

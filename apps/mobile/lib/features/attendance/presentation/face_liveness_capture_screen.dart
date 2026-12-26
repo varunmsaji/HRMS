@@ -11,13 +11,15 @@ import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import '../data/attendance_repository.dart' show FaceLivenessSession;
 import '../domain/active_liveness.dart';
 import '../domain/face_liveness_capture.dart';
+import '../domain/face_shot_selection.dart';
 import 'active_liveness_panel.dart';
 import 'camera_input_image.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 
 /// Captures the frames for one server-issued liveness challenge: live camera + on-device
 /// quality gating (one face, close, facing the camera, eyes open), then [FaceLivenessSession
-/// .framesRequired] photos in quick succession. Pops with a [FaceCaptureOutcome].
+/// .framesRequired] photos in quick succession, plus a few spares so that a blurred or missed one
+/// can be left out ([takeShots]). Pops with a [FaceCaptureOutcome].
 ///
 /// Frames live in memory only (each camera temp file is deleted as soon as it is read) and are
 /// handed straight to the caller. No liveness decision is made here — the server makes it.
@@ -107,11 +109,11 @@ class _FaceLivenessCaptureScreenState extends State<FaceLivenessCaptureScreen> w
         (c) => c.lensDirection == CameraLensDirection.front,
         orElse: () => cameras.first,
       );
-      // `medium` is 480p (3:4 portrait on most phones): enough face detail for the server's
-      // liveness model and Face++, and comfortably under the server's 1 MB per-frame limit.
+      // `high` is 720p, as for face setup: at the smallest face the gate accepts, 480p left it
+      // under the 150 pixels Face++ needs. A photo over the server's 1 MB limit is never sent.
       final controller = CameraController(
         _cameraDescription!,
-        ResolutionPreset.medium,
+        ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888,
       );
@@ -210,11 +212,20 @@ class _FaceLivenessCaptureScreenState extends State<FaceLivenessCaptureScreen> w
     final frames = <Uint8List>[];
     try {
       await controller.stopImageStream();
-      for (var i = 0; i < widget.session.framesRequired; i++) {
-        if (_finished) return;
-        if (i > 0) await Future<void>.delayed(_frameGap);
-        frames.add(await readAndDeleteCapture(await controller.takePicture()));
+      final shots = await takeShots(
+        required: widget.session.framesRequired,
+        gap: _frameGap,
+        shoot: () async => _checkedShot(await controller.takePicture()),
+        mayContinue: () => challengeStillUsable(widget.session.expiresAt, DateTime.now()),
+        cancelled: () => _finished,
+      );
+      if (shots == null) return;
+      final best = pickBestShots(shots, widget.session.framesRequired);
+      if (best == null) {
+        _finish(FaceCaptureFailed(shotsRejectedMessage(shots, widget.session.framesRequired)));
+        return;
       }
+      frames.addAll(best);
       HapticFeedback.mediumImpact();
       if (!challengeStillUsable(widget.session.expiresAt, DateTime.now(), margin: const Duration(seconds: 5))) {
         frames.clear();
@@ -231,6 +242,29 @@ class _FaceLivenessCaptureScreenState extends State<FaceLivenessCaptureScreen> w
       frames.clear();
       _finish(const FaceCaptureFailed('Could not take the photos. Please try again.'));
     }
+  }
+
+  /// Checks one photo on the phone, then reads it and deletes the camera's file. A check that
+  /// fails leaves the photo unchecked, never rejected.
+  Future<FaceShot> _checkedShot(XFile file) async {
+    List<Face>? faces;
+    try {
+      faces = await _detector?.processImage(InputImage.fromFilePath(file.path));
+    } catch (_) {
+      faces = null;
+    }
+    final bytes = await readAndDeleteCapture(file);
+    final face = faces?.length == 1 ? faces!.first : null;
+    return FaceShot(
+      bytes: bytes,
+      faceCount: faces?.length,
+      faceWidthPx: face?.boundingBox.width,
+      yaw: face?.headEulerAngleY,
+      pitch: face?.headEulerAngleX,
+      leftEyeOpen: face?.leftEyeOpenProbability,
+      rightEyeOpen: face?.rightEyeOpenProbability,
+      sharpness: face == null ? null : await photoSharpness(bytes, face.boundingBox),
+    );
   }
 
   void _retryLiveness() {
