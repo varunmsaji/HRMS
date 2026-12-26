@@ -74,6 +74,8 @@ class FakeLivenessEngine:
     probs: list[list[float]] = field(default_factory=lambda: [LIVE_PROBS])
     #: When set, every frame is this unscored outcome instead (NO_FACE, MULTIPLE_FACES...).
     unscored: InconclusiveReason | None = None
+    #: The same for single frames, by position.
+    unscored_frames: dict[int, InconclusiveReason] = field(default_factory=dict)
     fail_with: Exception | None = None
     calls: list[list[bytes]] = field(default_factory=list)
     #: One entry consumed per `assess` call before falling back to `probs` / `unscored`; an entry
@@ -96,6 +98,9 @@ class FakeLivenessEngine:
         for i, _ in enumerate(frames):
             if unscored is not None:
                 assessed.append(unscored_frame(unscored))
+                continue
+            if i in self.unscored_frames:
+                assessed.append(unscored_frame(self.unscored_frames[i]))
                 continue
             assessed.append(
                 classify_frame(probs[i % len(probs)], live_threshold=0.9, spoof_threshold=0.5)

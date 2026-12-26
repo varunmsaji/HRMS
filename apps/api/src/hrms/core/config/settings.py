@@ -302,6 +302,15 @@ class Settings(BaseSettings):
     compreface_enrollment_angle_min_similarity: float = Field(default=0.80, ge=0.0, le=1.0)
     # Applied on top of the provider's own verified/not-verified verdict.
     face_match_min_similarity: float = Field(default=0.90, ge=0.0, le=1.0)
+    # Adaptive face punches (`attendance/face_punch_policy.py`), Face++ only: one frame without a
+    # readable face is tolerated, Face++ gets one frame (two when borderline) instead of all, and
+    # its own strictest threshold replaces `face_match_min_similarity` for punches, never below the
+    # floor. Needs the open-source engine's models to confirm the frames show one person. Off = the
+    # original every-frame rule. The two numbers are UNCALIBRATED: run a trial with real phones and
+    # impostor attempts before switching this on in production.
+    face_punch_adaptive_enabled: bool = False
+    facepp_punch_min_similarity: float = Field(default=0.80, ge=0.70, le=1.0)
+    face_punch_same_person_min_similarity: float = Field(default=0.60, ge=0.363, le=1.0)
     face_provider_timeout_seconds: float = Field(default=15.0, gt=0.0)
     # Failed face punches allowed per employee within the window before further tries get a 429.
     face_punch_max_failed_attempts: int = Field(default=5, ge=1)
@@ -329,7 +338,8 @@ class Settings(BaseSettings):
     # `face_liveness_spoof_threshold`; anything between is INCONCLUSIVE (rejected, retry).
     face_liveness_live_threshold: float = Field(default=0.90, gt=0.5, le=1.0)
     face_liveness_spoof_threshold: float = Field(default=0.50, gt=0.0, le=1.0)
-    # Frames per face punch; every one must be LIVE. Upper bound matches FACE_LIVENESS_MAX_FRAMES.
+    # Frames per face punch; every one must be LIVE (see `face_punch_adaptive_enabled` for the one
+    # exception). Upper bound matches FACE_LIVENESS_MAX_FRAMES.
     face_liveness_frames: int = Field(default=3, ge=1, le=5)
     # Smallest detected face side (pixels, in the submitted frame) the model is run on.
     face_liveness_min_face_px: int = Field(default=80, ge=32)
@@ -708,6 +718,12 @@ class Settings(BaseSettings):
                     "face_verification_shadow_provider='opensource' requires face_os_enabled=true "
                     "and face_os_model_dir."
                 )
+        if self.face_punch_adaptive_enabled and not (
+            self.face_os_enabled and self.face_os_model_dir
+        ):
+            raise ValueError(
+                "face_punch_adaptive_enabled requires face_os_enabled=true and face_os_model_dir."
+            )
         if self.face_liveness_engine != "disabled" and not self.face_liveness_model_dir:
             raise ValueError(
                 "face_liveness_model_dir must be set explicitly when face_liveness_engine is "

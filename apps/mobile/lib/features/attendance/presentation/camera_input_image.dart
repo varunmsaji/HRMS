@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+
+import '../domain/face_shot_selection.dart';
 
 const _orientations = {
   DeviceOrientation.portraitUp: 0,
@@ -118,5 +121,31 @@ Future<Uint8List> readAndDeleteCapture(XFile file) async {
     } catch (_) {
       // Already gone, or the platform keeps it elsewhere; nothing else to do.
     }
+  }
+}
+
+/// Sharpness of the [face] area of an encoded photo, or null when it cannot be measured.
+Future<double?> photoSharpness(Uint8List photo, Rect face) async {
+  ui.Codec? codec;
+  ui.Image? image;
+  try {
+    codec = await ui.instantiateImageCodec(photo);
+    image = (await codec.getNextFrame()).image;
+    final pixels = await image.toByteData();
+    if (pixels == null) return null;
+    return regionSharpness(
+      pixels.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes),
+      width: image.width,
+      height: image.height,
+      left: face.left.round(),
+      top: face.top.round(),
+      right: face.right.round(),
+      bottom: face.bottom.round(),
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    image?.dispose();
+    codec?.dispose();
   }
 }

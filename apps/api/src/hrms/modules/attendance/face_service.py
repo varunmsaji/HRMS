@@ -79,6 +79,14 @@ from hrms.modules.attendance.face_comparison import (
     start_shadow,
 )
 from hrms.modules.attendance.face_policy import FacePolicyService, derive_enrollment_state
+from hrms.modules.attendance.face_punch_policy import (
+    FaceEmbedder,
+    PassMark,
+    adaptive_applies,
+    frames_show_one_person,
+    usable_frames,
+    weakest_live_score,
+)
 from hrms.modules.attendance.face_shadow_enrollment import (
     discard_quietly,
     enroll_with_shadow,
@@ -1575,19 +1583,25 @@ FACE_PUNCH_REJECTION_REASONS = frozenset(
 @dataclass(frozen=True)
 class FrameIdentity:
     """One frame's identity verdict against the expected employee's FaceSet. Holds only what the
-    attempt row keeps: the verdict, the similarity and Face++'s request id."""
+    attempt row keeps: the verdict, the similarity and Face++'s request id, plus the pass mark
+    applied when the adaptive rules are on (`face_punch_policy.py`)."""
 
     index: int
     decision: str
     similarity: Decimal | None
     request_id: str | None
+    pass_mark: Decimal | None = None
 
 
-def identity_evidence(primary: int, checked: list[FrameIdentity]) -> dict[str, Any]:
+def identity_evidence(
+    primary: int, checked: list[FrameIdentity], *, policy: str | None = None
+) -> dict[str, Any]:
     """The minimal, typed identity evidence stored on `face_verification_attempt` (replacing the
     raw provider body): per checked frame its index, verdict, similarity and provider request id.
-    No face tokens, rectangles or other provider fields."""
+    No face tokens, rectangles or other provider fields. `policy` names the adaptive path taken;
+    None (adaptive rules off) leaves the evidence exactly as it was before they existed."""
     return {
+        **({"policy": policy} if policy is not None else {}),
         "primary_frame": primary,
         "frames": [
             {
@@ -1595,6 +1609,7 @@ def identity_evidence(primary: int, checked: list[FrameIdentity]) -> dict[str, A
                 "decision": f.decision,
                 "similarity": str(f.similarity) if f.similarity is not None else None,
                 "request_id": f.request_id,
+                **({"pass_mark": str(f.pass_mark)} if f.pass_mark is not None else {}),
             }
             for f in checked
         ],
@@ -1621,7 +1636,8 @@ class FacePunchService:
        idempotent replay -> attempt limit -> challenge burned (own transaction) -> frame replay
        check -> enrollment -> server-side liveness on EVERY frame -> Face++ identity match of
        EVERY frame (the exact bytes that passed liveness) against this employee's own enrolled
-       FaceSet -> punch.
+       FaceSet -> punch. With `face_punch_adaptive_enabled` one unreadable frame may be dropped
+       and one or two frames may be enough; the rules are in `face_punch_policy.py`.
 
     The client never supplies a liveness verdict or score; nothing it could send would be read
     as one. Rejections are logged in their own transaction (`session_scope`), because the
@@ -1637,11 +1653,14 @@ class FacePunchService:
         settings: Settings,
         liveness: LivenessEngine | None = None,
         shadow_provider: FaceVerificationProvider | None = None,
+        embedder: FaceEmbedder | None = None,
     ) -> None:
         self._session = session
         self._provider = provider
         self._settings = settings
         self._liveness = liveness
+        # Only tells the adaptive rules whether the frames show one person; never an identity.
+        self._embedder = embedder
         # Observation only (`face_comparison.py`): never consulted for a decision.
         self._shadow_provider = shadow_provider
         self._profiles = FaceProfileRepository()
@@ -1887,7 +1906,9 @@ class FacePunchService:
                 response={"liveness": {"error": exc.code}},
             )
             raise
-        rejection = liveness_rejection(assessment)
+        adaptive = adaptive_applies(self._settings, provider.provider_name)
+        usable = usable_frames(assessment) if adaptive else None
+        rejection = None if usable is not None else liveness_rejection(assessment)
         if rejection is not None:
             decision, error = rejection
             await self._record_rejection(
@@ -1906,9 +1927,27 @@ class FacePunchService:
         # never a tenant-wide search and never a separately supplied image. The frame with the
         # best liveness score goes first (a failure there stops the loop before the rest are
         # paid for), then the others. All must MATCH: a liveness pass on one frame cannot
-        # authorise an identity that only another frame showed.
-        primary = assessment.best_frame_index()
-        order = [primary] + [i for i in range(len(frames)) if i != primary]
+        # authorise an identity that only another frame showed. The one exception is `reduced`:
+        # the adaptive rules are on and our own model confirmed that every usable frame shows one
+        # person, so the best frame (two when borderline) speaks for all of them.
+        if usable is not None:
+            order = usable
+            live_score = weakest_live_score(assessment, usable)
+        else:
+            best = assessment.best_frame_index()
+            order = [best] + [i for i in range(len(frames)) if i != best]
+            live_score = assessment.live_score
+        primary = order[0]
+        strict_mark = Decimal(str(self._settings.face_match_min_similarity))
+        pass_mark = PassMark(
+            strict=strict_mark,
+            floor=min(strict_mark, Decimal(str(self._settings.facepp_punch_min_similarity))),
+        )
+        reduced = usable is not None and await frames_show_one_person(
+            self._embedder, [frames[i] for i in order], self._settings
+        )
+        policy = ("ONE_PERSON" if reduced else "EVERY_FRAME") if adaptive else None
+        accepted = False
         checked: list[FrameIdentity] = []
         # Shadow comparison (off by default -> None, nothing runs): the shadow provider sees the
         # same frames concurrently and is only ever observed; see `face_comparison.py`.
@@ -1917,8 +1956,8 @@ class FacePunchService:
             self._settings,
             company_id=company_id,
             employee_id=employee_id,
-            frames=frames,
-            content_types=content_types,
+            frames=[frames[i] for i in order],
+            content_types=[content_types[i] for i in order],
         )
         primary_ms = 0
 
@@ -1933,24 +1972,25 @@ class FacePunchService:
                     result,
                     matched,
                     score,
-                    match_threshold(provider, self._settings),
+                    (checked[-1].pass_mark if checked else None)
+                    or match_threshold(provider, self._settings),
                     primary_ms,
                     error_code,
                 ),
                 company_id=company_id,
                 employee_id=employee_id,
                 session_id=session_id,
-                liveness_score=assessment.live_score,
-                frames=len(frames),
+                liveness_score=live_score,
+                frames=len(order),
             )
 
         def evidence() -> dict[str, Any]:
             return {
                 "liveness": assessment.audit_summary(),
-                "identity": identity_evidence(primary, checked),
+                "identity": identity_evidence(primary, checked, policy=policy),
             }
 
-        for index in order:
+        for position, index in enumerate(order):
             verify_started = time.perf_counter()
             try:
                 match = await provider.verify(
@@ -1966,7 +2006,7 @@ class FacePunchService:
                     employee_id,
                     decision="PROVIDER_ERROR",
                     person_id=person_id,
-                    liveness_score=assessment.live_score,
+                    liveness_score=live_score,
                     session_id=session_id,
                     response={**evidence(), **outage},
                 )
@@ -1979,13 +2019,35 @@ class FacePunchService:
                     raise FaceProviderOutageError() from exc
                 raise FaceProviderFailedError() from exc
             primary_ms += int((time.perf_counter() - verify_started) * 1000)
-            checked.append(
-                FrameIdentity(index, match.decision, match.similarity, match.provider_request_id)
-            )
+            if reduced:
+                verdict = pass_mark.judge(match, second=position > 0)
+                # The verdict at the pass mark applied here, not the adapter's at the strict one.
+                shown = "MATCHED" if verdict != "REJECT" else match.decision
+                checked.append(
+                    FrameIdentity(
+                        index,
+                        "NO_MATCH" if verdict == "REJECT" and shown == "MATCHED" else shown,
+                        match.similarity,
+                        match.provider_request_id,
+                        pass_mark.relaxed(match),
+                    )
+                )
+                if verdict == "ACCEPT":
+                    accepted = True
+                    break
+                if verdict == "NEEDS_SECOND":
+                    continue
+            else:
+                checked.append(
+                    FrameIdentity(
+                        index, match.decision, match.similarity, match.provider_request_id
+                    )
+                )
             # Re-checked here, not only in the adapter: a provider that says MATCHED below our
             # configured floor (or without a score) is not a match.
             if (
-                match.decision == "MATCHED"
+                not reduced
+                and match.decision == "MATCHED"
                 and match.similarity is not None
                 and match.similarity
                 >= (
@@ -2001,24 +2063,31 @@ class FacePunchService:
                 decision=decision,
                 person_id=person_id,
                 similarity=match.similarity,
-                liveness_score=assessment.live_score,
+                liveness_score=live_score,
                 session_id=session_id,
                 response=evidence(),
             )
             await observe_shadow(decision, False, match.similarity)
             raise error
 
-        # Invariant, checked rather than assumed: a punch needs one MATCHED verdict per frame.
+        # Invariant, checked rather than assumed: a punch needs one MATCHED verdict per frame, or
+        # an explicit ACCEPT from the adaptive rules with every checked frame matched.
         matched = [
             f.similarity for f in checked if f.decision == "MATCHED" and f.similarity is not None
         ]
-        if len(checked) != len(frames) or len(matched) != len(frames):
+        needed = len(checked) if reduced else len(order)
+        if (
+            (reduced and not accepted)
+            or not matched
+            or len(checked) != needed
+            or len(matched) != needed
+        ):
             await self._record_rejection(
                 company_id,
                 employee_id,
                 decision="NO_MATCH",
                 person_id=person_id,
-                liveness_score=assessment.live_score,
+                liveness_score=live_score,
                 session_id=session_id,
                 response=evidence(),
             )
@@ -2068,15 +2137,13 @@ class FacePunchService:
                 decision="MATCHED",
                 person_id=person_id,
                 similarity=similarity,
-                liveness_score=assessment.live_score,
+                liveness_score=live_score,
                 response=response,
                 punch_id=punch.id,
                 session_id=session_id,
             ),
         )
-        return FacePunchRead(
-            punch=punch, similarity=similarity, liveness_score=assessment.live_score
-        )
+        return FacePunchRead(punch=punch, similarity=similarity, liveness_score=live_score)
 
     async def _consume_session(
         self,
@@ -2124,12 +2191,18 @@ class FacePunchService:
         return session_id
 
     def _in_flight_wait_seconds(self) -> float:
-        """Longest a duplicate waits for the original request: its liveness run plus one
-        detect + search per frame at the provider timeout, plus a margin."""
+        """Longest a duplicate waits for the original request: its liveness run (and, with the
+        adaptive rules, our own same-person check) plus one detect + search per frame at the
+        provider timeout, plus a margin."""
         settings = self._settings
         return (
             settings.face_liveness_timeout_seconds
             + 2 * settings.face_liveness_frames * settings.face_provider_timeout_seconds
+            + (
+                settings.face_os_inference_timeout_seconds
+                if settings.face_punch_adaptive_enabled
+                else 0.0
+            )
             + 5.0
         )
 

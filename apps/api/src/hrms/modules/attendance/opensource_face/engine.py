@@ -99,7 +99,7 @@ class OpenSourceFaceVerificationProvider:
         self._settings = settings
         self._store: EmbeddingStore = store if store is not None else DbEmbeddingStore(settings)
 
-    def _embedding_service(self) -> SFaceEmbeddingService:
+    def embedding_service(self) -> SFaceEmbeddingService:
         if self._embedder is None:
             from pathlib import Path
 
@@ -115,12 +115,12 @@ class OpenSourceFaceVerificationProvider:
     def warm_up(self) -> None:
         """Verifies assets and loads a model now - called at startup so a bad deployment fails
         on boot, not on the first punch."""
-        self._embedding_service().warm_up()
+        self.embedding_service().warm_up()
 
     async def _embed(self, image: bytes, *, operation: str) -> EmbeddingOutcome:
         started = time.perf_counter()
         try:
-            outcome = await self._embedding_service().embed(image)
+            outcome = await self.embedding_service().embed(image)
         except EmbeddingError as exc:
             safe_count(DEPENDENCY_CALLS, _DEPENDENCY, "failure")
             safe_count(DEPENDENCY_ERRORS, _DEPENDENCY, type(exc).__name__)
@@ -171,7 +171,7 @@ class OpenSourceFaceVerificationProvider:
                 company_id=company_id,
                 employee_id=employee_id,
                 person_ref=person_ref,
-                model_version=self._embedding_service().model_version,
+                model_version=self.embedding_service().model_version,
                 embedding=embedding,
             )
         except Exception as exc:  # noqa: BLE001 - any store failure is an infrastructure error
@@ -185,7 +185,7 @@ class OpenSourceFaceVerificationProvider:
             await self._store.add_sample(
                 company_id=company_id,
                 person_ref=person_ref,
-                model_version=self._embedding_service().model_version,
+                model_version=self.embedding_service().model_version,
                 embedding=embedding,
                 max_samples=self._max_samples,
             )
@@ -200,7 +200,7 @@ class OpenSourceFaceVerificationProvider:
             stored = await self._store.load(company_id=company_id, person_ref=person_ref)
         except Exception as exc:  # noqa: BLE001
             raise self._store_failure("verify", exc) from exc
-        current = self._embedding_service().model_version
+        current = self.embedding_service().model_version
         references = [s.embedding for s in stored if s.model_version == current]
         if not references:
             # Nothing comparable (profile gone, or enrolled with another model version): an
