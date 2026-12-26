@@ -215,6 +215,26 @@ class EmployeeRepository:
         )
         return (await session.execute(stmt)).scalar_one_or_none()
 
+    async def employee_code_in_use(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        employee_code: str,
+        exclude_employee_id: UUID | None = None,
+    ) -> bool:
+        """Ignores case, as `login_lookup_employee_user` does: the unique constraint alone would
+        let `emp-1` and `EMP-1` coexist, and sign-in could not tell them apart. Soft-deleted rows
+        count, because the constraint covers them too."""
+        conditions = [
+            Employee.company_id == company_id,
+            func.upper(Employee.employee_code) == func.upper(employee_code),
+        ]
+        if exclude_employee_id is not None:
+            conditions.append(Employee.id != exclude_employee_id)
+        stmt = select(Employee.id).where(*conditions).limit(1)
+        return (await session.execute(stmt)).first() is not None
+
     async def update_employee(
         self,
         session: AsyncSession,
@@ -259,7 +279,11 @@ class EmployeeRepository:
         explicit warning). Lazily creates the company's `number_series` row on first use
         (`ON CONFLICT DO NOTHING`) rather than requiring `organisation`'s registration flow to
         seed it — this keeps the allocator fully self-contained inside the employee module
-        (`01_EMPLOYEE_FOUNDATION_AUDIT.md` §1.6)."""
+        (`01_EMPLOYEE_FOUNDATION_AUDIT.md` §1.6).
+
+        Numbers already in use are skipped: an admin or an import may have given someone a code
+        the series has not reached yet. Failing on it instead would roll the counter back too, so
+        every later create would hit the same number."""
         await session.execute(
             text(
                 """
@@ -273,20 +297,24 @@ class EmployeeRepository:
             ),
             {"id": str(uuid4()), "company_id": str(company_id)},
         )
-        result = await session.execute(
-            text(
-                """
-                UPDATE number_series
-                SET current_number = current_number + 1, updated_at = now()
-                WHERE company_id = :company_id AND entity_type = 'EMPLOYEE_CODE'
-                RETURNING current_number, prefix, separator, padding
-                """
-            ),
-            {"company_id": str(company_id)},
-        )
-        row = result.one()
-        current_number, prefix, separator, padding = row
-        return f"{prefix}{separator}{current_number:0{padding}d}"
+        while True:
+            result = await session.execute(
+                text(
+                    """
+                    UPDATE number_series
+                    SET current_number = current_number + 1, updated_at = now()
+                    WHERE company_id = :company_id AND entity_type = 'EMPLOYEE_CODE'
+                    RETURNING current_number, prefix, separator, padding
+                    """
+                ),
+                {"company_id": str(company_id)},
+            )
+            current_number, prefix, separator, padding = result.one()
+            code = f"{prefix}{separator}{current_number:0{padding}d}"
+            if not await self.employee_code_in_use(
+                session, company_id=company_id, employee_code=code
+            ):
+                return code
 
 
 class EmploymentRepository:

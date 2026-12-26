@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, MoreHorizontal, Pencil, Power, Send, UserCheck } from "lucide-react";
+import { ArrowLeft, Hash, MoreHorizontal, Pencil, Power, Send, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { EmployeeAttendancePanel } from "@/components/attendance/employee-attendance-panel";
 import { EmployeeInsights } from "@/components/attendance/employee-insights";
+import { ChangeEmployeeIdDialog } from "@/components/employee/change-employee-id-dialog";
 import { DeactivateEmployeeDialog } from "@/components/employee/deactivate-employee-dialog";
 import { ConcurrencyConflictBanner } from "@/components/employee/concurrency-conflict-banner";
 import { AssignmentChangeDialog } from "@/components/employee/assignment-change-dialog";
@@ -104,6 +105,7 @@ export default function EmployeeDetailPage() {
   const [saving, setSaving] = useState(false);
   const [staleMessage, setStaleMessage] = useState<string | null>(null);
 
+  const [changeIdOpen, setChangeIdOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [statusChanging, setStatusChanging] = useState(false);
 
@@ -400,7 +402,7 @@ export default function EmployeeDetailPage() {
                     Edit
                   </Button>
                 ) : null}
-                {canInvite || canDeactivate ? (
+                {canUpdate || canInvite || canDeactivate ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button type="button" variant="outline" size="icon" aria-label="More actions">
@@ -408,6 +410,12 @@ export default function EmployeeDetailPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-[12rem]">
+                      {canUpdate ? (
+                        <DropdownMenuItem onSelect={() => setChangeIdOpen(true)}>
+                          <Hash className="h-4 w-4" aria-hidden="true" />
+                          Change employee ID
+                        </DropdownMenuItem>
+                      ) : null}
                       {canInvite ? (
                         <DropdownMenuItem disabled={inviting} onSelect={() => void handleInvite()}>
                           <Send className="h-4 w-4" aria-hidden="true" />
@@ -548,6 +556,19 @@ export default function EmployeeDetailPage() {
           initialChangeType={workDialog.changeType}
           onOpenChange={(open) => setWorkDialog((prev) => ({ ...prev, open }))}
           onSaved={() => work.reload()}
+        />
+      ) : null}
+
+      {employee ? (
+        <ChangeEmployeeIdDialog
+          employee={employee}
+          open={changeIdOpen}
+          onOpenChange={setChangeIdOpen}
+          onSaved={(updated) => {
+            setEmployee(updated);
+            setChangeIdOpen(false);
+            toast({ title: `Employee ID changed to ${updated.employee_code}`, variant: "success" });
+          }}
         />
       ) : null}
 

@@ -1442,7 +1442,7 @@ erDiagram
 ### `employee`  
 Model `Employee` — `modules/employee/models.py`
 
-> Permanent employee identity (docs/modules/employee/05_EMPLOYEE_ARCHITECTURE_DECISIONS.md Part C) — `id`/`employee_code` are never reissued, including across a rehire. Deliberately does not carry anything that changes with the job (department/designation/branch/manager/ shift — Assignment, E-04), any
+> Permanent employee identity (docs/modules/employee/05_EMPLOYEE_ARCHITECTURE_DECISIONS.md Part C) — `id`/`employee_code` are never reissued, including across a rehire, though an admin can change `employee_code`. Refer to an employee by `id`, never by code. Deliberately does not carry anything that changes with the job (department/designation/branch/manager/ shift — Assignment, E-04), any
 
 | Column | Type | Null? | Key | References |
 |---|---|---|---|---|
