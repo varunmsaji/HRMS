@@ -1,7 +1,8 @@
 """Pydantic request/response schemas for the employee module — E-01 (identity foundation) only.
 
 Fields deliberately excluded from `EmployeeCreate`/`EmployeeUpdate`, and why:
-- `employee_code`: system-generated via the `number_series` allocator, never client-settable.
+- `employee_code`: excluded from `EmployeeCreate` only. The `number_series` allocator assigns it;
+  an admin can change it afterwards through `EmployeeUpdate`.
 - `status`: system-managed via lifecycle actions (FR-EMP-014); no transition exists in this
   slice, so it is set once at creation (`PRE_JOINING`) and never exposed as writable.
 - `display_name`: derived, not directly editable.
@@ -24,6 +25,7 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    StringConstraints,
     TypeAdapter,
     field_validator,
     model_validator,
@@ -73,6 +75,16 @@ _EARLIEST_DOB = date(1900, 1, 1)
 Mobile = Annotated[str, Field(max_length=20, pattern=r"^\+?[0-9][0-9 ()\-]{5,18}[0-9]$")]
 Pincode = Annotated[
     str, Field(max_length=10, pattern=r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,8}[A-Za-z0-9]$")
+]
+#: No `@`: the sign-in screens treat an identifier containing one as an email address.
+EmployeeCode = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=30,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._/\-]*$",
+    ),
 ]
 CountryCode = Annotated[str, Field(min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")]
 
@@ -169,6 +181,7 @@ class EmployeeCreate(_EmployeeFieldRules):
 class EmployeeUpdate(_EmployeeFieldRules):
     model_config = ConfigDict(extra="forbid")
 
+    employee_code: EmployeeCode | None = None
     first_name: str | None = Field(default=None, min_length=1, max_length=100)
     middle_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
@@ -199,6 +212,14 @@ class EmployeeUpdate(_EmployeeFieldRules):
     photo_url: str | None = None
     custom_fields: dict[str, Any] | None = None
     is_active: bool | None = None
+
+    @field_validator("employee_code")
+    @classmethod
+    def _employee_code_not_null(cls, v: str | None) -> str | None:
+        # Runs only when the field is sent: it can be left out, but not cleared.
+        if v is None:
+            raise ValueError("Employee ID is required")
+        return v
 
 
 class EmployeeConfirmInput(BaseModel):

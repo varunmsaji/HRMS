@@ -3,9 +3,7 @@
 Follows the exact checklist established by
 `tests/integration/modules/organisation/test_grade.py`: create, list, get, mass-assignment
 rejection, stale-version conflict, deactivate, reactivate, audit-row assertions, cross-tenant
-isolation, permission matrix. No "duplicate code rejected" case — unlike Grade's `code`,
-`employee_code` is system-generated (number-series allocated), never client-supplied, so there is
-no client input that could collide.
+isolation, permission matrix. Changing an employee's code is covered in `test_employee_code.py`.
 """
 
 from datetime import date, timedelta
@@ -199,13 +197,13 @@ async def test_update_employee_mass_assignment_rejected(
         response = await client.patch(
             f"/v1/employees/{employee['id']}",
             headers={**headers, "If-Match": str(employee["version"])},
-            json={"id": str(uuid4()), "employee_code": "EMP-9999", "status": "ACTIVE"},
+            json={"id": str(uuid4()), "last_name": "Rao", "status": "ACTIVE"},
         )
         assert response.status_code == 422
 
         after = await client.get(f"/v1/employees/{employee['id']}", headers=headers)
         assert after.json()["data"]["id"] == employee["id"]
-        assert after.json()["data"]["employee_code"] == employee["employee_code"]
+        assert after.json()["data"]["last_name"] == employee["last_name"]
     finally:
         await _cleanup_employees(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)

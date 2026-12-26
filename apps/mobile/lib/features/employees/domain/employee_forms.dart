@@ -23,6 +23,8 @@ const employeeSpec = FormSpec(
     FieldSpec('first_name', 'First name', required: true),
     FieldSpec('middle_name', 'Middle name'),
     FieldSpec('last_name', 'Last name'),
+    // Generated on create. Not `required`: that would also be checked on the create form.
+    FieldSpec('employee_code', 'Employee ID', editOnly: true, hint: 'If they sign in with this ID, they must use the new one'),
     FieldSpec('personal_email', 'Personal email', kind: FieldKind.email),
     FieldSpec('personal_mobile', 'Personal mobile', kind: FieldKind.phone),
     FieldSpec('date_of_birth', 'Date of birth', kind: FieldKind.date),

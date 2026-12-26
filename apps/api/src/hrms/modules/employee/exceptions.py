@@ -567,16 +567,14 @@ class BankVersionRequiredError(ValidationError):
 
 
 class DuplicateEmployeeCodeError(ConflictError):
-    """Raised by `EmployeeService.create_employee` when a caller-supplied `employee_code`
-    override (bulk import only — the interactive `EmployeeCreate` schema never exposes this
-    field, per this module's own documented decision) collides with the `UNIQUE (company_id,
-    employee_code)` constraint. The interactive path never hits this today, since it always
-    goes through the `number_series` allocator instead."""
+    """The requested `employee_code` already belongs to someone in the company: an admin changing
+    an employee's code (`EmployeeService.update_employee`), or a bulk-import row that carries one.
+    Codes the `number_series` allocator assigns skip those already in use."""
 
     code = "DUPLICATE_EMPLOYEE_CODE"
 
     def __init__(self, *, employee_code: str) -> None:
-        message = f"employee_code '{employee_code}' is already in use"
+        message = f"Employee ID '{employee_code}' is already in use"
         super().__init__(
             message,
             details=[

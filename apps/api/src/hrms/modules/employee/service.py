@@ -401,9 +401,8 @@ class EmployeeService:
     ) -> EmployeeRead:
         """`employee_code_override` exists only for internal callers (bulk import,
         `modules/employee_import/service.py`) migrating a client's existing employee IDs — it is
-        deliberately not a field on `EmployeeCreate` itself (see module docstring: `employee_code`
-        is "system-generated ... never client-settable" for the interactive API). When omitted,
-        behavior is unchanged: the `number_series` allocator assigns the next code."""
+        deliberately not a field on `EmployeeCreate` itself. When omitted, the `number_series`
+        allocator assigns the next free code; an admin can change it later via `update_employee`."""
         await self._check_seat_limit(company_id)
 
         if employee_code_override is not None:
@@ -458,7 +457,7 @@ class EmployeeService:
                 },
             )
         except IntegrityError as exc:
-            # Only reachable via `employee_code_override` — the allocator path never collides.
+            # Normally only `employee_code_override`: the allocator skips codes already in use.
             raise DuplicateEmployeeCodeError(employee_code=employee_code) from exc
 
         read = employee_to_read(employee)
@@ -653,15 +652,35 @@ class EmployeeService:
             # A reactivated employee occupies a seat again — same limit as a brand-new one.
             await self._check_seat_limit(company_id)
 
+        new_code = patch.employee_code
+        changing_code = new_code is not None and new_code != before_read.employee_code
+        if (
+            new_code is not None
+            and changing_code
+            and await self._repo.employee_code_in_use(
+                self._session,
+                company_id=company_id,
+                employee_code=new_code,
+                exclude_employee_id=employee_id,
+            )
+        ):
+            raise DuplicateEmployeeCodeError(employee_code=new_code)
+
         now = datetime.now(UTC)
-        updated = await self._repo.update_employee(
-            self._session,
-            company_id=company_id,
-            employee_id=employee_id,
-            values=values,
-            expected_version=expected_version,
-            now=now,
-        )
+        try:
+            updated = await self._repo.update_employee(
+                self._session,
+                company_id=company_id,
+                employee_id=employee_id,
+                values=values,
+                expected_version=expected_version,
+                now=now,
+            )
+        except IntegrityError as exc:
+            # Another request took the code between the check above and this write.
+            if new_code is not None and changing_code:
+                raise DuplicateEmployeeCodeError(employee_code=new_code) from exc
+            raise
         if updated is None:
             current = await self._repo.get_employee(
                 self._session, company_id=company_id, employee_id=employee_id
