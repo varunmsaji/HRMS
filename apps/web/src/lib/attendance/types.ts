@@ -252,6 +252,33 @@ export interface FaceProfile {
   revoked_by_user_id: string | null;
 }
 
+/** One photo of a face scan. A null result means that check did not run on this photo. */
+export interface FaceScanPhoto {
+  number: number;
+  live_result: string | null;
+  live_problem: string | null;
+  live_score: string | null;
+  match_result: string | null;
+  similarity: string | null;
+}
+
+/** One attempt to punch with a face: results and scores only, never a photo. */
+export interface FaceScan {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  scanned_at: string;
+  direction: "IN" | "OUT" | null;
+  result: string;
+  /** The face service or our own check failed; not the employee's doing. */
+  service_problem: boolean;
+  provider_down: boolean;
+  similarity: string | null;
+  live_score: string | null;
+  punch_id: string | null;
+  photos: FaceScanPhoto[];
+}
+
 /** A one-time, HR-opened window in which the employee self-enrolls from the mobile app. */
 export interface FaceEnrollmentWindow {
   id: string;

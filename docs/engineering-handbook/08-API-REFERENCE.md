@@ -193,6 +193,7 @@
 | GET | `/attendance/face-enrollment-policy` | `get_face_enrollment_policy` (2378) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `DataEnvelope[FaceEnrollmentPolicyRead]` | 200_OK |
 | PUT | `/attendance/face-enrollment-policy` | `update_face_enrollment_policy` (2388) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | `FaceEnrollmentPolicyUpdate` | `DataEnvelope[FaceEnrollmentPolicyRead]` | 200_OK |
 | GET | `/attendance/face-profiles` | `list_face_profiles` (2404) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `ListEnvelope[FaceProfileRead]` | 200_OK |
+| GET | `/attendance/face-scans` | `list_face_scans` | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `ListEnvelope[FaceScanRead]` | 200_OK |
 | GET | `/attendance/face-profiles/{employee_id}/enrollment` | `get_face_enrollment_status` (2422) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `DataEnvelope[FaceEnrollmentStatusRead]` | 200_OK |
 | POST | `/attendance/face-profiles/{employee_id}/enrollment-window` | `open_face_enrollment_window` (2439) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `DataEnvelope[FaceEnrollmentWindowRead]` | 201_CREATED |
 | DELETE | `/attendance/face-profiles/{employee_id}/enrollment-window` | `cancel_face_enrollment_window` (2464) | perm | `ATTENDANCE.FACE_ENROLLMENT_MANAGE` | — | `None` | 204_NO_CONTENT |

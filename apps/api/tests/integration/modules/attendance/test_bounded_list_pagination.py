@@ -22,6 +22,7 @@ BOUNDED_ROUTES = [
     "/v1/attendance-periods",
     "/v1/leave-projections",
     "/v1/attendance/face-profiles",
+    "/v1/attendance/face-scans",
     "/v1/payroll/pay-runs",
     "/v1/payroll/adjustments",
 ]

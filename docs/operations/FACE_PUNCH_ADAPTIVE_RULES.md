@@ -28,9 +28,11 @@ and with a printed photo and a screen. No impostor attempt may pass.
    API's environment and recreate the API container. It refuses to start if the model files are
    missing. Use the same `FACE_OS_DETECTOR_SCORE_THRESHOLD` as production (0.6; the default 0.9
    finds fewer faces, so the trial would not represent production).
-4. Watch the attempts: `provider_response.identity` has `policy` (`ONE_PERSON` or `EVERY_FRAME`) and
-   the `pass_mark` applied to each photo. The API log line `face_same_person_check` says why our own
-   model did or did not agree, with the lowest similarity.
+4. Watch the attempts. HR sees refused scans, with each photo's scores, under Face Scans on the web
+   (`GET /attendance/face-scans`; `outcome=ALL` adds the passed ones). In the database,
+   `provider_response.identity` has `policy` (`ONE_PERSON` or `EVERY_FRAME`) and the `pass_mark`
+   applied to each photo. The API log line `face_same_person_check` says why our own model did or
+   did not agree, with the lowest similarity.
 
 To go back, set it to `false` and recreate the container. No data changes either way.
 

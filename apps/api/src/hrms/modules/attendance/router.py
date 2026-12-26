@@ -73,6 +73,7 @@ from hrms.modules.attendance.face_rate_limit import (
     face_review_photo_rate_limit,
     punch_rate_limit,
 )
+from hrms.modules.attendance.face_scans import FaceScanOutcome, FaceScanRead, FaceScanService
 from hrms.modules.attendance.face_service import FaceEnrollmentService, FacePunchService
 from hrms.modules.attendance.geofence_form import parse_form_location
 from hrms.modules.attendance.muster_export import MusterExportService
@@ -2448,6 +2449,46 @@ async def list_face_profiles(
 ) -> ListEnvelope[FaceProfileRead]:
     data, total = await service.list_profiles(
         tenant.company_id, scope=scope, caller_employee_id=user.employee_id, page=page
+    )
+    return ListEnvelope(
+        data=data,
+        pagination=build_pagination_meta(page, total=total),
+        meta=build_meta(current_request_id() or "unknown"),
+    )
+
+
+@router.get("/attendance/face-scans", status_code=status.HTTP_200_OK)
+async def list_face_scans(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session, scope="function")],
+    scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_FACE_ENROLLMENT_MANAGE))],
+    page: Annotated[PageParams, Depends(bounded_pagination_params)],
+    employee_id: Annotated[UUID | None, Query()] = None,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+    outcome: Annotated[FaceScanOutcome, Query()] = "FAILED",
+) -> ListEnvelope[FaceScanRead]:
+    """Attempts to punch with a face, newest first: the result, the scores and what was wrong with
+    each photo. Refused scans only unless `outcome=ALL`. `date_from`/`date_to` are company-local
+    dates. Limited to the employees the caller's scope can see. Never returns a photo or a vendor
+    id. Read only."""
+    from hrms.modules.employee.service import EmployeeService
+    from hrms.modules.organisation.service import OrganisationService
+
+    company = await OrganisationService(session).get_company_profile(tenant.company_id)
+    visible_ids = await EmployeeService(session).resolve_visible_employee_ids(
+        tenant.company_id, scope, user.employee_id
+    )
+    data, total = await FaceScanService(session).list_scans(
+        tenant.company_id,
+        page=page,
+        visible_employee_ids=visible_ids,
+        employee_id=employee_id,
+        date_from=date_from,
+        date_to=date_to,
+        outcome=outcome,
+        tz_name=company.timezone,
     )
     return ListEnvelope(
         data=data,
