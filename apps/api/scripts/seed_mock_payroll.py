@@ -789,9 +789,30 @@ async def compliance(hr: Api, admin: Api, db: asyncpg.Connection, company_id: uu
     # Maker-checker sign-off of the (mock) statutory rates: HR reviews and notes each rate through
     # the API (audited), the company admin verifies it. The rates were inserted by SQL with no
     # audit trail, which the verifier check rightly refuses on its own.
+    # A state with no professional tax rate blocks the run. Mock data only: record "none" for it.
+    for r in await db.fetch(
+        """SELECT DISTINCT upper(s.pt_state_code) AS state FROM employee_statutory s
+               WHERE s.company_id = $1 AND s.pt_state_code IS NOT NULL AND NOT EXISTS (
+                 SELECT 1 FROM statutory_rate r WHERE r.company_id = s.company_id
+                   AND r.scheme = 'PT' AND r.state_code = upper(s.pt_state_code))""",
+        company_id,
+    ):
+        await hr.call(
+            "POST",
+            "/payroll/statutory-rates",
+            json={
+                "scheme": "PT",
+                "state_code": r["state"],
+                "effective_from": "2025-04-01",
+                "parameters": {"slabs": []},
+                "notes": "Mock data: no monthly professional tax recorded for this state",
+            },
+        )
+        log(f"compliance: empty PT rate recorded for {r['state']} (mock data)")
+
     for r in await db.fetch(
         """SELECT id, scheme, state_code, notes FROM statutory_rate
-               WHERE company_id = $1 AND verified_at IS NULL AND effective_to IS NULL""",
+               WHERE company_id = $1 AND verified_at IS NULL""",
         company_id,
     ):
         cur = await hr.call("GET", "/payroll/statutory-rates", params={"per_page": 100})

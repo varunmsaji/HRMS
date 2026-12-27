@@ -537,16 +537,17 @@ async def _locked_run(
     # A PF-applicable employee cannot be approved on an unverified PF rate (FR-PAY-005). The
     # sign-off comes from an independent user: the editor of a rate may not verify it (HR_ADMIN
     # policy; `test_hr_admin_separation.py`), and some cases edit the rate before this point.
+    # September 2026 uses both PF rates: the ceiling changed on the 17th.
     rates = await client.get("/v1/payroll/statutory-rates", headers=headers)
-    pf = next(r for r in rates.json()["data"] if r["scheme"] == "PF")
     verifier, _ = await _create_permission_scoped_user(
         company_id=company_id, permission_codes=["PAYROLL.STATUTORY_MANAGE"], data_scope="COMPANY"
     )
-    verified = await client.post(
-        f"/v1/payroll/statutory-rates/{pf['id']}/verify",
-        headers={**verifier, "If-Match": str(pf["version"])},
-    )
-    assert verified.status_code == 200, verified.text
+    for pf in [r for r in rates.json()["data"] if r["scheme"] == "PF"]:
+        verified = await client.post(
+            f"/v1/payroll/statutory-rates/{pf['id']}/verify",
+            headers={**verifier, "If-Match": str(pf["version"])},
+        )
+        assert verified.status_code == 200, verified.text
     run = await _create_run(client, headers, le, "2026-09")
     return await _action(client, headers, run, "lock-inputs")
 

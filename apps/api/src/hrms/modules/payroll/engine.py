@@ -35,13 +35,13 @@ Rules applied here:
 Money is integer paise; days and rates are `Decimal` until the final rounding to paise
 (ROUND_HALF_UP)."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from hrms.modules.payroll.breakup import ARREARS_PREFIX, reserved_component_code_reason
-from hrms.modules.payroll.income_tax import compute_tds
+from hrms.modules.payroll.income_tax import TDS_CODE, compute_tds
 from hrms.modules.payroll.statutory import compute_statutory
 
 ERROR = "ERROR"
@@ -142,6 +142,9 @@ class EmployeeInput:
     arrears: tuple["ArrearsInput", ...] = ()
     # The attendance summary's late-day penalty total (paise); 0 on summaries frozen before it.
     late_penalty_minor: int = 0
+    # Not employed in this month: only money owed for earlier months is paid (a leaver, or someone
+    # added after they had already left).
+    arrears_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -238,6 +241,8 @@ def compute_employee(inputs: EmployeeInput) -> EmployeeResult:
     issues = list(inputs.snapshot_issues)
     days = Decimal(inputs.days_in_month)
 
+    if inputs.arrears_only:
+        return _finish(inputs, [], issues)
     if not inputs.has_summary:
         return EmployeeResult(issues=issues)  # the snapshot already recorded why
     if inputs.paid_days is None:
@@ -447,6 +452,7 @@ def compute_employee(inputs: EmployeeInput) -> EmployeeResult:
             profile=stat.get("profile"),
             employee=stat.get("employee") or {},
             rates=stat.get("rates") or {},
+            pf_windows=stat.get("pf_windows"),
         )
         issues.extend(Issue(i.code, i.severity, i.message) for i in result.issues)
         lines.extend(
@@ -474,6 +480,13 @@ def compute_employee(inputs: EmployeeInput) -> EmployeeResult:
                    "amount_minor": inputs.late_penalty_minor},
         ))  # fmt: skip
 
+    return _finish(inputs, lines, issues)
+
+
+def _finish(
+    inputs: EmployeeInput, lines: list[ComputedLine], issues: list[Issue]
+) -> EmployeeResult:
+    """Adds arrears and income tax to the month's own lines, then the totals and net-pay checks."""
     arrear_lines, arrear_issues = _arrears(inputs.arrears)
     lines.extend(arrear_lines)
     issues.extend(arrear_issues)
@@ -494,6 +507,9 @@ def compute_employee(inputs: EmployeeInput) -> EmployeeResult:
             ytd_tds_deducted_minor=it["ytd_tds_deducted_minor"],
             profile=it.get("profile"),
             rate=it.get("rate"),
+            recurring_monthly_minor=_recurring_monthly(inputs, lines),
+            is_last_month=bool(it.get("leaves_this_month"))
+            or _leaves_before_month_end(inputs, it["period_month"]),
         )
         issues.extend(Issue(i.code, i.severity, i.message) for i in tds_result.issues)
         lines.extend(
@@ -545,6 +561,22 @@ def compute_employee(inputs: EmployeeInput) -> EmployeeResult:
     )
 
 
+def _recurring_monthly(inputs: EmployeeInput, lines: list[ComputedLine]) -> int:
+    """The regular pay expected in each later month: the latest salary's full monthly earnings, or
+    a daily-wage employee's wages this month. Overtime, encashment and arrears do not repeat."""
+    if not inputs.segments:
+        return 0
+    last = max(inputs.segments, key=lambda s: s.date_from)
+    if last.pay_basis == "DAILY_WAGE":
+        return sum(line.amount_minor for line in lines if line.component_code == "DAILY_WAGES")
+    return sum(line.monthly_minor for line in last.lines if line.component_type == "EARNING")
+
+
+def _leaves_before_month_end(inputs: EmployeeInput, period_month: date) -> bool:
+    month_end = period_month.replace(day=inputs.days_in_month)
+    return all(s.date_to < month_end for s in inputs.segments)
+
+
 def _arrears(items: tuple[ArrearsInput, ...]) -> tuple[list[ComputedLine], list[Issue]]:
     """FR-PAY-010 — for each earlier month, recompute it in full and pay the difference from
     what was paid, per component, as `ARR_<component>` lines of the same type (earnings add to
@@ -553,7 +585,10 @@ def _arrears(items: tuple[ArrearsInput, ...]) -> tuple[list[ComputedLine], list[
     lines: dict[str, dict[str, Any]] = {}
     issues: list[Issue] = []
     for item in items:
-        result = compute_employee(item.inputs)
+        # Income tax is never recomputed for an earlier month: the arrears are taxed as part of the
+        # month that pays them. Dropped here too, for runs locked while snapshots still carried it.
+        result = compute_employee(replace(item.inputs, income_tax=None))
+        paid = {code: line for code, line in item.paid.items() if code != TDS_CODE}
         for issue in result.issues:
             if issue.severity == ERROR and issue.code not in _ARREARS_IGNORED_ISSUES:
                 issues.append(Issue(
@@ -566,9 +601,9 @@ def _arrears(items: tuple[ArrearsInput, ...]) -> tuple[list[ComputedLine], list[
             for line in result.lines
             if line.line_type != "ROUNDING"
         }
-        for code in sorted(set(recomputed) | set(item.paid)):
+        for code in sorted(set(recomputed) | set(paid)):
             now_line = recomputed.get(code)
-            paid_line = item.paid.get(code)
+            paid_line = paid.get(code)
             ref = now_line or paid_line
             assert ref is not None
             new_amount = now_line.amount_minor if now_line else 0
@@ -681,6 +716,7 @@ def employee_input_from_snapshot(snapshot: dict[str, Any], days_in_month: int) -
         snapshot_issues=tuple(
             Issue(i["code"], i["severity"], i["message"]) for i in snapshot.get("issues", [])
         ),
+        arrears_only=bool(snapshot.get("arrears_only")),
         statutory=_statutory_from_snapshot(snapshot.get("statutory")),
         income_tax=_income_tax_from_snapshot(snapshot.get("income_tax")),
         arrears=tuple(

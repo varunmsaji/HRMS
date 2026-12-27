@@ -5,8 +5,10 @@ the effective-dated slab rate snapshotted with the run — the same "rate is dat
 use" shape as `statutory.py`.
 
 Section 192's average-rate method: project the year's income from what has actually been paid so
-far plus this month's rate continuing for the rest of the year, tax the projection, then divide
-what is still owed by the months left to collect it.
+far, this month's pay and the regular monthly pay for the rest of the year, tax the projection,
+then collect what is still owed in proportion to pay: this month's share of the pay still expected
+this year. With steady pay that is an equal amount each month; a month with little or no pay (a
+joiner's first days, unpaid leave) takes little or no tax, never more than was earned.
 
 **v1 scope — documented, not a bug** (mirrors how `statutory.py` documents its own known limits):
 
@@ -19,8 +21,10 @@ what is still owed by the months left to collect it.
 - **No previous-employer income (Form 12B).** An employee who joined mid-year from another
   employer is taxed only on what *this* employer has paid them — under-withholding relative to
   their true annual income unless HR handles it outside the system.
-- **Section 87A rebate, no marginal relief.** Full rebate at or below the configured taxable-
-  income threshold; no smoothing for income just above it.
+- **Section 87A rebate with marginal relief.** Full rebate at or below the configured taxable-
+  income threshold; just above it, tax before cess never exceeds the income over the threshold.
+- **One-time pay is counted once.** Overtime, leave encashment and arrears are added to the year's
+  income as paid; only the regular monthly pay is projected over the months that remain.
 - **No surcharge.** Only a warning above the configured high-income threshold — compute and
   adjust by hand.
 - **Section 206AA (no PAN): blocked, not auto-penalised.** A run with tax due and no PAN on file
@@ -36,6 +40,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
+
+#: The income-tax line of a pay run.
+TDS_CODE = "TDS_EMPLOYEE"
 
 _HUNDRED = Decimal(100)
 _RUPEE = Decimal(100)
@@ -108,11 +115,16 @@ def compute_tds(
     ytd_tds_deducted_minor: int,
     profile: dict[str, Any] | None,
     rate: dict[str, Any] | None,
+    recurring_monthly_minor: int | None = None,
+    is_last_month: bool = False,
 ) -> TdsResult:
     """`profile` is `{"tax_regime": "NEW"/"OLD"/None, "has_pan": bool}` from the employee's
     statutory profile, or `None` when the employee has no statutory profile at all (mirrors
     `statutory.compute_statutory`'s own `profile is None` gate — nothing to compute yet).
-    `rate` is the snapshotted `TDS` scheme rate — `{"id", "parameters", "verified"}` — or `None`."""
+    `rate` is the snapshotted `TDS` scheme rate — `{"id", "parameters", "verified"}` — or `None`.
+    `recurring_monthly_minor` is the regular pay expected in each later month (default: this
+    month's earnings). `is_last_month` — the employee is not paid after this month, so nothing is
+    projected and the whole remaining liability is collected now."""
     if profile is None:
         return TdsResult()
 
@@ -141,14 +153,23 @@ def compute_tds(
         return TdsResult(issues=issues)
 
     p = rate["parameters"]
-    remaining = months_remaining_in_fy(period_month)
-    projected_annual = ytd_taxable_earnings_minor + this_month_taxable_earnings_minor * remaining
+    remaining = 1 if is_last_month else months_remaining_in_fy(period_month)
+    recurring = (
+        this_month_taxable_earnings_minor
+        if recurring_monthly_minor is None
+        else recurring_monthly_minor
+    )
+    projected_annual = (
+        ytd_taxable_earnings_minor + this_month_taxable_earnings_minor + recurring * (remaining - 1)
+    )
     standard_deduction = int(p["standard_deduction_minor"])
     taxable = max(0, projected_annual - standard_deduction)
 
     rebate_limit = int(p["rebate_taxable_income_limit_minor"])
     rebate_applied = taxable <= rebate_limit
-    tax = Decimal(0) if rebate_applied else _slab_tax(taxable, p["slabs"])
+    slab_tax = Decimal(0) if rebate_applied else _slab_tax(taxable, p["slabs"])
+    # Marginal relief (Section 87A): tax cannot exceed the income above the rebate limit.
+    tax = min(slab_tax, Decimal(max(0, taxable - rebate_limit)))
     cess = tax * _pct(p["cess_percent"])
     annual_tax_minor = _to_rupee(tax + cess)
 
@@ -161,7 +182,14 @@ def compute_tds(
         ))  # fmt: skip
 
     remaining_liability = max(0, annual_tax_minor - ytd_tds_deducted_minor)
-    this_month_tds = _to_rupee(Decimal(remaining_liability) / remaining) if remaining > 0 else 0
+    pay_still_expected = projected_annual - ytd_taxable_earnings_minor
+    this_month_tds = (
+        _to_rupee(
+            Decimal(remaining_liability) * this_month_taxable_earnings_minor / pay_still_expected
+        )
+        if pay_still_expected > 0
+        else 0
+    )
 
     # Verification is required only once real tax is actually due — an employee comfortably
     # under the rebate threshold shouldn't block a run over an unverified slab table they'll
@@ -183,17 +211,19 @@ def compute_tds(
     lines: list[TdsLine] = []
     if this_month_tds > 0:
         lines.append(TdsLine(
-            "TDS_EMPLOYEE", "Income tax (TDS)", "DEDUCTION", this_month_tds, 135,
+            TDS_CODE, "Income tax (TDS)", "DEDUCTION", this_month_tds, 135,
             trace={
                 "regime": regime,
-                "formula": "(projected annual tax − TDS already deducted this year) ÷ months "
-                "remaining in the financial year",
+                "formula": "(projected annual tax − TDS already deducted this year) × this "
+                "month's pay ÷ pay still expected this financial year",
                 "projected_annual_income_minor": projected_annual,
                 "standard_deduction_minor": standard_deduction,
                 "taxable_income_minor": taxable,
                 "rebate_applied": rebate_applied,
                 "rebate_taxable_income_limit_minor": rebate_limit,
-                "slab_tax_minor": _to_rupee(tax),
+                "slab_tax_minor": _to_rupee(slab_tax),
+                "marginal_relief_minor": _to_rupee(slab_tax - tax),
+                "recurring_monthly_minor": recurring,
                 "cess_percent": str(p["cess_percent"]),
                 "annual_tax_minor": annual_tax_minor,
                 "ytd_taxable_earnings_minor": ytd_taxable_earnings_minor,

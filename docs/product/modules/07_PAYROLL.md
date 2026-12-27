@@ -109,6 +109,10 @@ Optimistic concurrency via `If-Match` on transitions.
 `GET /payroll/pay-runs/{run}/bank-advice` (`BANK_ADVICE_DOWNLOAD`, Company Admin) — CSV for FINALISED/PAID runs: employees with `net > 0` and `payment_mode = BANK`; columns Employee code, name, account holder, **full account number**, IFSC, bank, amount, narration "Salary <Mon YYYY>". Built on demand from the encrypted bank record (never stored); CSV-injection neutralised for text cells; download audited without account numbers. Generic format, not bank-specific.
 
 ### 4.8 Corrections and arrears
+
+* **Leavers:** an employee no longer employed is added to the next run when they have pending corrections that add days; only the arrears are paid. Days to recover stay pending. A backdated change that comes to more pay is also paid; one that comes to less, or that cannot be recomputed, is left out of the run.
+* **Added late:** an employee who worked in a finalised month but was missing from its run is paid through a day correction, up to the days employed.
+* **Income tax** is never part of arrears; it is taken once, in the month the arrears are paid.
 * **Pay adjustment** (`POST /payroll/adjustments`, `RUN_PROCESS`): a signed `paid_days_delta` against a **finalised** run (`FINALISED/PAID`); resulting paid days must stay within `[0, payable_days]` considering earlier adjustments (concurrency-locked). `PENDING` until the entity's next run is finalised, then `APPLIED`. Withdrawable while `PENDING` (`DELETE`). To correct before finalisation, reopen the attendance period instead.
 * **Arrears** (automatic): at lock, for each earlier finalised month of the same entity within **12 months** (`ARREARS_LOOKBACK_MONTHS`) where (a) a pending adjustment exists or (b) any salary input (CTC, statutory profile, salary assignment, structure version) covering that month was recorded **after that run's finalisation** and produces a different snapshot, the month is recomputed in full and the difference per component becomes `ARR_<code>` lines (earnings add to gross; deductions such as PF on arrears add to deductions). Statutory amounts on arrears use that month's own recompute. TDS is not recomputed for historical months.
 
@@ -141,7 +145,9 @@ Multiplier comes from the overtime policy rate row matched for the day class; no
 `days × (full-month Basic ÷ days_in_month)` per ledger encashment entry dated within the month and owned by the entity. *Example:* 2 days, Basic ₹25,000, 30-day month → ₹1,666.67. Not PF/ESI wage.
 
 ### 5.5 PF (`statutory.compute_statutory`)
-Defaults (data, editable; seeded `PF` effective 2014-09-01): employee 12 %, employer 12 %, EPS 8.33 %, wage ceiling ₹15,000, EDLI 0.5 %, admin 0.5 %, EPS age limit 58.
+Defaults (data, editable; seeded `PF` effective 2014-09-01): employee 12 %, employer 12 %, EPS 8.33 %, wage ceiling ₹15,000, EDLI 0.5 %, admin 0.5 %, EPS age limit 58; from 2026-09-17 the ceiling is ₹25,000 (S.O. 5109(E)). A company still on the unedited ₹15,000 default gets it automatically, unverified; a company that changed its PF rate keeps its own and must add it.
+
+When the PF rate changes part-way through a month, each part uses its own rate: `W` is shared by employed days, the ceiling by calendar days, and the parts are added before rounding. Every rate used must be verified.
 ```
 PF wages W = Σ earned components flagged is_pf_wage (BASIC by default; daily wages)
 capped = min(W, ceiling);  base = W if employee opted out of ceiling (pf_wage_ceiling_opt_out) else capped
@@ -156,7 +162,7 @@ VPF = fixed monthly vpf_amount, or vpf_percentage × base      (deduction, emplo
 
 ### 5.6 ESI, professional tax, LWF
 * **ESI** (only if the statutory profile marks ESI applicable): ESI wages = earned components flagged `is_esi_wage` + overtime. Employee share and employer share **round up** to the next rupee; defaults employee 0.75 %, employer 3.25 %, ceiling ₹21,000 (a gross above the ceiling is only a warning `ESI_ABOVE_CEILING`); if average daily ESI wage (`wages ÷ paid_days`) ≤ ₹176 (default exempt limit) the employee share is zero but employer share stays. Warning if no ESI IP number.
-* **Professional tax**: by the profile's PT state; slab on the month's gross (optionally gender-specific; per-month overrides, e.g. February). No rate row for the state → `PT_RATE_MISSING` **warning** and **no PT is deducted** (an empty slab list means the state levies none). Seeded examples: Maharashtra (MH, 2023-07-01) and Karnataka (KA, 2025-04-01).
+* **Professional tax**: by the profile's PT state; slab on the month's gross (optionally gender-specific; per-month overrides, e.g. February). No rate row for the state → `PT_RATE_MISSING` **error**, which blocks approval (an empty slab list means the state levies none). Seeded examples: Maharashtra (MH, 2023-07-01) and Karnataka (KA, 2025-04-01).
 * **LWF**: only if the profile marks LWF applicable and the month appears in the rate's `months`; slab on gross gives employee and employer amounts. No rate → `LWF_RATE_MISSING` ERROR.
 * **Verification gate:** any used rate not verified → `STATUTORY_UNVERIFIED` ERROR (blocks approval). Editing a rate clears its verification.
 * All statutory figures in the seeded data are **starting values only** ("Verify before use"). Whether they match current law is **not established**.
@@ -164,11 +170,12 @@ VPF = fixed monthly vpf_amount, or vpf_percentage × base      (deduction, emplo
 ### 5.7 Income tax (TDS) — new regime only (`income_tax.compute_tds`)
 ```
 remaining = months from this month through March (inclusive)
-projected_annual = YTD taxable earnings (this entity's finalised runs this FY) + this_month_gross × remaining
+projected_annual = YTD taxable earnings (this entity's finalised runs this FY) + this_month_gross + regular_monthly_pay × (remaining − 1)
+                   (overtime, encashment and arrears are not regular pay; if the employee leaves this month, remaining = 1)
 taxable = max(0, projected_annual − standard_deduction)              (seeded ₹75,000)
-tax = 0 if taxable ≤ rebate limit (seeded ₹12,00,000 taxable; no marginal relief) else Σ slab% × band
+tax = 0 if taxable ≤ rebate limit (seeded ₹12,00,000 taxable) else min(Σ slab% × band, taxable − rebate limit)
 annual_tax = round_to_rupee(tax × (1 + cess 4 %))
-this_month_TDS = round_to_rupee(max(0, annual_tax − YTD TDS) ÷ remaining)
+this_month_TDS = round_to_rupee(max(0, annual_tax − YTD TDS) × this_month_gross ÷ (projected_annual − YTD taxable earnings))
 ```
 Seeded slabs (FY 2025-26, from 2025-04-01): 0–4 L 0 %, 4–8 L 5 %, 8–12 L 10 %, 12–16 L 15 %, 16–20 L 20 %, 20–24 L 25 %, >24 L 30 %.
 *Worked example (hypothetical):* month 1 of FY (April): remaining 12; this-month gross ₹1,00,000; YTD 0 → projected ₹12,00,000; taxable ₹11,25,000 ≤ ₹12,00,000 → rebate → TDS 0. With gross ₹1,50,000: projected ₹18,00,000; taxable ₹17,25,000; tax = 4L×0 + 4L×5 % (20,000) + 4L×10 % (40,000) + 4L×15 % (60,000) + 1.25L×20 % (25,000) = ₹1,45,000; cess 4 % → ₹1,50,800; ÷ 12 → ₹12,567 (round to rupee) this month.
@@ -186,7 +193,7 @@ Previous = the entity's most recent earlier finalised run. A first-ever run has 
 ```
 gross = Σ EARNING lines (including ARR_ earnings);  deductions = Σ DEDUCTION lines;  net = gross − deductions
 ```
-Employer contributions (EPF, EPS, EDLI, admin, employer ESI, employer LWF) are reported but not part of net. Errors: `NEGATIVE_NET`, `BANK_MISSING` (net > 0 and no bank/payment details), `BANK_ACCOUNT_MISSING` (bank mode without account). Warnings: `ZERO_NET`, `UAN_MISSING`, `ESI_IP_MISSING`, `ESI_ABOVE_CEILING`, `PT_RATE_MISSING`, `BASIC_MISSING`, `TDS_*` warnings.
+Employer contributions (EPF, EPS, EDLI, admin, employer ESI, employer LWF) are reported but not part of net. Errors: `NEGATIVE_NET`, `BANK_MISSING` (net > 0 and no bank/payment details), `BANK_ACCOUNT_MISSING` (bank mode without account), `PT_RATE_MISSING`, `STATUTORY_PROFILE_MISSING` (employed with no statutory profile). Warnings: `ZERO_NET`, `UAN_MISSING`, `ESI_IP_MISSING`, `ESI_ABOVE_CEILING`, `BASIC_MISSING`, `TDS_*` warnings.
 
 ---
 
@@ -221,7 +228,7 @@ No Celery jobs in Payroll; all actions are user-triggered. Cross-module reads: A
 |---|---|---|
 | P-1 | Not implemented: reimbursements, loans/advances, bonuses, F&F settlement (negative leave balance "recovered in F&F" but no F&F exists), off-cycle runs, Form 16/24Q/ECR/ESI returns, payment/bank reconciliation, year-end processing, payroll reports/exports. | Verified |
 | P-2 | Seeded statutory data unverified by design; legal correctness not established. PT seeded only for MH and KA; other states produce a warning and **no PT deduction**. | Verified |
-| P-3 | TDS: new regime only, no exemptions/declarations, no prior-employer income, no surcharge, no marginal relief; `is_taxable` flag ignored by TDS. | Verified |
+| P-3 | TDS: new regime only, no exemptions/declarations, no prior-employer income, no surcharge; `is_taxable` flag ignored by TDS. | Verified |
 | P-4 | Approve, finalise and mark-paid share one permission held by Company Admin; no independent finalise/payment reviewer. HR can edit and verify its own statutory rates. | Verified |
 | P-5 | Single-admin tenants cannot satisfy maker≠checker if the same user computes. | Verified |
 | P-6 | Mark-paid is a manual flag; no payment confirmation. | Verified |

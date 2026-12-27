@@ -26,7 +26,7 @@ vi.mock("@/components/common/toast", () => ({
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+  apiClient: { get: vi.fn(), getList: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
   newIdempotencyKey: () => "test-idempotency-key",
 }));
 
@@ -195,5 +195,44 @@ describe("PayRunDetailPage", () => {
         { headers: { "Idempotency-Key": "test-idempotency-key" } },
       ),
     );
+  });
+
+  it("records the days owed to someone who was missing from a finalised run", async () => {
+    const finalised = { ...computedRun, status: "FINALISED" as const, variance_open_count: 0 };
+    mockLoad(finalised, [{ ...flagged, variance_reason: "ok" }]);
+    vi.mocked(apiClient.getList).mockResolvedValue({
+      data: [{ id: "emp-2", first_name: "Late", last_name: "Joiner", employee_code: "E002" }],
+      pagination: undefined,
+    } as never);
+    mockedPost.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<PayRunDetailPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Pay a missed employee" }));
+    await user.type(screen.getByLabelText(/Days to pay/), "30");
+    await user.type(screen.getByLabelText(/^Reason/), "Added late");
+    expect(screen.getByRole("button", { name: "Record correction" })).toBeDisabled();
+    await screen.findByRole("option", { name: "Late Joiner (E002)" });
+    await user.selectOptions(screen.getByLabelText(/^Employee/), "emp-2");
+    await user.click(screen.getByRole("button", { name: "Record correction" }));
+
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/payroll/adjustments",
+        {
+          source_pay_run_id: "run-1",
+          employee_id: "emp-2",
+          paid_days_delta: "30",
+          reason: "Added late",
+        },
+        { headers: { "Idempotency-Key": "test-idempotency-key" } },
+      ),
+    );
+  });
+
+  it("says so when day corrections cannot be loaded", async () => {
+    mockLoad({ ...computedRun, status: "FINALISED", variance_open_count: 0 }, [flagged]);
+    render(<PayRunDetailPage />);
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
   });
 });

@@ -186,3 +186,51 @@ def test_no_tax_regime_set_defaults_to_new_with_a_warning() -> None:
     )
     assert {i.code for i in result.issues} == {"TDS_REGIME_NOT_SET"}
     assert result.issues[0].severity == "WARNING"
+
+
+def test_marginal_relief_just_above_the_rebate_limit() -> None:
+    """₹12,80,000 a year: taxable ₹12,05,000 is ₹5,000 over the ₹12,00,000 limit. Slab tax would be
+    ₹60,750, but relief caps tax at that ₹5,000; with 4% cess, ₹5,200 for the year."""
+    result = compute_tds(
+        period_month=date(2027, 3, 1),
+        this_month_taxable_earnings_minor=1_00_000_00,
+        ytd_taxable_earnings_minor=11_80_000_00,
+        ytd_tds_deducted_minor=0,
+        profile=_profile(),
+        rate=_rate(),
+    )
+    line = result.lines[0]
+    assert line.amount_minor == 5_200_00
+    assert line.trace["slab_tax_minor"] == 60_750_00
+    assert line.trace["marginal_relief_minor"] == 55_750_00
+
+
+def test_one_time_pay_is_counted_once_in_the_projection() -> None:
+    """₹1,00,000 regular pay plus a ₹45,000 leave payout in April: ₹12,45,000 for the year, which
+    is under the limit — not ₹17,40,000."""
+    kwargs: dict[str, Any] = {
+        "period_month": date(2026, 4, 1),
+        "this_month_taxable_earnings_minor": 1_45_000_00,
+        "ytd_taxable_earnings_minor": 0,
+        "ytd_tds_deducted_minor": 0,
+        "profile": _profile(),
+        "rate": _rate(),
+    }
+    assert compute_tds(**kwargs).lines  # repeated every month, it would be taxed
+    assert compute_tds(**kwargs, recurring_monthly_minor=1_00_000_00).lines == []
+
+
+def test_last_month_projects_nothing_and_collects_the_rest() -> None:
+    """Leaves in October after ₹18,00,000: taxable ₹17,75,000 with October's ₹50,000. Slab tax
+    20,000 + 40,000 + 60,000 + 35,000 = ₹1,55,000, with cess ₹1,61,200; ₹1,00,000 already paid."""
+    result = compute_tds(
+        period_month=date(2026, 10, 1),
+        this_month_taxable_earnings_minor=50_000_00,
+        ytd_taxable_earnings_minor=18_00_000_00,
+        ytd_tds_deducted_minor=1_00_000_00,
+        profile=_profile(),
+        rate=_rate(),
+        recurring_monthly_minor=3_00_000_00,
+        is_last_month=True,
+    )
+    assert result.lines[0].amount_minor == 61_200_00

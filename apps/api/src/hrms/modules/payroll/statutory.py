@@ -11,7 +11,9 @@ seeds are data, marked unverified until compliance signs them off. What is fixed
   the employee opted to contribute on higher wages (`pf_wage_ceiling_opt_out`). Employee share,
   employer share; of the employer share, EPS on wages up to the ceiling (none from age 58), the
   rest to EPF. EDLI on wages up to the ceiling; admin charges on PF wages. VPF on top, employee
-  only. Each amount rounds half-up to the rupee.
+  only. Each amount rounds half-up to the rupee. When the PF rate changes during the month, each
+  part of the month uses its own rate: wages are shared by employed days, the ceiling by calendar
+  days, and the parts are added before rounding.
 - **ESI** (ESI Act): ESI wages = earned components flagged `is_esi_wage` plus overtime. Whether
   the employee is covered is the statutory profile's `is_esi_applicable` (coverage is fixed per
   contribution period, which HR manages); a gross above the ceiling is only a warning. Employee
@@ -102,6 +104,43 @@ def _line(
     return StatutoryLine(code, name, line_type, amount, order, trace)
 
 
+@dataclass(frozen=True)
+class _PfPart:
+    """PF wages contributed on at one rate: `base` for the employee and employer shares, `capped`
+    (never above the ceiling) for pension and EDLI."""
+
+    parameters: dict[str, Any]
+    base: Decimal
+    capped: Decimal
+
+
+def _pf_parts(
+    pf_wages_minor: int,
+    rate: dict[str, Any],
+    windows: list[dict[str, Any]] | None,
+    opted_out: bool,
+) -> list[_PfPart]:
+    if not windows:
+        windows = [{**rate, "calendar_days": 1, "employed_days": 1}]
+    employed = sum(int(w["employed_days"]) for w in windows)
+    calendar_days = sum(int(w["calendar_days"]) for w in windows)
+    parts = []
+    for window in windows:
+        p = window["parameters"]
+        wages = Decimal(pf_wages_minor) * int(window["employed_days"]) / employed
+        ceiling = Decimal(int(p["wage_ceiling_minor"])) * window["calendar_days"] / calendar_days
+        capped = min(wages, ceiling)
+        parts.append(_PfPart(p, wages if opted_out else capped, capped))
+    return parts
+
+
+def _pf_total(parts: list[_PfPart], percent: str, *, capped: bool = False) -> int:
+    return _to_rupee(sum(
+        ((p.capped if capped else p.base) * _pct(p.parameters.get(percent, "0")) for p in parts),
+        Decimal(0),
+    ))  # fmt: skip
+
+
 def compute_statutory(
     *,
     month_end: date,
@@ -112,9 +151,12 @@ def compute_statutory(
     profile: dict[str, Any] | None,
     employee: dict[str, Any],
     rates: dict[str, Any],
+    pf_windows: list[dict[str, Any]] | None = None,
 ) -> StatutoryResult:
     """`rates` maps a scheme (`PF`, `ESI`, `PT`, `LWF`) to its snapshotted rate —
-    `{"id", "parameters", "verified", "state_code"}` — or `None` when none is in force."""
+    `{"id", "parameters", "verified", "state_code"}` — or `None` when none is in force.
+    `pf_windows` is set only when the PF rate at month end does not cover every employed day: the
+    PF rates that do, each with its `calendar_days` in the month and `employed_days`."""
     lines: list[StatutoryLine] = []
     issues: list[StatutoryIssue] = []
     if profile is None:
@@ -138,27 +180,47 @@ def compute_statutory(
 
     # -- PF ------------------------------------------------------------------------------
     if profile.get("is_pf_applicable"):
-        rate = need("PF", "PF")
+        rate: dict[str, Any] | None
+        if pf_windows:
+            rate = pf_windows[-1]
+            if not all(window.get("verified") for window in pf_windows):
+                issues.append(StatutoryIssue(
+                    "STATUTORY_UNVERIFIED", "ERROR",
+                    "A PF rate used this month has not been verified by compliance — verify it "
+                    "under Payroll → Statutory Rates",
+                ))  # fmt: skip
+        else:
+            rate = need("PF", "PF")
         if rate is not None:
             p = rate["parameters"]
-            ceiling = int(p["wage_ceiling_minor"])
-            capped = min(pf_wages_minor, ceiling)
-            base = pf_wages_minor if profile.get("pf_wage_ceiling_opt_out") else capped
-            wages = Decimal(base)
-            employee_pf = _to_rupee(wages * _pct(p["employee_percent"]))
-            employer_total = _to_rupee(wages * _pct(p["employer_percent"]))
+            opted_out = bool(profile.get("pf_wage_ceiling_opt_out"))
+            parts = _pf_parts(pf_wages_minor, rate, pf_windows, opted_out)
+            wages = sum((part.base for part in parts), Decimal(0))
+            employee_pf = _pf_total(parts, "employee_percent")
+            employer_total = _pf_total(parts, "employer_percent")
             age = _age_on(employee.get("date_of_birth"), month_end)
             eps_age_limit = int(p.get("eps_age_limit", 58))
             eps = (
                 0
                 if age is not None and age >= eps_age_limit
-                else min(_to_rupee(Decimal(capped) * _pct(p["eps_percent"])), employer_total)
+                else min(_pf_total(parts, "eps_percent", capped=True), employer_total)
             )
             epf = employer_total - eps
-            edli = _to_rupee(Decimal(capped) * _pct(p.get("edli_percent", "0")))
-            admin = _to_rupee(wages * _pct(p.get("admin_percent", "0")))
-            common = {"rate_id": rate["id"], "pf_wages_minor": pf_wages_minor,
-                      "ceiling_minor": ceiling, "contribution_base_minor": base}  # fmt: skip
+            edli = _pf_total(parts, "edli_percent", capped=True)
+            admin = _pf_total(parts, "admin_percent")
+            base = int(wages.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+            common: dict[str, Any] = {
+                "rate_id": rate["id"], "pf_wages_minor": pf_wages_minor,
+                "ceiling_minor": int(p["wage_ceiling_minor"]), "contribution_base_minor": base,
+            }  # fmt: skip
+            if pf_windows:
+                common["rate_periods"] = [
+                    {"from": w["from"], "to": w["to"], "rate_id": w["id"],
+                     "ceiling_minor": int(w["parameters"]["wage_ceiling_minor"]),
+                     "contribution_base_minor": int(
+                         part.base.quantize(Decimal(1), rounding=ROUND_HALF_UP))}
+                    for w, part in zip(pf_windows, parts, strict=True)
+                ]  # fmt: skip
             lines.append(_line("PF_EMPLOYEE", "Provident Fund", "DEDUCTION", employee_pf, 110,
                                formula=f"{p['employee_percent']}% of PF wages"
                                + ("" if base == pf_wages_minor else " up to the ceiling"),
@@ -234,9 +296,10 @@ def compute_statutory(
         rate = rates.get("PT")
         if rate is None:
             issues.append(StatutoryIssue(
-                "PT_RATE_MISSING", "WARNING",
-                f"No professional tax rates are set up for state {state} — no PT deducted. Add "
-                "them (an empty slab list means the state levies none)",
+                "PT_RATE_MISSING", "ERROR",
+                f"No professional tax rates are set up for state {state}. Add them under Payroll → "
+                "Statutory Rates and have them verified (an empty slab list means the state levies "
+                "none)",
             ))  # fmt: skip
         else:
             if not rate.get("verified"):
