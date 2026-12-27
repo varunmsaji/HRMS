@@ -94,6 +94,24 @@ describe("PunchChangeLog", () => {
     expect(screen.getByText(/Late entry/)).toBeInTheDocument();
   });
 
+  it("never repeats a change, and moves on, after a new one shifted the pages", async () => {
+    const changes = Array.from({ length: 52 }, (_, i) => change(`a${i}`, { reason: `Reason ${i}.` }));
+    // One new change is made after page 1, so page 2 starts with the last change of page 1.
+    const shifted = [change("new"), ...changes];
+    mockedGetList
+      .mockResolvedValueOnce(envelope(changes.slice(0, 25), 52))
+      .mockResolvedValueOnce(envelope(shifted.slice(25, 50), 53))
+      .mockResolvedValueOnce(envelope(shifted.slice(50), 53));
+    render(<PunchChangeLog timezone="UTC" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await screen.findByText("Showing 49 of 53");
+    expect(screen.getAllByText("Reason: Reason 24.")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("Showing 52 of 53");
+    expect(mockedGetList.mock.calls.map((call) => call[1]?.page)).toEqual([1, 2, 3]);
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
   it("offers a retry when the history cannot be loaded", async () => {
     mockedGetList.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(envelope([change("1")]));
     render(<PunchChangeLog timezone="UTC" />);
