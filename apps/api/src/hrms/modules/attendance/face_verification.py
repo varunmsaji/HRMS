@@ -11,9 +11,14 @@ Face++ (faceplusplus.com) behaviour this adapter relies on:
   persists indefinitely. One FaceSet per employee stands in for Luxand's "person": its
   `faceset_token` is what this adapter returns as `person_id` and stores in
   `employee_face_profile.provider_person_id`.
-- `/facepp/v3/search` compares a fresh `face_token` against a FaceSet and returns `confidence` on
-  a 0..100 scale (not 0..1) — normalised here before comparing against `Settings.
-  face_match_min_similarity`.
+- `/facepp/v3/compare` accepts the photo itself against a stored `face_token`, so no separate
+  `detect` call is needed: it lists every face it found in `faces1` (`[]` for none), compares the
+  biggest one and returns `confidence` on a 0..100 scale (not 0..1) — normalised here before
+  comparing against `Settings.face_match_min_similarity`. A `face_token` it returns cannot be
+  relied on for `addface` (refused on the production key), so a photo to add goes through `detect`.
+- `/facepp/v3/search` is NOT used. On the production key (checked 2026-12-27) and on trial keys it
+  answers 200 with `results: []` for a FaceSet that holds the very face searched, and leaves out
+  its documented `faces` list.
 - Errors come back as a JSON body with an `error_message` field (success bodies never have one),
   regardless of HTTP status — so outcomes are read from that field, not the status code.
 - There is no confirmed single-photo liveness/anti-spoofing endpoint: Face++ markets liveness as
@@ -47,16 +52,18 @@ if TYPE_CHECKING:
 
 PROVIDER_FACEPP = "FACEPP"
 
-#: Reference faces compared per verification when falling back from `search` (an enrollment
-#: holds the front photo plus four angles).
+#: Reference faces compared per verification (an enrollment holds the front photo plus four
+#: angles).
 _MAX_COMPARE_REFERENCES = 8
+#: Employees whose reference face tokens are remembered per process.
+_MAX_REMEMBERED_PERSONS = 5000
 
 MatchDecision = Literal["MATCHED", "NO_MATCH", "NO_FACE", "MULTIPLE_FACES"]
 
 
 @dataclass(frozen=True)
 class FaceMatchResult:
-    """The only part of a Face++ search that leaves this adapter. Deliberately minimal: the raw
+    """The only part of a Face++ answer that leaves this adapter. Deliberately minimal: the raw
     body carries face tokens, rectangles and landmarks that nothing downstream needs, so it is
     neither returned nor stored. `provider_request_id` is Face++'s own correlation id (for a
     support ticket); it identifies a request, not a face."""
@@ -196,6 +203,17 @@ class FaceppFaceVerificationProvider:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._client: httpx.AsyncClient | None = None
         self._gate: asyncio.Semaphore | None = None
+        # FaceSet -> its reference face tokens, the one that last matched first, so a verification
+        # usually needs one `compare` and no `getdetail`. Memory only. Safe to remember: a FaceSet
+        # changes only through the methods below, during its one enrollment, and whether an
+        # employee may punch is decided by their profile, never by what is remembered here.
+        self._references: dict[str, list[str]] = {}
+
+    def _remember(self, person_id: str, references: list[str]) -> None:
+        self._references.pop(person_id, None)
+        if len(self._references) >= _MAX_REMEMBERED_PERSONS:
+            self._references.pop(next(iter(self._references)))
+        self._references[person_id] = references
 
     def _pooled(self) -> tuple[httpx.AsyncClient, asyncio.Semaphore]:
         loop = asyncio.get_running_loop()
@@ -318,7 +336,9 @@ class FaceppFaceVerificationProvider:
         )
         if "_error_message" in body:
             raise self._error(operation, body)
-        faces = body.get("faces")
+        return self._single_face_token(body.get("faces"), operation, body)
+
+    def _single_face_token(self, faces: object, operation: str, body: dict[str, Any]) -> str | None:
         if not isinstance(faces, list):
             raise self._unrecognised(operation, body)
         if not faces:
@@ -344,9 +364,11 @@ class FaceppFaceVerificationProvider:
         faceset_token = body.get("faceset_token")
         if not isinstance(faceset_token, str) or not faceset_token:
             raise self._unrecognised("enroll", body)
+        self._remember(faceset_token, [token])
         return faceset_token
 
     async def add_reference_photo(self, *, person_id: str, image: bytes, content_type: str) -> None:
+        self._references.pop(person_id, None)
         token = await self._detect_face_token(image, content_type, operation="add_reference_photo")
         if token is None:
             raise FaceProviderNoFaceError("No face detected in the reference photo.")
@@ -359,49 +381,24 @@ class FaceppFaceVerificationProvider:
             raise self._error("add_reference_photo", body)
 
     async def verify(self, *, person_id: str, image: bytes, content_type: str) -> FaceMatchResult:
-        """Searches this one employee's FaceSet (`person_id`) for the face in `image`. Because the
-        FaceSet belongs to a single employee, a result at or above the threshold means "this
-        employee"; it is never a match against some other face in the tenant."""
+        """Compares the face in `image` with this one employee's own reference faces (`person_id`
+        is their FaceSet), never with anyone else in the tenant. The best confidence decides, so it
+        stops at the first reference that reaches the threshold: the rest could not change a match.
+        A photo that does not match is compared with every reference."""
+        references = await self._reference_tokens(person_id)
+        if not references:
+            return FaceMatchResult("NO_MATCH", None)
         try:
-            token = await self._detect_face_token(image, content_type, operation="verify")
-        except FaceProviderMultipleFacesError:
-            return FaceMatchResult("MULTIPLE_FACES", None)
-        if token is None:
-            return FaceMatchResult("NO_FACE", None)
-        body = await self._request(
-            "/facepp/v3/search",
-            operation="verify",
-            data={"faceset_token": person_id, "face_token": token},
-        )
-        if "_error_message" in body:
-            raise self._error("verify", body)
-        results = body.get("results")
-        if not isinstance(results, list):
-            raise self._unrecognised("verify", body)
-        request_id = _request_id(body)
-        if not results:
-            # `search` over a non-empty FaceSet always answers with its best candidates, however
-            # poor. Empty means the endpoint is not actually searching (seen on trial keys, where
-            # it answers 200 with `results: []` for a FaceSet that holds the very face searched).
-            # Fall back to comparing against the FaceSet's own reference faces; the threshold
-            # that decides MATCHED is unchanged.
-            return await self._compare_against_faceset(person_id, token, request_id)
-        # Every entry must be well formed; one malformed entry makes the whole response
-        # untrustworthy rather than silently skipped. The best confidence decides.
-        similarities: list[Decimal] = []
-        for entry in results:
-            similarity = _similarity(entry.get("confidence")) if isinstance(entry, dict) else None
-            if similarity is None:
-                raise self._unrecognised("verify", body)
-            similarities.append(similarity)
-        best = max(similarities)
-        decision: MatchDecision = "MATCHED" if best >= self._min_similarity else "NO_MATCH"
-        return FaceMatchResult(decision, best, request_id, _strictest_threshold(body))
+            return await self._compare(person_id, references, image, content_type)
+        except FaceProviderError:
+            # Whatever went wrong, the next attempt reads the FaceSet again.
+            self._references.pop(person_id, None)
+            raise
 
-    async def _compare_against_faceset(
-        self, person_id: str, token: str, request_id: str | None
-    ) -> FaceMatchResult:
-        """Best `compare` confidence between `token` and each face stored in the FaceSet."""
+    async def _reference_tokens(self, person_id: str) -> list[str]:
+        known = self._references.get(person_id)
+        if known:
+            return known
         detail = await self._request(
             "/facepp/v3/faceset/getdetail",
             operation="verify",
@@ -413,32 +410,71 @@ class FaceppFaceVerificationProvider:
         if not isinstance(stored, list):
             raise self._unrecognised("verify", detail)
         references = [t for t in stored if isinstance(t, str) and t][:_MAX_COMPARE_REFERENCES]
+        if references:
+            self._remember(person_id, references)
+        return references
+
+    async def _compare(
+        self, person_id: str, references: list[str], image: bytes, content_type: str
+    ) -> FaceMatchResult:
+        token: str | None = None
         similarities: list[Decimal] = []
         thresholds: list[Decimal | None] = []
+        request_id: str | None = None
+        decision: MatchDecision = "NO_MATCH"
         for reference in references:
-            body = await self._request(
-                "/facepp/v3/compare",
-                operation="verify",
-                data={"face_token1": token, "face_token2": reference},
-            )
+            if token is None:
+                body = await self._request(
+                    "/facepp/v3/compare",
+                    operation="verify",
+                    data={"face_token2": reference},
+                    files={"image_file1": ("face", image, content_type)},
+                )
+            else:
+                body = await self._request(
+                    "/facepp/v3/compare",
+                    operation="verify",
+                    data={"face_token1": token, "face_token2": reference},
+                )
             if "_error_message" in body:
                 raise self._error("verify", body)
+            if token is None:
+                # Read before the confidence: Face++ silently compares the biggest of several
+                # faces, and which one is the employee is a guess this adapter refuses to make.
+                try:
+                    token = await self._only_face(body, image, content_type)
+                except FaceProviderMultipleFacesError:
+                    return FaceMatchResult("MULTIPLE_FACES", None)
+                if token is None:
+                    return FaceMatchResult("NO_FACE", None)
             similarity = _similarity(body.get("confidence"))
             if similarity is None:
                 raise self._unrecognised("verify", body)
             similarities.append(similarity)
             thresholds.append(_strictest_threshold(body))
             request_id = _request_id(body) or request_id
-        if not similarities:
-            return FaceMatchResult("NO_MATCH", None, request_id)
-        best = max(similarities)
-        decision: MatchDecision = "MATCHED" if best >= self._min_similarity else "NO_MATCH"
+            if similarity >= self._min_similarity:
+                decision = "MATCHED"
+                if reference != references[0]:
+                    self._remember(
+                        person_id, [reference, *(r for r in references if r != reference)]
+                    )
+                break
         # The highest of the answers' thresholds; unknown if any answer lacked one.
         known = [t for t in thresholds if t is not None]
         threshold = max(known) if len(known) == len(thresholds) else None
-        return FaceMatchResult(decision, best, request_id, threshold)
+        return FaceMatchResult(decision, max(similarities), request_id, threshold)
+
+    async def _only_face(self, body: dict[str, Any], image: bytes, content_type: str) -> str | None:
+        """The one face `compare` found in the photo; None when it found none. A key that leaves the
+        list out (as `search` does) costs one `detect` call: without it nobody can tell how many
+        people are in the photo."""
+        if "faces1" not in body:
+            return await self._detect_face_token(image, content_type, operation="verify")
+        return self._single_face_token(body["faces1"], "verify", body)
 
     async def delete_person(self, *, person_id: str) -> None:
+        self._references.pop(person_id, None)
         body = await self._request(
             "/facepp/v3/faceset/delete",
             operation="delete_person",

@@ -160,7 +160,7 @@ committed.** PostgreSQL and Face++ cannot commit together; this system does not 
 ## 6. Enrollment reservation (no DB locks across provider calls)
 
 A self-enrollment submission commits a short *reservation* (lease) on the HR-opened window, then
-does liveness and the ~18 sequential Face++ calls under one wall-clock budget with **no
+does liveness and the 14 sequential Face++ calls under one wall-clock budget with **no
 transaction open**, then finalises in a second short transaction that re-locks the window and proves
 the reservation is still its own.
 
@@ -220,8 +220,10 @@ been exercised**; do so on staging by forcing each condition once.
 
 ## 9. Face++ limits that must be confirmed with the vendor (not assumed here)
 
-A punch makes **one detect + one search per submitted frame** (default 3 frames ⇒ 6 requests); an
-enrollment makes about 18 requests. The following are unknown for this account and must be obtained
+A punch makes **one compare per submitted frame** (default 3 frames ⇒ 3 requests), plus one
+getdetail the first time a server process sees the employee and a few more compares when the first
+reference photo is not the one that matches. `search` is not used: it returns nothing on our key. An
+enrollment makes 14 requests. The following are unknown for this account and must be obtained
 in writing before sizing or load-testing:
 
 - request rate (QPS) and concurrent-request limit per API key, and how excess is signalled;

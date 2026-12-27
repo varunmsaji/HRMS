@@ -795,7 +795,7 @@ class FaceEnrollmentService:
         1. reserve — one short transaction takes `FOR UPDATE` on the window and profile, checks
            everything (open, not already enrolled, attempt limit, no live reservation) and
            commits a lease on the window (`submission_token`);
-        2. work — the ~18 sequential Face++ calls (no liveness here: HR reviews the photo)
+        2. work — the 14 sequential Face++ calls (no liveness here: HR reviews the photo)
            under one wall-clock budget, holding no connection and no row lock;
         3. finalize — one short transaction re-locks the window and profile, proves the lease is
            still this submission's (HR may have cancelled or reopened the window meanwhile) and
@@ -1863,7 +1863,7 @@ class FacePunchService:
         person_id = profile.provider_person_id
 
         # Everything above was cheap database work. From here on the request does slow external
-        # work (liveness model, then up to one Face++ detect + search per frame): end the
+        # work (liveness model, then at least one Face++ compare per frame): end the
         # transaction first so no connection and no advisory lock (the idempotency-key lock) is
         # held across it. The punch itself is written in a fresh transaction below, which
         # re-takes the key lock and re-checks for a replay, so two concurrent same-key requests
@@ -2192,7 +2192,7 @@ class FacePunchService:
 
     def _in_flight_wait_seconds(self) -> float:
         """Longest a duplicate waits for the original request: its liveness run (and, with the
-        adaptive rules, our own same-person check) plus one detect + search per frame at the
+        adaptive rules, our own same-person check) plus two provider calls per frame at the
         provider timeout, plus a margin."""
         settings = self._settings
         return (

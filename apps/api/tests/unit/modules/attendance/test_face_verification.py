@@ -4,6 +4,7 @@ Uses `httpx.MockTransport`; nothing here contacts Face++."""
 import json
 from collections.abc import Callable
 from decimal import Decimal
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -11,13 +12,17 @@ from pydantic import ValidationError
 from structlog.testing import capture_logs
 
 from hrms.core.config.settings import Settings
+from hrms.modules.attendance.exceptions import FaceEnrollmentAngleMismatchError
+from hrms.modules.attendance.face_service import FaceEnrollmentService
 from hrms.modules.attendance.face_verification import (
+    FaceMatchResult,
     FaceppFaceVerificationProvider,
     FaceProviderError,
     FaceProviderMultipleFacesError,
     FaceProviderNoFaceError,
     get_face_verification_provider,
 )
+from hrms.modules.attendance.schemas import FACE_ENROLLMENT_ANGLES
 
 _API_KEY = "s3cr3t-facepp-key-marker-zzz"
 _API_SECRET = "s3cr3t-facepp-secret-marker-zzz"
@@ -151,59 +156,118 @@ async def test_add_reference_photo_no_face_is_user_correctable() -> None:
 # --- verify -----------------------------------------------------------------------------------
 
 
-async def test_verify_match_above_threshold() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/facepp/v3/detect":
-            return httpx.Response(200, json=_detect([_face()]))
-        return httpx.Response(
-            200,
-            json={
-                "results": [{"confidence": 97.123, "face_token": _FACE_TOKEN}],
-                "thresholds": {"1e-3": 62.0, "1e-4": 69.9, "1e-5": 73.8},
-            },
-        )
-
-    result = await _provider(handler).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-    assert result.decision == "MATCHED"
-    assert result.similarity == Decimal("0.9712")
-
-
-async def test_verify_provider_match_below_our_threshold_is_no_match() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/facepp/v3/detect":
-            return httpx.Response(200, json=_detect([_face()]))
-        return httpx.Response(200, json={"results": [{"confidence": 85.0}]})
-
-    result = await _provider(handler, face_match_min_similarity=0.9).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-    assert result.decision == "NO_MATCH"
-    assert result.similarity == Decimal("0.85")
-
-
-def _fallback_handler(
-    *, stored: list[str], confidence: float | None, calls: list[str] | None = None
+def _facepp(
+    scores: dict[str, object] | None = None,
+    *,
+    calls: list[httpx.Request] | None = None,
+    faces: object = "one",
+    thresholds: dict[str, object] | None = None,
 ) -> Callable[[httpx.Request], httpx.Response]:
-    """`search` answers 200 with no results (what a trial key does); getdetail lists `stored`; every
-    `compare` answers `confidence`."""
+    """Face++ as the production key behaves: `compare` takes the photo itself. `scores` maps each
+    stored reference to the confidence it gives; `faces=None` leaves `faces1` out."""
+    marks = {"ft_a": 97.0} if scores is None else scores
 
     def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
         if calls is not None:
-            calls.append(path)
-        if path == "/facepp/v3/detect":
+            calls.append(request)
+        content = request.content.decode("latin-1")
+        operation = request.url.path.removeprefix("/facepp/v3/")
+        if operation == "faceset/getdetail":
+            return httpx.Response(200, json={"face_tokens": list(marks)})
+        if operation == "detect":
             return httpx.Response(200, json=_detect([_face()]))
-        if path == "/facepp/v3/search":
-            return httpx.Response(200, json={"results": []})
-        if path == "/facepp/v3/faceset/getdetail":
-            return httpx.Response(200, json={"face_tokens": stored, "face_count": len(stored)})
-        if path == "/facepp/v3/compare":
-            return httpx.Response(200, json={"confidence": confidence, "request_id": "req-c"})
-        raise AssertionError(path)
+        assert operation == "compare", operation
+        reference = next(r for r in marks if r in content)
+        body: dict[str, object] = {"confidence": marks[reference], "request_id": "req-c"}
+        if thresholds is not None:
+            body["thresholds"] = thresholds.get(reference, thresholds)
+        if "image_file1" in content and faces is not None:
+            body["faces1"] = [_face()] if faces == "one" else faces
+        return httpx.Response(200, json=body)
 
     return handler
+
+
+def _operations(calls: list[httpx.Request]) -> list[str]:
+    return [c.url.path.removeprefix("/facepp/v3/") for c in calls]
+
+
+async def _verify(provider: FaceppFaceVerificationProvider) -> FaceMatchResult:
+    return await provider.verify(person_id=_PERSON, image=_IMG, content_type="image/jpeg")
+
+
+async def test_verify_match_above_threshold() -> None:
+    result = await _verify(_provider(_facepp({"ft_a": 97.123})))
+    assert (result.decision, result.similarity) == ("MATCHED", Decimal("0.9712"))
+
+
+async def test_verify_below_our_threshold_is_no_match() -> None:
+    result = await _verify(_provider(_facepp({"ft_a": 89.99})))
+    assert (result.decision, result.similarity) == ("NO_MATCH", Decimal("0.8999"))
+
+
+async def test_a_three_photo_punch_needs_one_call_per_photo_once_the_person_is_known() -> None:
+    calls: list[httpx.Request] = []
+    provider = _provider(_facepp({"ft_a": 95.0, "ft_b": 99.0}, calls=calls))
+
+    for _ in range(3):
+        assert (await _verify(provider)).decision == "MATCHED"
+    assert _operations(calls) == ["faceset/getdetail", "compare", "compare", "compare"]
+    assert all(_IMG in c.content for c in calls[1:])
+
+    calls.clear()  # the next day
+    for _ in range(3):
+        assert (await _verify(provider)).decision == "MATCHED"
+    assert _operations(calls) == ["compare"] * 3
+
+
+async def test_the_reference_that_matched_is_tried_first_next_time() -> None:
+    calls: list[httpx.Request] = []
+    provider = _provider(_facepp({"ft_a": 60.0, "ft_b": 70.0, "ft_c": 95.0}, calls=calls))
+
+    first = await _verify(provider)
+    assert (first.decision, first.similarity) == ("MATCHED", Decimal("0.95"))
+    assert _operations(calls) == ["faceset/getdetail"] + ["compare"] * 3
+    # The photo is uploaded once; the other comparisons use the face Face++ already read.
+    assert [_IMG in c.content for c in calls[1:]] == [True, False, False]
+    assert all(_FACE_TOKEN.encode() in c.content for c in calls[2:])
+
+    calls.clear()
+    assert (await _verify(provider)).decision == "MATCHED"
+    assert _operations(calls) == ["compare"]
+    assert b"ft_c" in calls[0].content
+
+
+async def test_a_different_person_is_compared_with_every_reference_and_refused() -> None:
+    """Being remembered from an earlier match never helps the next photo."""
+    scores: dict[str, object] = {"ft_a": 95.0, "ft_b": 90.0}
+    calls: list[httpx.Request] = []
+    provider = _provider(_facepp(scores, calls=calls))
+    assert (await _verify(provider)).decision == "MATCHED"
+
+    scores.update(ft_a=33.0, ft_b=41.0)
+    calls.clear()
+    result = await _verify(provider)
+
+    assert (result.decision, result.similarity) == ("NO_MATCH", Decimal("0.41"))
+    assert _operations(calls) == ["compare", "compare"]
+
+
+async def test_each_employee_is_compared_only_with_their_own_references() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = request.content.decode("latin-1")
+        if request.url.path.endswith("getdetail"):
+            person = parse_qs(content)["faceset_token"][0]
+            return httpx.Response(200, json={"face_tokens": [f"ref-of-{person}"]})
+        seen.append("fs-1" if "ref-of-fs-1" in content else "fs-2")
+        return httpx.Response(200, json={"faces1": [_face()], "confidence": 95.0})
+
+    provider = _provider(handler)
+    for person in ("fs-1", "fs-2", "fs-1"):
+        await provider.verify(person_id=person, image=_IMG, content_type="image/jpeg")
+    assert seen == ["fs-1", "fs-2", "fs-1"]
 
 
 @pytest.mark.parametrize(
@@ -215,112 +279,112 @@ def _fallback_handler(
         ({"1e-5": 0}, None),
         ({"1e-5": 173.8}, None),
         ({"1e-5": True}, None),
-        ([73.8], None),
         (None, None),
     ],
 )
 async def test_verify_reports_facepps_own_strictest_threshold(
-    thresholds: object, expected: Decimal | None
+    thresholds: dict[str, object] | None, expected: Decimal | None
 ) -> None:
-    body = {
-        "request_id": "req-9",
-        "results": [{"face_token": "ft_x", "confidence": 84.0}],
-        "thresholds": thresholds,
-    }
-    result = await _provider(_search_handler(body)).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
+    result = await _verify(_provider(_facepp({"ft_a": 84.0}, thresholds=thresholds)))
     assert result.provider_threshold == expected
     # It never changes the adapter's own verdict, which enrollment and the original rules use.
     assert result.decision == "NO_MATCH"
-
-
-async def test_verify_empty_search_falls_back_to_compare_and_matches() -> None:
-    calls: list[str] = []
-    handler = _fallback_handler(stored=["ft_a", "ft_b"], confidence=91.0, calls=calls)
-
-    result = await _provider(handler).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-
-    assert result.decision == "MATCHED"
-    assert result.similarity == Decimal("0.91")
-    assert calls.count("/facepp/v3/compare") == 2
 
 
 @pytest.mark.parametrize(
     ("marks", "expected"),
     [([73.8, 76.5], Decimal("0.765")), ([73.8, None], None), ([None, None], None)],
 )
-async def test_verify_compare_fallback_reports_the_strictest_threshold(
+async def test_several_comparisons_report_the_strictest_threshold(
     marks: list[float | None], expected: Decimal | None
 ) -> None:
-    """Accounts whose search always comes back empty depend on this path. One answer without a
-    threshold makes it unknown, which keeps the original pass mark."""
-    base = _fallback_handler(stored=["ft_a", "ft_b"], confidence=84.0)
-    remaining = list(marks)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        response = base(request)
-        if request.url.path != "/facepp/v3/compare":
-            return response
-        mark = remaining.pop(0)
-        thresholds = {} if mark is None else {"thresholds": {"1e-5": mark}}
-        return httpx.Response(200, json={**response.json(), **thresholds})
-
-    result = await _provider(handler).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
+    """One answer without a threshold makes it unknown, which keeps the original pass mark."""
+    thresholds: dict[str, object] = {
+        ref: {} if mark is None else {"1e-5": mark}
+        for ref, mark in zip(("ft_a", "ft_b"), marks, strict=True)
+    }
+    result = await _verify(_provider(_facepp({"ft_a": 84.0, "ft_b": 80.0}, thresholds=thresholds)))
     assert (result.decision, result.similarity) == ("NO_MATCH", Decimal("0.84"))
     assert result.provider_threshold == expected
 
 
-async def test_verify_empty_search_fallback_below_threshold_is_no_match() -> None:
-    handler = _fallback_handler(stored=["ft_a"], confidence=12.0)
-
-    result = await _provider(handler).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-
-    assert result.decision == "NO_MATCH"
-    assert result.similarity == Decimal("0.12")
-
-
-async def test_verify_empty_search_with_no_stored_faces_is_no_match() -> None:
-    handler = _fallback_handler(stored=[], confidence=99.0)
-
-    result = await _provider(handler).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-
-    assert result.decision == "NO_MATCH"
-    assert result.similarity is None
+async def test_verify_with_no_stored_faces_is_no_match() -> None:
+    calls: list[httpx.Request] = []
+    result = await _verify(_provider(_facepp({}, calls=calls)))
+    assert (result.decision, result.similarity) == ("NO_MATCH", None)
+    assert _operations(calls) == ["faceset/getdetail"]
 
 
 async def test_verify_no_face() -> None:
-    provider = _provider(_respond(_detect([])))
-    result = await provider.verify(person_id=_PERSON, image=_IMG, content_type="image/jpeg")
-    assert result.decision == "NO_FACE"
+    calls: list[httpx.Request] = []
+    # Face++ leaves the confidence out when it found no face.
+    result = await _verify(_provider(_facepp({"ft_a": None}, faces=[], calls=calls)))
+    assert (result.decision, result.similarity) == ("NO_FACE", None)
+    assert _operations(calls) == ["faceset/getdetail", "compare"]
 
 
-async def test_verify_result_without_confidence_is_unrecognised() -> None:
+async def test_verify_with_several_faces_is_ambiguous_not_a_guess() -> None:
+    """Face++ still answers with the biggest face's confidence; it must not be used."""
+    faces = [_face("ft_1"), _face("ft_2")]
+    result = await _verify(_provider(_facepp({"ft_a": 99.0}, faces=faces)))
+    assert (result.decision, result.similarity) == ("MULTIPLE_FACES", None)
+
+
+@pytest.mark.parametrize(
+    ("found", "decision"), [(1, "MATCHED"), (0, "NO_FACE"), (2, "MULTIPLE_FACES")]
+)
+async def test_an_answer_without_the_face_list_is_settled_by_detect(
+    found: int, decision: str
+) -> None:
+    """The production key's `search` leaves its documented face list out, so `compare` is not
+    trusted to always send one."""
+    base = _facepp(faces=None)
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/facepp/v3/detect":
-            return httpx.Response(200, json=_detect([_face()]))
-        return httpx.Response(200, json={"results": [{"face_token": _FACE_TOKEN}]})
+            return httpx.Response(200, json=_detect([_face(f"ft_{i}") for i in range(found)]))
+        return base(request)
 
+    assert (await _verify(_provider(handler))).decision == decision
+
+
+@pytest.mark.parametrize("faces", ["x", 1, [{}], ["x"], [{"face_token": ""}]])
+async def test_a_malformed_face_list_fails_closed(faces: object) -> None:
     with pytest.raises(FaceProviderError):
-        await _provider(handler).verify(person_id=_PERSON, image=_IMG, content_type="image/jpeg")
+        await _verify(_provider(_facepp(faces=faces)))
+
+
+@pytest.mark.parametrize("confidence", [None, "97", True, [97]])
+async def test_a_malformed_confidence_fails_closed(confidence: object) -> None:
+    with pytest.raises(FaceProviderError):
+        await _verify(_provider(_facepp({"ft_a": confidence})))
 
 
 async def test_verify_unknown_error_is_error_not_silent_reject() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/facepp/v3/detect":
-            return httpx.Response(200, json=_detect([_face()]))
-        return httpx.Response(400, json={"error_message": "CONCURRENCY_LIMIT_EXCEEDED"})
-
+    provider = _provider(_respond({"error_message": "SOMETHING_ELSE"}, status=400))
     with pytest.raises(FaceProviderError):
-        await _provider(handler).verify(person_id=_PERSON, image=_IMG, content_type="image/jpeg")
+        await _verify(provider)
+
+
+async def test_after_a_failure_the_faceset_is_read_again() -> None:
+    calls: list[httpx.Request] = []
+    base = _facepp(calls=calls)
+    broken = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if broken:
+            return httpx.Response(400, json={"error_message": "INVALID_FACE_TOKEN: ft_a"})
+        return base(request)
+
+    provider = _provider(handler)
+    await _verify(provider)
+    broken = True
+    with pytest.raises(FaceProviderError):
+        await _verify(provider)
+    broken = False
+    calls.clear()
+    await _verify(provider)
+    assert _operations(calls) == ["faceset/getdetail", "compare"]
 
 
 # --- no liveness here ---------------------------------------------------------------------------
@@ -385,32 +449,6 @@ async def test_non_json_response_raises_provider_error() -> None:
 # --- identity-integrity hardening ---------------------------------------------------------------
 
 
-def _search_handler(search_body: object) -> Callable[[httpx.Request], httpx.Response]:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/facepp/v3/detect":
-            return httpx.Response(200, json=_detect([_face()]))
-        return httpx.Response(200, json=search_body)
-
-    return handler
-
-
-async def test_verify_with_several_faces_is_ambiguous_not_a_guess() -> None:
-    """The adapter used to take `faces[0]`; which of two faces is the employee is unknowable."""
-    calls: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request.url.path)
-        return httpx.Response(200, json=_detect([_face("ft_a"), _face("ft_b")]))
-
-    result = await _provider(handler).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-
-    assert result.decision == "MULTIPLE_FACES"
-    assert result.similarity is None
-    assert calls == ["/facepp/v3/detect"]  # no search was made with a guessed face
-
-
 async def test_enroll_and_reference_photo_with_several_faces_are_refused() -> None:
     provider = _provider(_respond(_detect([_face("ft_a"), _face("ft_b")])))
     with pytest.raises(FaceProviderMultipleFacesError):
@@ -419,61 +457,12 @@ async def test_enroll_and_reference_photo_with_several_faces_are_refused() -> No
         await provider.add_reference_photo(person_id=_PERSON, image=_IMG, content_type="image/jpeg")
 
 
-async def test_verify_uses_the_best_confidence_and_searches_only_the_given_faceset() -> None:
-    seen: dict[str, str] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/facepp/v3/detect":
-            return httpx.Response(200, json=_detect([_face()]))
-        seen.update(dict(p.split("=") for p in request.content.decode().split("&") if "=" in p))
-        return httpx.Response(
-            200, json={"results": [{"confidence": 40.0}, {"confidence": 93.0}], "request_id": "r-1"}
-        )
-
-    result = await _provider(handler).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-
-    assert (result.decision, result.similarity) == ("MATCHED", Decimal("0.93"))
-    assert seen["faceset_token"] == _PERSON
-
-
-@pytest.mark.parametrize(
-    "results",
-    [
-        [{"confidence": 97.0}, {"face_token": "no-confidence"}],
-        [{"confidence": 97.0}, "not-a-dict"],
-        [{"confidence": "97"}],
-        [{"confidence": True}],
-        None,
-        {"confidence": 97.0},
-    ],
-)
-async def test_malformed_search_results_fail_closed(results: object) -> None:
-    """One bad entry makes the whole response untrustworthy: it is an error, never a match and
-    never silently skipped."""
-    handler = _search_handler({"results": results})
-    with pytest.raises(FaceProviderError):
-        await _provider(handler).verify(person_id=_PERSON, image=_IMG, content_type="image/jpeg")
-
-
 async def test_result_carries_no_raw_provider_body() -> None:
-    body = {
-        "request_id": "req-abc_123",
-        "image_id": "img-secret-id",
-        "time_used": 12,
-        "results": [{"confidence": 97.0, "face_token": _FACE_TOKEN, "user_id": "u-1"}],
-        "thresholds": {"1e-3": 62.0},
-        "faces": [{"face_token": _FACE_TOKEN, "face_rectangle": {"top": 1}}],
-    }
+    result = await _verify(_provider(_facepp({"ft_ref": 97.0}, thresholds={"1e-3": 62.0})))
 
-    result = await _provider(_search_handler(body)).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
-
-    assert result.provider_request_id == "req-abc_123"
+    assert result.provider_request_id == "req-c"
     rendered = repr(result)
-    for leaked in (_FACE_TOKEN, "img-secret-id", "face_rectangle", "thresholds", "u-1"):
+    for leaked in (_FACE_TOKEN, "ft_ref", "face_rectangle", "thresholds"):
         assert leaked not in rendered
     assert not hasattr(result, "provider_response")
 
@@ -482,10 +471,12 @@ async def test_result_carries_no_raw_provider_body() -> None:
     "request_id", ["has space", "x" * 65, "<script>", "line\nbreak", 12345, None, ""]
 )
 async def test_untrusted_request_ids_are_dropped(request_id: object) -> None:
-    body = {"request_id": request_id, "results": [{"confidence": 97.0}]}
-    result = await _provider(_search_handler(body)).verify(
-        person_id=_PERSON, image=_IMG, content_type="image/jpeg"
-    )
+    base = _facepp()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={**base(request).json(), "request_id": request_id})
+
+    result = await _verify(_provider(handler))
     assert result.provider_request_id is None
     assert result.decision == "MATCHED"
 
@@ -545,3 +536,61 @@ def test_hold_list_is_parsed_and_a_typo_refuses_to_boot() -> None:
 def test_zero_or_negative_periods_and_limits_are_rejected(name: str) -> None:
     with pytest.raises(ValidationError):
         Settings(environment="development", **{name: 0})  # type: ignore[arg-type]
+
+
+# --- calls per enrollment -----------------------------------------------------------------------
+
+
+def _enrollment(
+    calls: list[str], confidence: float = 95.0
+) -> Callable[[httpx.Request], httpx.Response]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        operation = request.url.path.removeprefix("/facepp/v3/")
+        calls.append(operation)
+        token = f"ft_{len(calls)}"
+        body: dict[str, object] = {
+            "detect": _detect([_face(token)]),
+            "faceset/create": {"faceset_token": _PERSON},
+            "compare": {"faces1": [_face(token)], "confidence": confidence},
+            "faceset/addface": {"face_added": 1, "failure_detail": []},
+        }[operation]
+        return httpx.Response(200, json=body)
+
+    return handler
+
+
+async def _enroll_five(provider: FaceppFaceVerificationProvider) -> None:
+    service = FaceEnrollmentService(None, provider, _settings(), None)  # type: ignore[arg-type]
+    images = dict.fromkeys(FACE_ENROLLMENT_ANGLES, _IMG)
+    types = dict.fromkeys(FACE_ENROLLMENT_ANGLES, "image/jpeg")
+    person = await provider.enroll(label="e", image=_IMG, content_type="image/jpeg")
+    await service._verify_and_add_angles(provider, person, images, types)
+
+
+async def test_enrolling_five_photos_takes_fourteen_calls() -> None:
+    calls: list[str] = []
+    provider = _provider(_enrollment(calls))
+    await _enroll_five(provider)
+    add_one = ["detect", "faceset/addface"]
+    assert calls == ["detect", "faceset/create", *["compare"] * 4, *add_one * 4]
+    # The first punch reads the finished FaceSet, not the front photo alone.
+    assert provider._references == {}
+
+
+async def test_a_mismatched_angle_adds_nothing() -> None:
+    calls: list[str] = []
+    with pytest.raises(FaceEnrollmentAngleMismatchError):
+        await _enroll_five(_provider(_enrollment(calls, confidence=79.0)))
+    assert calls == ["detect", "faceset/create", "compare"]
+
+
+async def test_a_deleted_person_is_forgotten() -> None:
+    provider = _provider(_enrollment([]))
+    await provider.enroll(label="e", image=_IMG, content_type="image/jpeg")
+    assert _PERSON in provider._references
+    provider._transport = None
+    provider._client = httpx.AsyncClient(
+        base_url="https://x.test", transport=httpx.MockTransport(_respond({}))
+    )
+    await provider.delete_person(person_id=_PERSON)
+    assert provider._references == {}
