@@ -190,6 +190,42 @@ async def test_days_to_recover_from_a_leaver_do_not_block_the_run(world: World) 
     assert await world.status(august) == ["PENDING"]
 
 
+async def test_leaver_is_paid_a_backdated_raise_once(world: World) -> None:
+    """₹7,20,000 raised to ₹8,40,000 from August, recorded after August was finalised."""
+    stays = await _employee(world.client, world.headers, world.le)
+    left = await _employee(world.client, world.headers, world.le, name="Leaver")
+    await world.run("2026-08", {stays: "31", left: "31"})
+    current = await world.client.get(f"/v1/employees/{left}/compensation", headers=world.headers)
+    revised = await world.client.post(
+        f"/v1/employees/{left}/compensation",
+        headers={**world.headers, "If-Match": str(current.json()["data"][0]["version"])},
+        json={"effective_from": "2026-08-01", "annual_ctc_minor": 8_40_000_00, "currency": "INR",
+              "revision_type": "ANNUAL", "revision_reason": "Backdated"},
+    )  # fmt: skip
+    assert revised.status_code == 201, revised.text
+    await world.leave(left, "2026-08-31")
+
+    september = await world.run("2026-09", {stays: "30"})
+    detail, _ = await world.lines(september, left)
+    assert detail["net_minor"] == 1_000_000  # ₹70,000 less the ₹60,000 paid
+    october = await world.run("2026-10", {stays: "31"})
+    assert left not in await _employees(world.client, world.headers, october["id"])
+
+
+async def test_leaver_whose_pay_was_lowered_does_not_block_the_run(world: World) -> None:
+    stays = await _employee(world.client, world.headers, world.le)
+    left = await _employee(world.client, world.headers, world.le, name="Leaver")
+    await world.run("2026-08", {stays: "31", left: "31"})
+    await world.sql(
+        "UPDATE employee_compensation SET annual_ctc_minor = 60000000, updated_at = now() "
+        "WHERE employee_id = :e",
+        e=left,
+    )
+    await world.leave(left, "2026-08-31")
+    september = await world.run("2026-09", {stays: "30"})
+    assert left not in await _employees(world.client, world.headers, september["id"])
+
+
 async def test_leaver_correction_recorded_after_lock_waits_for_the_next_run(world: World) -> None:
     stays = await _employee(world.client, world.headers, world.le)
     left = await _employee(world.client, world.headers, world.le, name="Leaver")

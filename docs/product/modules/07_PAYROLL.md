@@ -110,7 +110,7 @@ Optimistic concurrency via `If-Match` on transitions.
 
 ### 4.8 Corrections and arrears
 
-* **Leavers:** an employee no longer employed is added to the next run when they have pending corrections that add days; only the arrears are paid. Days to recover stay pending. A backdated raise alone does not bring a leaver back.
+* **Leavers:** an employee no longer employed is added to the next run when they have pending corrections that add days; only the arrears are paid. Days to recover stay pending. A backdated change that comes to more pay is also paid; one that comes to less, or that cannot be recomputed, is left out of the run.
 * **Added late:** an employee who worked in a finalised month but was missing from its run is paid through a day correction, up to the days employed.
 * **Income tax** is never part of arrears; it is taken once, in the month the arrears are paid.
 * **Pay adjustment** (`POST /payroll/adjustments`, `RUN_PROCESS`): a signed `paid_days_delta` against a **finalised** run (`FINALISED/PAID`); resulting paid days must stay within `[0, payable_days]` considering earlier adjustments (concurrency-locked). `PENDING` until the entity's next run is finalised, then `APPLIED`. Withdrawable while `PENDING` (`DELETE`). To correct before finalisation, reopen the attendance period instead.
@@ -145,7 +145,7 @@ Multiplier comes from the overtime policy rate row matched for the day class; no
 `days × (full-month Basic ÷ days_in_month)` per ledger encashment entry dated within the month and owned by the entity. *Example:* 2 days, Basic ₹25,000, 30-day month → ₹1,666.67. Not PF/ESI wage.
 
 ### 5.5 PF (`statutory.compute_statutory`)
-Defaults (data, editable; seeded `PF` effective 2014-09-01): employee 12 %, employer 12 %, EPS 8.33 %, wage ceiling ₹15,000, EDLI 0.5 %, admin 0.5 %, EPS age limit 58; from 2026-09-17 the ceiling is ₹25,000 (S.O. 5109(E)). Companies created before this rate was added keep their own rates and must add it themselves.
+Defaults (data, editable; seeded `PF` effective 2014-09-01): employee 12 %, employer 12 %, EPS 8.33 %, wage ceiling ₹15,000, EDLI 0.5 %, admin 0.5 %, EPS age limit 58; from 2026-09-17 the ceiling is ₹25,000 (S.O. 5109(E)). A company still on the unedited ₹15,000 default gets it automatically, unverified; a company that changed its PF rate keeps its own and must add it.
 
 When the PF rate changes part-way through a month, each part uses its own rate: `W` is shared by employed days, the ceiling by calendar days, and the parts are added before rounding. Every rate used must be verified.
 ```

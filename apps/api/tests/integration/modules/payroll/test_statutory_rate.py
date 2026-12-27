@@ -2,9 +2,11 @@
 a pay run (`docs/modules/payroll/00_PAYROLL_IMPLEMENTATION_PLAN.md`, FR-PAY-005/006)."""
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from tests.integration.modules.attendance.test_attendance_day import _register_tenant
 from tests.integration.modules.attendance.test_attendance_security import (
     _cleanup_scoped_users,
@@ -20,6 +22,8 @@ from tests.integration.modules.payroll.test_pay_run import (
     _employee,
     _legal_entity,
 )
+
+from hrms.core.db.session import get_session_factory, set_rls_company_id
 
 pytestmark = pytest.mark.asyncio
 
@@ -153,6 +157,56 @@ async def test_statutory_rate_master(client: AsyncClient, seeded_plan_catalogue:
         await _cleanup_pay_runs(company_id=company_id)
         await _cleanup(company_id=company_id, user_id=user_id)
         await _cleanup_scoped_users()
+
+
+async def _as_before_the_ceiling_change(company_id: UUID, ceiling: int) -> None:
+    """The PF rates of a company created before the ₹25,000 default existed."""
+    async with get_session_factory()() as session:
+        await set_rls_company_id(session, str(company_id))
+        await session.execute(text(
+            "DELETE FROM statutory_rate WHERE scheme = 'PF' AND effective_from = '2026-09-17'"
+        ))  # fmt: skip
+        await session.execute(
+            text(
+                "UPDATE statutory_rate SET effective_to = NULL, verified_at = now(), parameters = "
+                "jsonb_set(parameters, '{wage_ceiling_minor}', to_jsonb(CAST(:c AS int))) "
+                "WHERE scheme = 'PF'"
+            ),
+            {"c": ceiling},
+        )
+        await session.commit()
+
+
+async def test_existing_company_gets_the_new_pf_ceiling_unless_it_changed_its_rate(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+
+    async def pf_rates() -> list[tuple[Any, ...]]:
+        response = await client.get(
+            "/v1/payroll/statutory-rates", headers=headers, params={"scheme": "PF"}
+        )
+        return [
+            (r["effective_from"], r["effective_to"], r["parameters"]["wage_ceiling_minor"],
+             r["verified"])
+            for r in response.json()["data"]
+        ]  # fmt: skip
+
+    try:
+        await pf_rates()
+        await _as_before_the_ceiling_change(company_id, 1_500_000)
+        expected = [
+            ("2026-09-17", None, 2_500_000, False),  # someone must still check it
+            ("2014-09-01", "2026-09-16", 1_500_000, True),
+        ]
+        assert await pf_rates() == expected
+        assert await pf_rates() == expected  # added once
+
+        await _as_before_the_ceiling_change(company_id, 1_600_000)
+        assert await pf_rates() == [("2014-09-01", None, 1_600_000, True)]
+    finally:
+        await _cleanup_pay_runs(company_id=company_id)
+        await _cleanup(company_id=company_id, user_id=user_id)
 
 
 async def test_pay_run_deducts_pf_and_professional_tax(

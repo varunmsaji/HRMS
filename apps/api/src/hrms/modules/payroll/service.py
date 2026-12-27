@@ -2896,6 +2896,34 @@ class PayRunService:
                 )
         return {employee_id for employee_id, days in owed.items() if days > 0}
 
+    async def _raised_after_leaving(
+        self, run: PayRun, others: set[UUID], components: dict[str, SalaryComponent]
+    ) -> set[UUID]:
+        """Former employees whose earlier months now come to more pay, such as a raise backdated
+        after they left. Someone who owes money back, or whose month cannot be recomputed, is left
+        out: unlike a day correction there is nothing to withdraw, so they would block everybody."""
+        former = await self._repo.list_final_employee_ids(
+            self._session,
+            company_id=run.company_id,
+            legal_entity_id=run.legal_entity_id,
+            from_month=_add_months(run.period_month, -ARREARS_LOOKBACK_MONTHS),
+            before_month=run.period_month,
+        )
+        owed: set[UUID] = set()
+        for employee_id in former - others:
+            arrears = await self._arrears_for(run, employee_id, components)
+            if not arrears:
+                continue
+            result = compute_employee(
+                employee_input_from_snapshot(
+                    {"arrears_only": True, "arrears": arrears}, run.days_in_month
+                )
+            )
+            failed = any(i.code.startswith("ARREARS_") for i in result.issues)
+            if result.net_minor > 0 and not failed:
+                owed.add(employee_id)
+        return owed
+
     async def _build_snapshots(
         self,
         run: PayRun,
@@ -2965,11 +2993,11 @@ class PayRunService:
         present = set(own_spans) | set(summaries)
         # A rebuild for comparison is given the employees the locked run already has; a correction
         # recorded since then waits for the next run.
-        leavers = (
-            await self._owed_after_leaving(run, present)
-            if arrears_only is None
-            else arrears_only - present
-        )
+        if arrears_only is None:
+            leavers = await self._owed_after_leaving(run, present)
+            leavers |= await self._raised_after_leaving(run, present | leavers, components)
+        else:
+            leavers = arrears_only - present
 
         employees = EmployeeService(self._session)
         rows: list[dict[str, Any]] = []
@@ -3779,13 +3807,19 @@ class StatutoryRateService:
             raise StatutoryRateSelfVerificationError()
 
     async def ensure_defaults(self, company_id: UUID) -> None:
-        existing = {
-            (row.scheme, row.state_code)
-            for row in await self._repo.list_for_company(self._session, company_id=company_id)
-        }
+        """Adds the default rates a company does not have. A default that follows an earlier one (a
+        change in the law) also reaches a company still on that earlier default: it is closed the
+        day before and the new rate waits for verification. Rates the company changed are left
+        alone."""
+        rows = await self._repo.list_for_company(self._session, company_id=company_id)
+        existing = {(row.scheme, row.state_code) for row in rows}
         now = datetime.now(UTC)
         for scheme, state, effective_from, parameters, notes in DEFAULT_STATUTORY_RATES:
-            if (scheme, state) in existing:
+            replaces = next(
+                (row for row in rows if self._outdated_default(row, scheme, state, effective_from)),
+                None,
+            )
+            if (scheme, state) in existing and replaces is None:
                 continue
             successors = [
                 other[2]
@@ -3794,6 +3828,15 @@ class StatutoryRateService:
             ]
             try:
                 async with self._session.begin_nested():
+                    if replaces is not None:
+                        await self._repo.update(
+                            self._session,
+                            company_id=company_id,
+                            rate_id=replaces.id,
+                            values={"effective_to": effective_from - timedelta(days=1)},
+                            expected_version=replaces.version,
+                            now=now,
+                        )
                     await self._repo.insert(
                         self._session,
                         data={
@@ -3815,6 +3858,24 @@ class StatutoryRateService:
                     )
             except IntegrityError:
                 continue  # a concurrent request seeded it first
+
+    @staticmethod
+    def _outdated_default(
+        row: StatutoryRate, scheme: str, state: str | None, effective_from: date
+    ) -> bool:
+        """Whether `row` is an open, unedited default that the default from `effective_from`
+        replaces."""
+        return (
+            row.is_seeded
+            and row.effective_to is None
+            and (row.scheme, row.state_code) == (scheme, state)
+            and row.effective_from < effective_from
+            and any(
+                default[:3] == (scheme, state, row.effective_from)
+                and validate_statutory_parameters(scheme, default[3]) == row.parameters
+                for default in DEFAULT_STATUTORY_RATES
+            )
+        )
 
     async def list_rates(
         self, company_id: UUID, *, scheme: str | None = None

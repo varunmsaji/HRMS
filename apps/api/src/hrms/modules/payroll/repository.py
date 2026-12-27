@@ -596,6 +596,30 @@ class PayRunRepository:
         )
         return await fetch_page(session, stmt, page)
 
+    async def list_final_employee_ids(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        legal_entity_id: UUID,
+        from_month: date,
+        before_month: date,
+    ) -> set[UUID]:
+        """Everyone in the legal entity's `FINALISED`/`PAID` runs of those months."""
+        stmt = (
+            select(PayRunEmployee.employee_id)
+            .join(PayRun, PayRun.id == PayRunEmployee.pay_run_id)
+            .where(
+                PayRun.company_id == company_id,
+                PayRun.legal_entity_id == legal_entity_id,
+                PayRun.status.in_(("FINALISED", "PAID")),
+                PayRun.period_month >= from_month,
+                PayRun.period_month < before_month,
+            )
+            .distinct()
+        )
+        return set((await session.execute(stmt)).scalars().all())
+
     async def list_final_for_employee(
         self, session: AsyncSession, *, company_id: UUID, employee_id: UUID
     ) -> list[tuple[PayRun, PayRunEmployee]]:
