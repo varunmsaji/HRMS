@@ -72,6 +72,7 @@ def _error_code(body: object) -> str:
 
 class AzureFaceVerificationProvider:
     provider_name = PROVIDER_AZURE
+    stores_side_photos = True
 
     def __init__(
         self, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None

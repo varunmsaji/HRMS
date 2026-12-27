@@ -14,8 +14,10 @@ Face++ (faceplusplus.com) behaviour this adapter relies on:
 - `/facepp/v3/compare` accepts the photo itself against a stored `face_token`, so no separate
   `detect` call is needed: it lists every face it found in `faces1` (`[]` for none), compares the
   biggest one and returns `confidence` on a 0..100 scale (not 0..1) — normalised here before
-  comparing against `Settings.face_match_min_similarity`. A `face_token` it returns cannot be
-  relied on for `addface` (refused on the production key), so a photo to add goes through `detect`.
+  comparing against `Settings.face_match_min_similarity`.
+- `/facepp/v3/faceset/addface` saves nothing on the production key (checked 2026-12-27): it answers
+  200 without an `error_message`, but with `face_added: 0`. So only the front photo, given to
+  `faceset/create`, is saved (`stores_side_photos`), and `face_added` is checked on every save.
 - `/facepp/v3/search` is NOT used. On the production key (checked 2026-12-27) and on trial keys it
   answers 200 with `results: []` for a FaceSet that holds the very face searched, and leaves out
   its documented `faces` list.
@@ -29,6 +31,7 @@ Face++ (faceplusplus.com) behaviour this adapter relies on:
   face detection as anti-spoofing again.)"""
 
 import asyncio
+import contextlib
 import re
 import time
 from dataclasses import dataclass
@@ -52,8 +55,7 @@ if TYPE_CHECKING:
 
 PROVIDER_FACEPP = "FACEPP"
 
-#: Reference faces compared per verification (an enrollment holds the front photo plus four
-#: angles).
+#: Reference faces compared per verification (an enrollment saves one, the front photo).
 _MAX_COMPARE_REFERENCES = 8
 #: Employees whose reference face tokens are remembered per process.
 _MAX_REMEMBERED_PERSONS = 5000
@@ -102,6 +104,9 @@ class FaceProviderMultipleFacesError(FaceProviderError):
 
 class FaceVerificationProvider(Protocol):
     provider_name: str
+    #: Whether an enrollment also saves the four turned photos. When False they are still checked
+    #: against the front one, and only the front one is saved.
+    stores_side_photos: bool
 
     async def enroll(self, *, label: str, image: bytes, content_type: str) -> str: ...
 
@@ -182,6 +187,7 @@ def _is_missing_faceset(error_message: str) -> bool:
 
 class FaceppFaceVerificationProvider:
     provider_name = PROVIDER_FACEPP
+    stores_side_photos = False
 
     def __init__(
         self, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None
@@ -326,6 +332,23 @@ class FaceppFaceVerificationProvider:
             outage=_is_outage_code(_error_code(body["_error_message"])),
         )
 
+    def _require_face_saved(self, operation: str, body: dict[str, Any]) -> None:
+        """Face++ reports a face it did not save inside a success answer, never as an error. Only
+        the reason's code is logged: the entry also holds a face token."""
+        failures = body.get("failure_detail")
+        if body.get("face_added") == 1 and not failures:
+            return
+        first = failures[0] if isinstance(failures, list) and failures else None
+        reason = first.get("reason") if isinstance(first, dict) else None
+        safe_count(DEPENDENCY_ERRORS, "face_provider", "face_not_saved")
+        get_logger(__name__).error(
+            "face_provider_face_not_saved",
+            provider=PROVIDER_FACEPP,
+            operation=operation,
+            error_code=_error_code(str(reason or "")),
+        )
+        raise FaceProviderError(f"Face provider {operation} did not save the face.")
+
     async def _detect_face_token(
         self, image: bytes, content_type: str, *, operation: str
     ) -> str | None:
@@ -364,6 +387,13 @@ class FaceppFaceVerificationProvider:
         faceset_token = body.get("faceset_token")
         if not isinstance(faceset_token, str) or not faceset_token:
             raise self._unrecognised("enroll", body)
+        try:
+            self._require_face_saved("enroll", body)
+        except FaceProviderError:
+            # The caller never learns this FaceSet's id, so nobody else can remove it.
+            with contextlib.suppress(FaceProviderError):
+                await self.delete_person(person_id=faceset_token)
+            raise
         self._remember(faceset_token, [token])
         return faceset_token
 
@@ -379,6 +409,7 @@ class FaceppFaceVerificationProvider:
         )
         if "_error_message" in body:
             raise self._error("add_reference_photo", body)
+        self._require_face_saved("add_reference_photo", body)
 
     async def verify(self, *, person_id: str, image: bytes, content_type: str) -> FaceMatchResult:
         """Compares the face in `image` with this one employee's own reference faces (`person_id`

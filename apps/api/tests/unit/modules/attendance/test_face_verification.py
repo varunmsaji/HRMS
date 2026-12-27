@@ -12,6 +12,8 @@ from pydantic import ValidationError
 from structlog.testing import capture_logs
 
 from hrms.core.config.settings import Settings
+from hrms.modules.attendance.azure_face_provider import AzureFaceVerificationProvider
+from hrms.modules.attendance.compreface_face_provider import CompreFaceVerificationProvider
 from hrms.modules.attendance.exceptions import FaceEnrollmentAngleMismatchError
 from hrms.modules.attendance.face_service import FaceEnrollmentService
 from hrms.modules.attendance.face_verification import (
@@ -22,6 +24,7 @@ from hrms.modules.attendance.face_verification import (
     FaceProviderNoFaceError,
     get_face_verification_provider,
 )
+from hrms.modules.attendance.opensource_face.engine import OpenSourceFaceVerificationProvider
 from hrms.modules.attendance.schemas import FACE_ENROLLMENT_ANGLES
 
 _API_KEY = "s3cr3t-facepp-key-marker-zzz"
@@ -74,6 +77,16 @@ def test_facepp_selected_when_configured() -> None:
     assert isinstance(get_face_verification_provider(_settings()), FaceppFaceVerificationProvider)
 
 
+def test_only_facepp_leaves_the_side_photos_unsaved() -> None:
+    assert FaceppFaceVerificationProvider.stores_side_photos is False
+    for other in (
+        AzureFaceVerificationProvider,
+        CompreFaceVerificationProvider,
+        OpenSourceFaceVerificationProvider,
+    ):
+        assert other.stores_side_photos is True
+
+
 def test_facepp_without_credentials_rejected() -> None:
     with pytest.raises(ValidationError):
         _settings(facepp_api_key="")
@@ -100,6 +113,7 @@ async def test_enroll_detects_then_creates_faceset() -> None:
             200,
             json={
                 "faceset_token": _PERSON,
+                "face_added": 1,
                 "face_count": 1,
                 "face_tokens": [_FACE_TOKEN],
                 "request_id": "req-2",
@@ -125,7 +139,69 @@ async def test_enroll_no_face_is_user_correctable() -> None:
         await provider.enroll(label="emp-1", image=_IMG, content_type="image/jpeg")
 
 
+_REFUSED_FACE = {"face_token": "f00dfeed", "reason": "QUOTA_EXCEEDED"}
+_NOT_SAVED = [
+    {"face_added": 0, "failure_detail": [_REFUSED_FACE]},
+    {"face_added": 0, "failure_detail": []},
+    {"face_added": 1, "failure_detail": [_REFUSED_FACE]},
+    {},
+]
+
+
+@pytest.mark.parametrize("answer", _NOT_SAVED)
+async def test_enroll_fails_when_facepp_did_not_save_the_front_photo(
+    answer: dict[str, object],
+) -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        operation = request.url.path.removeprefix("/facepp/v3/")
+        calls.append(operation)
+        if operation == "detect":
+            return httpx.Response(200, json=_detect([_face()]))
+        return httpx.Response(200, json={"faceset_token": _PERSON, **answer})
+
+    provider = _provider(handler)
+    with pytest.raises(FaceProviderError) as exc_info:
+        await provider.enroll(label="e", image=_IMG, content_type="image/jpeg")
+
+    assert exc_info.value.outage is False
+    # The caller never gets the FaceSet's id, so the adapter removes it, and must not remember it.
+    assert calls == ["detect", "faceset/create", "faceset/delete"]
+    assert provider._references == {}
+
+
+async def test_enroll_reports_the_unsaved_photo_even_when_the_cleanup_fails() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/detect"):
+            return httpx.Response(200, json=_detect([_face()]))
+        if request.url.path.endswith("/delete"):
+            return httpx.Response(200, json={"error_message": "INTERNAL_ERROR"})
+        return httpx.Response(200, json={"faceset_token": _PERSON, **_NOT_SAVED[0]})
+
+    with pytest.raises(FaceProviderError, match="did not save"):
+        await _provider(handler).enroll(label="e", image=_IMG, content_type="image/jpeg")
+
+
 # --- add_reference_photo ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("answer", _NOT_SAVED)
+async def test_add_reference_photo_fails_when_facepp_did_not_save_it(
+    answer: dict[str, object],
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/detect"):
+            return httpx.Response(200, json=_detect([_face()]))
+        return httpx.Response(200, json={"faceset_token": _PERSON, **answer})
+
+    with capture_logs() as logs, pytest.raises(FaceProviderError):
+        await _provider(handler).add_reference_photo(
+            person_id=_PERSON, image=_IMG, content_type="image/jpeg"
+        )
+    (entry,) = [e for e in logs if e["event"] == "face_provider_face_not_saved"]
+    assert entry["error_code"] == ("QUOTA_EXCEEDED" if answer.get("failure_detail") else "UNKNOWN")
+    assert "f00dfeed" not in json.dumps(logs, default=str)
 
 
 async def test_add_reference_photo_adds_face_to_existing_faceset() -> None:
@@ -550,31 +626,29 @@ def _enrollment(
         token = f"ft_{len(calls)}"
         body: dict[str, object] = {
             "detect": _detect([_face(token)]),
-            "faceset/create": {"faceset_token": _PERSON},
+            "faceset/create": {"faceset_token": _PERSON, "face_added": 1, "failure_detail": []},
             "compare": {"faces1": [_face(token)], "confidence": confidence},
-            "faceset/addface": {"face_added": 1, "failure_detail": []},
         }[operation]
         return httpx.Response(200, json=body)
 
     return handler
 
 
-async def _enroll_five(provider: FaceppFaceVerificationProvider) -> None:
+async def _enroll_five(provider: FaceppFaceVerificationProvider) -> int:
     service = FaceEnrollmentService(None, provider, _settings(), None)  # type: ignore[arg-type]
     images = dict.fromkeys(FACE_ENROLLMENT_ANGLES, _IMG)
     types = dict.fromkeys(FACE_ENROLLMENT_ANGLES, "image/jpeg")
     person = await provider.enroll(label="e", image=_IMG, content_type="image/jpeg")
-    await service._verify_and_add_angles(provider, person, images, types)
+    return await service._verify_and_add_angles(provider, person, images, types)
 
 
-async def test_enrolling_five_photos_takes_fourteen_calls() -> None:
+async def test_enrolling_five_photos_takes_six_calls_and_saves_the_front_one() -> None:
     calls: list[str] = []
     provider = _provider(_enrollment(calls))
-    await _enroll_five(provider)
-    add_one = ["detect", "faceset/addface"]
-    assert calls == ["detect", "faceset/create", *["compare"] * 4, *add_one * 4]
-    # The first punch reads the finished FaceSet, not the front photo alone.
-    assert provider._references == {}
+    assert await _enroll_five(provider) == 1
+    assert calls == ["detect", "faceset/create", *["compare"] * 4]
+    # What is remembered for the first punch is exactly what the FaceSet holds.
+    assert provider._references == {_PERSON: ["ft_1"]}
 
 
 async def test_a_mismatched_angle_adds_nothing() -> None:

@@ -795,7 +795,7 @@ class FaceEnrollmentService:
         1. reserve — one short transaction takes `FOR UPDATE` on the window and profile, checks
            everything (open, not already enrolled, attempt limit, no live reservation) and
            commits a lease on the window (`submission_token`);
-        2. work — the 14 sequential Face++ calls (no liveness here: HR reviews the photo)
+        2. work — the sequential provider calls, 6 for Face++ (no liveness: HR reviews the photo)
            under one wall-clock budget, holding no connection and no row lock;
         3. finalize — one short transaction re-locks the window and profile, proves the lease is
            still this submission's (HR may have cancelled or reopened the window meanwhile) and
@@ -923,7 +923,9 @@ class FaceEnrollmentService:
                 # lets the deletion worker reap it if this process dies before finalizing —
                 # and skip it if a profile does reference it by then.
                 await self._guard_provider_person(company_id, provider.provider_name, person_id)
-                await self._verify_and_add_angles(provider, person_id, images, content_types)
+                saved_photos = await self._verify_and_add_angles(
+                    provider, person_id, images, content_types
+                )
                 # Every angle is kept for HR's review (deleted again once HR decides). Marked
                 # stored first, so a failure part-way still cleans up the ones already written.
                 photo_stored = True
@@ -1003,6 +1005,7 @@ class FaceEnrollmentService:
                     reservation=reservation,
                     provider_name=provider.provider_name,
                     person_id=person_id,
+                    reference_photo_count=saved_photos,
                     review_key=review_key,
                     actor_user_id=actor_user_id,
                     ip_address=ip_address,
@@ -1040,6 +1043,7 @@ class FaceEnrollmentService:
         reservation: "_SubmissionReservation",
         provider_name: str,
         person_id: str,
+        reference_photo_count: int,
         review_key: str,
         actor_user_id: UUID | None,
         ip_address: str | None,
@@ -1074,6 +1078,7 @@ class FaceEnrollmentService:
             employee_id=employee_id,
             provider_name=provider_name,
             person_id=person_id,
+            reference_photo_count=reference_photo_count,
             window=window,
             review_key=review_key,
             now=now,
@@ -1162,9 +1167,11 @@ class FaceEnrollmentService:
         person_id: str,
         images: dict[str, bytes],
         content_types: dict[str, str],
-    ) -> None:
+    ) -> int:
         """Every turned capture must match the front one before any is added — so a profile is
-        never built from a mix of faces."""
+        never built from a mix of faces. That check runs for every provider, including one that
+        does not save the turned captures (`stores_side_photos`). Returns how many photos the
+        provider now holds, the front one included."""
         minimum = getattr(provider, "angle_threshold", None) or Decimal(
             str(self._settings.face_enrollment_angle_min_similarity)
         )
@@ -1183,6 +1190,8 @@ class FaceEnrollmentService:
             )
             if match.similarity is None or match.similarity < minimum:
                 raise FaceEnrollmentAngleMismatchError(angle)
+        if not provider.stores_side_photos:
+            return 1
         for angle in others:
             try:
                 await provider.add_reference_photo(
@@ -1190,6 +1199,7 @@ class FaceEnrollmentService:
                 )
             except (FaceProviderNoFaceError, FaceProviderMultipleFacesError) as exc:
                 raise FaceEnrollmentAngleMismatchError(angle) from exc
+        return 1 + len(others)
 
     async def _write_submission(
         self,
@@ -1200,6 +1210,7 @@ class FaceEnrollmentService:
         employee_id: UUID,
         provider_name: str,
         person_id: str,
+        reference_photo_count: int,
         window: FaceEnrollmentWindow,
         review_key: str,
         now: datetime,
@@ -1209,7 +1220,7 @@ class FaceEnrollmentService:
             "provider": provider_name,
             "provider_person_id": person_id,
             "status": "PENDING_APPROVAL",
-            "reference_photo_count": len(FACE_ENROLLMENT_ANGLES),
+            "reference_photo_count": reference_photo_count,
             "consent_recorded_at": now,
             "enrolled_at": now,
             "enrolled_by_user_id": actor_user_id,

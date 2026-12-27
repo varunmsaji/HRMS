@@ -84,6 +84,7 @@ def parse_person_id(person_id: str) -> tuple[UUID, UUID]:
 
 class OpenSourceFaceVerificationProvider:
     provider_name = PROVIDER_OPENSOURCE
+    stores_side_photos = True
 
     def __init__(
         self,
