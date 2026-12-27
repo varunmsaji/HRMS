@@ -40,6 +40,10 @@ interface PunchChangeLogProps {
   refreshKey?: number;
 }
 
+function changeKey(change: PunchChange): string {
+  return `${change.kind}-${change.id}`;
+}
+
 /** The attendance change log: every punch a person added, corrected or dismissed by hand — who,
  * when, and the reason they gave. History only: nothing here can be edited or removed. The API
  * limits it to the viewer's attendance scope, so an employee sees changes to their own days. */
@@ -54,7 +58,7 @@ export function PunchChangeLog({
 }: PunchChangeLogProps) {
   // Each result is stored with the request it answers, so a changed filter reads as "loading"
   // without resetting state inside the effect.
-  const [loaded, setLoaded] = useState<{ key: string; items: PunchChange[]; total: number } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; items: PunchChange[]; page: number; total: number } | null>(null);
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -76,7 +80,7 @@ export function PunchChangeLog({
     let cancelled = false;
     fetchPage(1)
       .then((res) => {
-        if (!cancelled) setLoaded({ key: requestKey, items: res.data, total: res.pagination?.total ?? res.data.length });
+        if (!cancelled) setLoaded({ key: requestKey, items: res.data, page: 1, total: res.pagination?.total ?? res.data.length });
       })
       .catch((err: unknown) => {
         if (!cancelled) setFailed({ key: requestKey, message: describeApiError(err) });
@@ -91,11 +95,19 @@ export function PunchChangeLog({
   const error = failed && failed.key === requestKey ? failed.message : null;
 
   async function loadMore() {
-    if (!items) return;
+    if (!items || !loaded) return;
+    // Not worked out from the item count: that falls short once a repeated change is dropped.
+    const page = loaded.page + 1;
     setLoadingMore(true);
     try {
-      const res = await fetchPage(Math.floor(items.length / PAGE_SIZE) + 1);
-      setLoaded({ key: requestKey, items: [...items, ...res.data], total: res.pagination?.total ?? total });
+      const res = await fetchPage(page);
+      // A change made since the first page shifts the pages by one; never show the same one twice.
+      const seen = new Set(items.map(changeKey));
+      const more = res.data.filter((c) => !seen.has(changeKey(c)));
+      // Ignored if the filters changed while this was loading.
+      setLoaded((now) =>
+        now?.key === requestKey ? { key: requestKey, items: [...items, ...more], page, total: res.pagination?.total ?? total } : now,
+      );
     } catch (err) {
       setFailed({ key: requestKey, message: describeApiError(err) });
     } finally {
@@ -122,7 +134,7 @@ export function PunchChangeLog({
         {shown.map((change) => {
           const handoff = describeRegularizationHandoff(change);
           return (
-            <li key={`${change.kind}-${change.id}`} className="space-y-1 px-4 py-3">
+            <li key={changeKey(change)} className="space-y-1 px-4 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={change.kind === "ADDED" ? "info" : "warning"}>{changeKindLabel(change.kind)}</Badge>
                 {showEmployee && change.employee_name ? (
@@ -148,9 +160,14 @@ export function PunchChangeLog({
       </ol>
       <div className="flex items-center justify-between text-xs text-foreground-muted">
         <span>{onlyPunchIds ? `${shown.length} change${shown.length === 1 ? "" : "s"}` : `Showing ${items.length} of ${total}`}</span>
-        {!onlyPunchIds && items.length < total ? (
+        {!onlyPunchIds && (loaded?.page ?? 1) * PAGE_SIZE < total ? (
           <Button type="button" size="sm" variant="outline" onClick={() => void loadMore()} disabled={loadingMore}>
             {loadingMore ? "Loading…" : "Load more"}
+          </Button>
+        ) : !onlyPunchIds && items.length < total ? (
+          // Every page is loaded, so what is missing was added at the top since: start again from there.
+          <Button type="button" size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+            Show newer changes
           </Button>
         ) : null}
       </div>
