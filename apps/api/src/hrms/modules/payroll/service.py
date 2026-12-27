@@ -83,7 +83,7 @@ from hrms.modules.payroll.exceptions import (
     StatutoryRateNotFoundError,
     StatutoryRateSelfVerificationError,
 )
-from hrms.modules.payroll.income_tax import financial_year_start
+from hrms.modules.payroll.income_tax import TDS_CODE, financial_year_start
 from hrms.modules.payroll.models import (
     PayRun,
     PayRunEmployee,
@@ -2100,7 +2100,11 @@ class PayRunService:
         live = {
             row["employee_id"]: row
             for row in await self._build_snapshots(
-                run, inputs, datetime.now(UTC), with_arrears=False
+                run,
+                inputs,
+                datetime.now(UTC),
+                with_arrears=False,
+                arrears_only={i for i, e in stored.items() if e.snapshot.get("arrears_only")},
             )
         }
         changes: list[dict[str, Any]] = []
@@ -2510,7 +2514,10 @@ class PayRunService:
             if profile is not None
             else None
         )
-        rates = await StatutoryRateService(self._session).rates_for(company_id, month_end, pt_state)
+        rate_service = StatutoryRateService(self._session)
+        rates = await rate_service.rates_for(company_id, month_end, pt_state)
+        # Added only when needed, so an ordinary month's snapshot keeps its shape.
+        pf_windows = await rate_service.pf_windows_for(company_id, month_end, spans)
         return {
             "month_end": month_end.isoformat(),
             "profile": profile_data,
@@ -2522,6 +2529,7 @@ class PayRunService:
                 "gender": gender.upper() if gender else None,
             },
             "rates": rates,
+            **({"pf_windows": pf_windows} if pf_windows else {}),
         }
 
     async def _income_tax(
@@ -2532,6 +2540,8 @@ class PayRunService:
         spans: list[tuple[date, date]],
         month_end: date,
         period_month: date,
+        *,
+        leaves_this_month: bool,
     ) -> dict[str, Any]:
         """Phase 5.6 — what `income_tax.compute_tds` needs: the employee's tax regime and
         whether they have a PAN on file, what has actually been paid and deducted so far this
@@ -2566,18 +2576,25 @@ class PayRunService:
             "ytd_taxable_earnings_minor": ytd["gross_minor"],
             "ytd_tds_deducted_minor": ytd["tds_minor"],
             "rate": rates.get("TDS"),
+            # Only on a final month, so everyone else's snapshot keeps its shape.
+            **({"leaves_this_month": True} if leaves_this_month else {}),
         }
 
     # -- arrears (Phase 5.5) -------------------------------------------------------------
 
     async def _paid_for(self, prior: PayRun, employee_id: UUID) -> dict[str, dict[str, Any]]:
         """What has been paid for `prior`'s month: its own lines plus arrears for that month in
-        finalised runs since, per component."""
+        finalised runs since, per component. Income tax is left out: it is taken on the money paid
+        in a month, so it is never part of an earlier month's difference."""
         paid: dict[str, dict[str, Any]] = {}
         for line in await self._repo.list_lines(
             self._session, company_id=prior.company_id, run_id=prior.id, employee_id=employee_id
         ):
-            if line.line_type == "ROUNDING" or line.component_code.startswith(ARREARS_PREFIX):
+            if (
+                line.line_type == "ROUNDING"
+                or line.component_code == TDS_CODE
+                or line.component_code.startswith(ARREARS_PREFIX)
+            ):
                 continue
             paid[line.component_code] = {
                 "amount_minor": line.amount_minor,
@@ -2591,26 +2608,30 @@ class PayRunService:
             employee_id=employee_id,
             for_month=prior.period_month,
         )
-        for code, amount in extra.items():
+        for code, (line_type, amount) in extra.items():
+            if code == TDS_CODE:
+                continue
             entry = paid.setdefault(
                 code,
-                {"amount_minor": 0, "line_type": "EARNING", "component_name": code,
+                {"amount_minor": 0, "line_type": line_type, "component_name": code,
                  "display_order": 0},
             )  # fmt: skip
             entry["amount_minor"] += amount
         return paid
 
-    async def _changed_since(self, company_id: UUID, employee_id: UUID, prior: PayRun) -> bool:
+    async def _changed_since(
+        self, company_id: UUID, employee_id: UUID, prior: PayRun, cutoff: datetime | None
+    ) -> bool:
         """Whether any salary input covering `prior`'s month — CTC, statutory profile, salary
-        assignment, or a structure version — was recorded after that run was finalised."""
+        assignment, or a structure version — was recorded after `cutoff`, normally when that run
+        was finalised."""
         from hrms.modules.employee.service import (
             EmployeeCompensationService,
             EmployeeStatutoryService,
         )
 
-        if prior.finalised_at is None:
+        if cutoff is None:
             return False
-        cutoff = prior.finalised_at
         start, end = prior.period_start, prior.period_end
 
         def overlaps(frm: date | None, to: date | None) -> bool:
@@ -2691,16 +2712,15 @@ class PayRunService:
 
         company_id = run.company_id
         earliest = _add_months(run.period_month, -ARREARS_LOOKBACK_MONTHS)
-        priors = [
+        priors: list[tuple[PayRun, PayRunEmployee | None]] = [
             (prior, row)
             for prior, row in await self._repo.list_final_for_employee(
                 self._session, company_id=company_id, employee_id=employee_id
             )
             if prior.legal_entity_id == run.legal_entity_id
             and earliest <= prior.period_month < run.period_month
+            and not row.snapshot.get("arrears_only")
         ]
-        if not priors:
-            return []
         # Every day correction counts towards a month's recompute — applied ones were already
         # paid, and leaving them out would reverse them; only pending ones trigger a recompute.
         corrections = await self._adjustment_repo.list_filtered(
@@ -2709,11 +2729,29 @@ class PayRunService:
             legal_entity_id=run.legal_entity_id,
             employee_id=employee_id,
         )
+        # Months the employee worked but was missing from the run (added late): a day correction
+        # is what brings them in.
+        known = {prior.id for prior, _row in priors}
+        for source_id in {a.source_pay_run_id for a in corrections} - known:
+            missed = await self._get_row(company_id, source_id)
+            if earliest <= missed.period_month < run.period_month:
+                priors.append((missed, None))
         items: list[dict[str, Any]] = []
         for prior, row in sorted(priors, key=lambda pair: pair[0].period_month):
             for_month = [a for a in corrections if a.source_pay_run_id == prior.id]
             adjustments = [a for a in for_month if a.status == "PENDING"]
-            changed = await self._changed_since(company_id, employee_id, prior)
+            cutoff = prior.finalised_at
+            if row is None:  # paid only through corrections, so compare with the last of those
+                paid_by = [
+                    await self._get_row(company_id, a.applied_pay_run_id)
+                    for a in for_month
+                    if a.applied_pay_run_id is not None
+                ]
+                # Their inputs were read when that run was locked, not when it was finalised.
+                cutoff = max(
+                    (r.inputs_locked_at for r in paid_by if r.inputs_locked_at), default=None
+                )
+            changed = await self._changed_since(company_id, employee_id, prior, cutoff)
             if not adjustments and not changed:
                 continue
             spans = [
@@ -2732,11 +2770,16 @@ class PayRunService:
             segments = await self._segments(
                 company_id, employee_id, spans, components, month_issues
             )
-            statutory = dict(row.snapshot.get("statutory") or {
+            snapshot = (
+                row.snapshot
+                if row is not None
+                else await self._missed_month(company_id, employee_id, prior, spans, month_issues)
+            )
+            statutory = dict(snapshot.get("statutory") or {
                 "month_end": prior.period_end.isoformat(), "profile": None, "employee": {},
                 "rates": {},
             })  # fmt: skip
-            if row.snapshot.get("statutory") is not None:
+            if row is not None and snapshot.get("statutory") is not None:
                 profile = await EmployeeStatutoryService(self._session).get_statutory_as_of(
                     company_id,
                     employee_id,
@@ -2761,12 +2804,15 @@ class PayRunService:
                     if profile is not None
                     else None
                 )
-            same_salary = self._segment_key(segments) == self._segment_key(
-                row.snapshot.get("segments", [])
-            ) and statutory.get("profile") == (row.snapshot.get("statutory") or {}).get("profile")
+            same_salary = (
+                not changed
+                if row is None
+                else self._segment_key(segments) == self._segment_key(snapshot.get("segments", []))
+                and statutory.get("profile") == (snapshot.get("statutory") or {}).get("profile")
+            )
             if not adjustments and same_salary:
                 continue
-            summary = dict(row.snapshot.get("summary") or {})
+            summary = dict(snapshot.get("summary") or {})
             delta = sum((a.paid_days_delta for a in for_month), Decimal(0))
             if summary.get("paid_days") is not None and delta:
                 summary["paid_days"] = format(
@@ -2782,16 +2828,73 @@ class PayRunService:
                 "reasons": reasons,
                 "adjustment_ids": [str(a.id) for a in adjustments],
                 "snapshot": {
-                    **row.snapshot,
+                    **snapshot,
                     "summary": summary,
                     "segments": segments,
                     "statutory": statutory,
+                    "income_tax": None,
                     "issues": month_issues,
                     "arrears": [],
                 },
                 "paid": await self._paid_for(prior, employee_id),
             })  # fmt: skip
         return items
+
+    async def _missed_month(
+        self,
+        company_id: UUID,
+        employee_id: UUID,
+        prior: PayRun,
+        spans: list[tuple[date, date]],
+        issues: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        """The inputs of a finalised month the employee worked but was missing from: no paid days
+        until the day corrections are added, with that month's statutory rates."""
+        from hrms.modules.employee.service import EmployeeService
+
+        employee = await EmployeeService(self._session).get_employee(
+            company_id, employee_id, scope=None, caller_employee_id=None
+        )
+        statutory = await self._statutory(
+            company_id,
+            employee_id,
+            spans,
+            prior.period_end,
+            date_of_birth=employee.date_of_birth,
+            gender=employee.gender,
+        )
+        if statutory["profile"] is None:
+            issues.append(_issue(
+                "STATUTORY_PROFILE_MISSING", "No statutory details are recorded for the month"
+            ))  # fmt: skip
+        return {
+            "summary": {
+                "paid_days": "0",
+                "payable_days": str(sum((end - start).days + 1 for start, end in spans)),
+            },
+            "statutory": statutory,
+        }
+
+    async def _owed_after_leaving(self, run: PayRun, present: set[UUID]) -> set[UUID]:
+        """Employees not in this month's run who are owed days for an earlier one. Days to be
+        recovered from someone who has left stay pending: there is no pay to take them from, and a
+        negative net would block everybody."""
+        earliest = _add_months(run.period_month, -ARREARS_LOOKBACK_MONTHS)
+        owed: dict[UUID, Decimal] = {}
+        for adjustment in await self._adjustment_repo.list_filtered(
+            self._session,
+            company_id=run.company_id,
+            legal_entity_id=run.legal_entity_id,
+            status="PENDING",
+        ):
+            if (
+                adjustment.employee_id not in present
+                and earliest <= adjustment.for_month < run.period_month
+            ):
+                owed[adjustment.employee_id] = (
+                    owed.get(adjustment.employee_id, Decimal(0)) + adjustment.paid_days_delta
+                )
+        return {employee_id for employee_id, days in owed.items() if days > 0}
 
     async def _build_snapshots(
         self,
@@ -2800,6 +2903,7 @@ class PayRunService:
         now: datetime,
         *,
         with_arrears: bool = True,
+        arrears_only: set[UUID] | None = None,
     ) -> list[dict[str, Any]]:
         from hrms.modules.employee.service import EmployeeService, EmploymentService
         from hrms.modules.leave.service import LeaveLedgerService
@@ -2851,12 +2955,28 @@ class PayRunService:
             )
         }
 
+        # No employment in this entity continues past the month: income tax projects nothing more.
+        leaving = set(own_spans) - {
+            employee_id
+            for employee_id, legal_entity_id, _joining, last_day in all_spans
+            if legal_entity_id == run.legal_entity_id
+            and (last_day is None or last_day > run.period_end)
+        }
+        present = set(own_spans) | set(summaries)
+        # A rebuild for comparison is given the employees the locked run already has; a correction
+        # recorded since then waits for the next run.
+        leavers = (
+            await self._owed_after_leaving(run, present)
+            if arrears_only is None
+            else arrears_only - present
+        )
+
         employees = EmployeeService(self._session)
         rows: list[dict[str, Any]] = []
-        for employee_id in sorted(set(own_spans) | set(summaries), key=str):
+        for employee_id in sorted(present | leavers, key=str):
             issues: list[dict[str, str]] = []
             summary = summaries.get(employee_id)
-            if summary is None:
+            if summary is None and employee_id not in leavers:
                 issues.append(_issue(
                     "NOT_IN_ATTENDANCE",
                     "Employed in this legal entity during the month but missing from the closed "
@@ -2871,20 +2991,28 @@ class PayRunService:
             name = employee.display_name or " ".join(
                 part for part in (employee.first_name, employee.last_name) if part
             )
+            statutory = await self._statutory(
+                company_id,
+                employee_id,
+                own_spans.get(employee_id, []),
+                run.period_end,
+                date_of_birth=employee.date_of_birth,
+                gender=employee.gender,
+            )
+            if statutory["profile"] is None and employee_id in own_spans:
+                issues.append(_issue(
+                    "STATUTORY_PROFILE_MISSING",
+                    "No statutory details are recorded, so PF, ESI, professional tax and income "
+                    "tax cannot be worked out — add them on the employee's profile, even if "
+                    "nothing applies",
+                ))  # fmt: skip
             snapshot = {
                 "summary": summary.model_dump(mode="json") if summary is not None else None,
                 "segments": segments,
                 "overtime": overtime.get(employee_id, []),
                 "encashments": encashments.get(employee_id, []),
                 "bank": await self._bank(company_id, employee_id, run.period_end),
-                "statutory": await self._statutory(
-                    company_id,
-                    employee_id,
-                    own_spans.get(employee_id, []),
-                    run.period_end,
-                    date_of_birth=employee.date_of_birth,
-                    gender=employee.gender,
-                ),
+                "statutory": statutory,
                 "income_tax": await self._income_tax(
                     company_id,
                     run.legal_entity_id,
@@ -2892,11 +3020,13 @@ class PayRunService:
                     own_spans.get(employee_id, []),
                     run.period_end,
                     run.period_month,
+                    leaves_this_month=employee_id in leaving,
                 ),
                 "arrears": (
                     await self._arrears_for(run, employee_id, components) if with_arrears else []
                 ),
                 "issues": issues,
+                **({"arrears_only": True} if employee_id in leavers else {}),
             }
             valid = [s for s in segments if s["valid"]]
             rows.append({
@@ -3528,6 +3658,17 @@ DEFAULT_STATUTORY_RATES: tuple[tuple[str, str | None, date, dict[str, Any], str]
         "not applied per employee). Verify before use.",
     ),
     (
+        "PF",
+        None,
+        date(2026, 9, 17),
+        {"employee_percent": "12", "employer_percent": "12", "eps_percent": "8.33",
+         "wage_ceiling_minor": 2_500_000, "edli_percent": "0.5", "admin_percent": "0.5",
+         "eps_age_limit": 58},
+        "EPF & MP Act: wage ceiling raised from ₹15,000 to ₹25,000 from 17 Sep 2026 (S.O. "
+        "5109(E)); percentages unchanged. September 2026 is computed in two parts. Verify before "
+        "use.",
+    ),
+    (
         "ESI",
         None,
         date(2019, 7, 1),
@@ -3582,8 +3723,9 @@ DEFAULT_STATUTORY_RATES: tuple[tuple[str, str | None, date, dict[str, Any], str]
          ]},
         "New tax regime, FY 2025-26 slabs (from 1 Apr 2025): nil to ₹4L, 5% to ₹8L, 10% to ₹12L, "
         "15% to ₹16L, 20% to ₹20L, 25% to ₹24L, 30% above; standard deduction ₹75,000; full "
-        "Section 87A rebate at or below ₹12L taxable (no marginal relief); 4% health & education "
-        "cess; surcharge above ₹50L is not computed — only flagged. Verify before use.",
+        "Section 87A rebate at or below ₹12L taxable, with marginal relief just above it; 4% "
+        "health & education cess; surcharge above ₹50L is not computed — only flagged. Verify "
+        "before use.",
     ),
 )  # fmt: skip
 
@@ -3645,6 +3787,11 @@ class StatutoryRateService:
         for scheme, state, effective_from, parameters, notes in DEFAULT_STATUTORY_RATES:
             if (scheme, state) in existing:
                 continue
+            successors = [
+                other[2]
+                for other in DEFAULT_STATUTORY_RATES
+                if other[:2] == (scheme, state) and other[2] > effective_from
+            ]
             try:
                 async with self._session.begin_nested():
                     await self._repo.insert(
@@ -3655,6 +3802,9 @@ class StatutoryRateService:
                             "scheme": scheme,
                             "state_code": state,
                             "effective_from": effective_from,
+                            "effective_to": (
+                                min(successors) - timedelta(days=1) if successors else None
+                            ),
                             "parameters": validate_statutory_parameters(scheme, parameters),
                             "notes": notes,
                             "is_seeded": True,
@@ -3861,6 +4011,38 @@ class StatutoryRateService:
             user_agent=user_agent,
         )
         return after
+
+    async def pf_windows_for(
+        self, company_id: UUID, month_end: date, spans: list[tuple[date, date]]
+    ) -> list[dict[str, Any]] | None:
+        """The PF rates covering the employed days of a month whose rate changed part-way, each with
+        its days. `None` when the rate at month end covers them all — the ordinary case."""
+        month_start = month_end.replace(day=1)
+        rows = await self._repo.list_overlapping(
+            self._session,
+            company_id=company_id,
+            scheme="PF",
+            date_from=month_start,
+            date_to=month_end,
+        )
+        if len(rows) < 2:
+            return None
+        windows = []
+        for row in rows:
+            start = max(row.effective_from, month_start)
+            end = min(row.effective_to or month_end, month_end)
+            employed = sum(
+                max(0, (min(end, to) - max(start, frm)).days + 1) for frm, to in spans
+            )  # fmt: skip
+            if employed:
+                windows.append({
+                    "id": str(row.id), "from": start.isoformat(), "to": end.isoformat(),
+                    "calendar_days": (end - start).days + 1, "employed_days": employed,
+                    "parameters": row.parameters, "verified": row.verified_at is not None,
+                })  # fmt: skip
+        if not windows or (len(windows) == 1 and windows[0]["to"] == month_end.isoformat()):
+            return None
+        return windows
 
     async def rates_for(
         self, company_id: UUID, as_of: date, state_code: str | None
@@ -4202,6 +4384,22 @@ class PayAdjustmentService:
         )
         return [pay_adjustment_to_read(row) for row in rows], total
 
+    async def _employed_days(self, run: PayRun, employee_id: UUID) -> Decimal:
+        """Days of the run's month the employee was employed in its legal entity."""
+        from hrms.modules.employee.service import EmploymentService
+
+        spans = await EmploymentService(self._session).list_legal_entity_spans(
+            run.company_id,
+            date_from=run.period_start,
+            date_to=run.period_end,
+            employee_id=employee_id,
+        )
+        return Decimal(sum(
+            (min(last or run.period_end, run.period_end) - max(joining, run.period_start)).days + 1
+            for _employee, legal_entity_id, joining, last in spans
+            if legal_entity_id == run.legal_entity_id
+        ))  # fmt: skip
+
     @logged_operation("payroll.adjustment.create")
     async def create(
         self,
@@ -4229,9 +4427,17 @@ class PayAdjustmentService:
         row = await self._runs.get_employee(
             self._session, company_id=company_id, run_id=run.id, employee_id=body.employee_id
         )
-        if row is None or row.paid_days is None or row.payable_days is None:
+        if row is None:
+            # Added after the month was finalised: nothing was paid, up to the days employed.
+            base_days = Decimal(0)
+            payable_days = await self._employed_days(run, body.employee_id)
+        elif row.paid_days is None or row.payable_days is None:
+            payable_days = base_days = Decimal(0)
+        else:
+            base_days, payable_days = row.paid_days, row.payable_days
+        if payable_days == 0:
             raise PayAdjustmentInvalidError(
-                "This employee has no paid days in that pay run", field="employee_id"
+                "This employee has no payable days in that pay run's month", field="employee_id"
             )
         earlier = await self._repo.list_filtered(
             self._session,
@@ -4239,12 +4445,12 @@ class PayAdjustmentService:
             source_pay_run_id=run.id,
             employee_id=body.employee_id,
         )
-        corrected = row.paid_days + sum((a.paid_days_delta for a in earlier), Decimal(0))
+        corrected = base_days + sum((a.paid_days_delta for a in earlier), Decimal(0))
         result = corrected + body.paid_days_delta
-        if result < 0 or result > row.payable_days:
+        if result < 0 or result > payable_days:
             raise PayAdjustmentInvalidError(
                 f"Paid days would become {format(result.normalize(), 'f')}; they must stay "
-                f"between 0 and {format(row.payable_days.normalize(), 'f')}"
+                f"between 0 and {format(payable_days.normalize(), 'f')}"
             )
         now = datetime.now(UTC)
         adjustment = await self._repo.insert(

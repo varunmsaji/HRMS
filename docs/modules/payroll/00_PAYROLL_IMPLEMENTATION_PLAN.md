@@ -225,8 +225,8 @@ confirmation. As built:
   last day in the entity in the month, UAN, date of birth, gender, and the rates in force at month
   end. Inputs locked before 5.3 are refused (`STATUTORY_NOT_SNAPSHOTTED`).
 - Validation: `PF_RATE_MISSING`, `ESI_RATE_MISSING`, `LWF_RATE_MISSING`, `STATUTORY_UNVERIFIED`
-  (errors — block approval); `PT_RATE_MISSING`, `UAN_MISSING`, `ESI_IP_MISSING`,
-  `ESI_ABOVE_CEILING` (warnings). D6's blanket `STATUTORY_PENDING` block is gone.
+  (errors — block approval), and since 2026-12-27 `PT_RATE_MISSING` and
+  `STATUTORY_PROFILE_MISSING`; `UAN_MISSING`, `ESI_IP_MISSING`, `ESI_ABOVE_CEILING` (warnings). D6's blanket `STATUTORY_PENDING` block is gone.
 - Web: Settings → Payroll → **Statutory Rates** (list with verified status, new rate, correct,
   verify; forms per scheme with slab editors). The pay run breakdown shows deductions and the
   employer contributions.
@@ -316,7 +316,7 @@ declarations and proofs, previous-employer income, monthly TDS. The largest sing
 **Status: built 2026-09-24** (migration `20261004110000` — widens the two `statutory_rate` CHECK
 constraints to a fifth scheme; no new table). Deliberately a **base-version v1**, not the full
 FR-PAY-011: new tax regime only, no declarations, no previous-employer income, no surcharge
-computation, no marginal relief on the 87A rebate. As built:
+computation (marginal relief on the 87A rebate was added on 2026-12-27). As built:
 
 - **`TDS` reuses `statutory_rate`** as a fifth national scheme (`state_code` NULL, like PF/ESI) —
   same effective-dated, seeded-unverified, compliance-signs-off-before-use shape as PF/ESI/PT/LWF.
@@ -348,8 +348,7 @@ computation, no marginal relief on the 87A rebate. As built:
 - Known limits (the v1 scope, not bugs): no Chapter VI-A declarations or proofs, no HRA/LTA
   exemption, no previous-employer income (Form 12B) — an employee who joined mid-year from another
   employer is under-withheld relative to their true annual income unless HR handles it manually;
-  no old-regime support; no marginal relief smoothing just above the 87A rebate threshold; no
-  surcharge; arrears are not re-taxed for their original month (see above — this is by design, not
+  no old-regime support; no surcharge; arrears are not re-taxed for their original month (see above — this is by design, not
   an oversight).
 
 ### Phase 5.7 — Everything else

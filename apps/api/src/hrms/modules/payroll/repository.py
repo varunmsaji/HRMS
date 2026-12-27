@@ -15,6 +15,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.core.audit.models import AuditLog
+from hrms.modules.payroll.breakup import ARREARS_PREFIX
+from hrms.modules.payroll.income_tax import TDS_CODE
 from hrms.modules.payroll.models import (
     EmployeeSalary,
     PayAdjustment,
@@ -727,7 +729,9 @@ class PayRunRepository:
         for line_type, code, total in (await session.execute(stmt)).all():
             if line_type == "EARNING":
                 gross_minor += int(total)
-            if code == "TDS_EMPLOYEE":
+            # Arrears lines of tax come from runs finalised before tax was left out of arrears;
+            # that money was deducted, so it counts.
+            if code in (TDS_CODE, ARREARS_PREFIX + TDS_CODE):
                 tds_minor += int(total)
         return {"gross_minor": gross_minor, "tds_minor": tds_minor}
 
@@ -790,6 +794,29 @@ class StatutoryRateRepository:
             or_(StatutoryRate.effective_to.is_(None), StatutoryRate.effective_to >= as_of),
         )
         return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def list_overlapping(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        scheme: str,
+        date_from: date,
+        date_to: date,
+    ) -> list[StatutoryRate]:
+        """A nationwide scheme's rates in force on any day of the range, earliest first."""
+        stmt = (
+            select(StatutoryRate)
+            .where(
+                StatutoryRate.company_id == company_id,
+                StatutoryRate.scheme == scheme,
+                StatutoryRate.state_code.is_(None),
+                StatutoryRate.effective_from <= date_to,
+                or_(StatutoryRate.effective_to.is_(None), StatutoryRate.effective_to >= date_from),
+            )
+            .order_by(StatutoryRate.effective_from)
+        )
+        return list((await session.execute(stmt)).scalars().all())
 
     async def get_open(
         self, session: AsyncSession, *, company_id: UUID, scheme: str, state_code: str | None
@@ -1005,10 +1032,15 @@ class PayRunArrearRepository:
 
     async def paid_for_month(
         self, session: AsyncSession, *, company_id: UUID, employee_id: UUID, for_month: date
-    ) -> dict[str, int]:
-        """Arrears already paid for `for_month`, per component, by `FINALISED`/`PAID` runs."""
+    ) -> dict[str, tuple[str, int]]:
+        """Arrears already paid for `for_month` — component → (line type, amount) — by
+        `FINALISED`/`PAID` runs."""
         stmt = (
-            select(PayRunArrear.component_code, func.sum(PayRunArrear.amount_minor))
+            select(
+                PayRunArrear.component_code,
+                PayRunArrear.line_type,
+                func.sum(PayRunArrear.amount_minor),
+            )
             .join(PayRun, PayRun.id == PayRunArrear.pay_run_id)
             .where(
                 PayRunArrear.company_id == company_id,
@@ -1016,9 +1048,12 @@ class PayRunArrearRepository:
                 PayRunArrear.for_month == for_month,
                 PayRun.status.in_(("FINALISED", "PAID")),
             )
-            .group_by(PayRunArrear.component_code)
+            .group_by(PayRunArrear.component_code, PayRunArrear.line_type)
         )
-        return {code: int(total) for code, total in (await session.execute(stmt)).all()}
+        return {
+            code: (line_type, int(total))
+            for code, line_type, total in (await session.execute(stmt)).all()
+        }
 
 
 class StatutoryAuditReader:

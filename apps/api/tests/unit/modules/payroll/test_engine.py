@@ -626,3 +626,95 @@ def test_b03_arrears_lines_whose_truncated_codes_collide_are_refused() -> None:
         arrears=(ArrearsInput("2026-08", "run-1", ("SALARY_CHANGED",), month, paid),),
     )
     assert "ARREARS_CODE_COLLISION" in _codes(compute_employee(current))
+
+
+_TDS_RATE = {
+    "id": "t", "verified": True,
+    "parameters": {
+        "regime": "NEW", "standard_deduction_minor": 7_500_000, "cess_percent": "4",
+        "rebate_taxable_income_limit_minor": 120_000_000,
+        "surcharge_warning_income_minor": 500_000_000,
+        "slabs": [
+            {"min_minor": 0, "max_minor": 40_000_000, "percent": "0"},
+            {"min_minor": 40_000_000, "max_minor": 80_000_000, "percent": "5"},
+            {"min_minor": 80_000_000, "max_minor": 120_000_000, "percent": "10"},
+            {"min_minor": 120_000_000, "max_minor": 160_000_000, "percent": "15"},
+            {"min_minor": 160_000_000, "max_minor": 200_000_000, "percent": "20"},
+            {"min_minor": 200_000_000, "max_minor": 240_000_000, "percent": "25"},
+            {"min_minor": 240_000_000, "max_minor": None, "percent": "30"},
+        ],
+    },
+}  # fmt: skip
+
+
+def _tax(ytd: int = 0, paid: int = 0) -> dict[str, object]:
+    return {
+        "period_month": date(2026, 9, 1), "profile": {"tax_regime": "NEW", "has_pan": True},
+        "ytd_taxable_earnings_minor": ytd, "ytd_tds_deducted_minor": paid, "rate": _TDS_RATE,
+    }  # fmt: skip
+
+
+def _projected(result: object) -> int:
+    line = next(x for x in result.lines if x.component_code == "TDS_EMPLOYEE")  # type: ignore[attr-defined]
+    return int(line.trace["projected_annual_income_minor"])
+
+
+def test_tax_projects_the_full_salary_after_a_month_with_unpaid_leave() -> None:
+    """₹3,00,000 a month, 15 of 30 days paid: ₹1,50,000 now, then 6 full months."""
+    lines = _lines(15_000_000, 6_000_000, 9_000_000)
+    result = compute_employee(_input((_september(lines),), "15", income_tax=_tax()))
+    assert _projected(result) == 15_000_000 + 6 * 30_000_000
+
+
+def test_tax_projects_nothing_after_the_last_working_day() -> None:
+    lines = _lines(15_000_000, 6_000_000, 9_000_000)
+    leaving = _segment(date(2026, 9, 1), date(2026, 9, 15), lines)
+    result = compute_employee(_input((leaving,), "15", income_tax=_tax(150_000_000)))
+    assert _projected(result) == 150_000_000 + 15_000_000
+
+
+def test_arrears_never_carry_an_income_tax_line() -> None:
+    """Even when the locked snapshot still holds the earlier month's tax details (runs locked
+    before they were left out): the arrears are taxed once, in the month that pays them."""
+    old, new = _lines(10_000_000, 4_000_000, 6_000_000), _lines(12_500_000, 5_000_000, 7_500_000)
+    paid = compute_employee(_input((_september(old),), "30", income_tax=_tax()))
+    prior = _input((_september(new),), "30", income_tax=_tax())
+    arrears = ArrearsInput(
+        month="2026-08", pay_run_id="r", reasons=("SALARY_CHANGED",), inputs=prior,
+        paid={
+            line.component_code: PaidLine(
+                line.amount_minor, line.line_type, line.component_name, line.display_order
+            )
+            for line in paid.lines
+        },
+    )  # fmt: skip
+    result = compute_employee(
+        _input((_september(new),), "30", income_tax=_tax(20_000_000), arrears=(arrears,))
+    )
+    amounts = _amounts(result)
+    assert "ARR_TDS_EMPLOYEE" not in amounts
+    assert amounts["ARR_BASIC"] == 2_500_000
+    # ₹2,00,000 earlier + ₹2,50,000 now + ₹50,000 arrears once + 6 × ₹2,50,000
+    assert _projected(result) == 20_000_000 + 25_000_000 + 5_000_000 + 6 * 25_000_000
+
+
+def _full_salary(paid_days: str, start: int = 1) -> object:
+    lines = _lines(15_000_000, 6_000_000, 9_000_000)
+    segment = _segment(date(2026, 9, start), date(2026, 9, 30), lines)
+    return compute_employee(_input((segment,), paid_days, income_tax=_tax()))
+
+
+def test_joining_on_the_last_day_never_takes_more_tax_than_was_earned() -> None:
+    """₹3,00,000 a month, one day paid: ₹10,000 now and ₹18,00,000 to come. Tax for the year is
+    ₹1,52,880 (on ₹17,35,000), of which this month's share is 10,000 / 18,10,000 = ₹844.64."""
+    result = _full_salary("1", start=30)
+    amounts = _amounts(result)
+    assert sum(amounts[c] for c in ("BASIC", "HRA", "SPECIAL_ALLOWANCE")) == 1_000_000
+    assert amounts["TDS_EMPLOYEE"] == 84_500
+    assert _codes(result) == set()
+
+
+def test_a_month_of_unpaid_leave_takes_no_tax() -> None:
+    result = _full_salary("0")
+    assert "TDS_EMPLOYEE" not in _amounts(result)
+    assert _codes(result) == {"ZERO_NET"}

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { CompanyDate } from "@/components/common/company-date";
 import { EmployeeIdentityCell } from "@/components/employee/employee-identity";
+import { EmployeeSelect } from "@/components/employee/employee-select";
 import { ErrorState } from "@/components/common/error-state";
 import { FormField } from "@/components/common/form-field";
 import { LoadingState } from "@/components/common/loading-state";
@@ -45,6 +46,7 @@ import { ApiError, describeApiError, describeError } from "@/lib/api/errors";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import { formatCompanyDate } from "@/lib/dates/company-date";
 import { useCompanyDatePattern } from "@/lib/dates/use-company-date";
+import { employeeOptionName, useEmployeeDirectory } from "@/lib/employee/use-employee-directory";
 import type { LegalEntity } from "@/lib/legal-entity/types";
 import {
   formatInr,
@@ -107,9 +109,34 @@ export default function PayRunDetailPage() {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [corrections, setCorrections] = useState<PayAdjustment[]>([]);
   const [correctEmployee, setCorrectEmployee] = useState<PayRunEmployee | null>(null);
+  const [correctionsFailed, setCorrectionsFailed] = useState(false);
+  // Someone who worked this month but was missing from the run (added after it was finalised).
+  const [missedOpen, setMissedOpen] = useState(false);
+  const [missedId, setMissedId] = useState("");
   const correctionKey = useRef<string | null>(null);
   const [correctDelta, setCorrectDelta] = useState("");
   const [correctReason, setCorrectReason] = useState("");
+
+  const unnamedCorrection = corrections.some(
+    (c) => !employees.some((e) => e.employee_id === c.employee_id),
+  );
+  const directory = useEmployeeDirectory({ enabled: missedOpen || unnamedCorrection });
+  const correctOpen = correctEmployee !== null || missedOpen;
+
+  function openCorrection(employee: PayRunEmployee | null) {
+    setCorrectEmployee(employee);
+    setMissedOpen(employee === null);
+    setMissedId("");
+    correctionKey.current = null;
+    setCorrectDelta("");
+    setCorrectReason("");
+    setDialogError(null);
+  }
+
+  function closeCorrection() {
+    setCorrectEmployee(null);
+    setMissedOpen(false);
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -121,11 +148,15 @@ export default function PayRunDetailPage() {
       ]);
       setRun(runData);
       setEmployees(employeeData);
+      setCorrectionsFailed(false);
       if (runData.status === "FINALISED" || runData.status === "PAID") {
         apiClient
           .get<PayAdjustment[]>(`/payroll/adjustments?source_pay_run_id=${runData.id}`)
           .then(setCorrections)
-          .catch(() => setCorrections([]));
+          .catch(() => {
+            setCorrections([]);
+            setCorrectionsFailed(true);
+          });
       } else {
         setCorrections([]);
       }
@@ -230,7 +261,8 @@ export default function PayRunDetailPage() {
   }
 
   async function handleCorrect() {
-    if (!run || !correctEmployee) return;
+    const employeeId = correctEmployee?.employee_id ?? missedId;
+    if (!run || !employeeId) return;
     setBusy(true);
     setDialogError(null);
     try {
@@ -239,14 +271,14 @@ export default function PayRunDetailPage() {
         "/payroll/adjustments",
         {
           source_pay_run_id: run.id,
-          employee_id: correctEmployee.employee_id,
+          employee_id: employeeId,
           paid_days_delta: correctDelta.trim(),
           reason: correctReason.trim(),
         },
         { headers: { "Idempotency-Key": correctionKey.current } },
       );
       correctionKey.current = null;
-      setCorrectEmployee(null);
+      closeCorrection();
       toast({
         title: "Correction recorded",
         description: "It is paid in the next pay run.",
@@ -388,6 +420,16 @@ export default function PayRunDetailPage() {
                 }}
               >
                 Roll back
+              </Button>
+            ) : null}
+            {canProcess && (run.status === "FINALISED" || run.status === "PAID") ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => openCorrection(null)}
+              >
+                Pay a missed employee
               </Button>
             ) : null}
             {canBankAdvice && (run.status === "FINALISED" || run.status === "PAID") ? (
@@ -611,13 +653,7 @@ export default function PayRunDetailPage() {
                       (run.status === "FINALISED" || run.status === "PAID") &&
                       employee.paid_days !== null ? (
                         <TableRowActionButton
-                          onClick={() => {
-                            setCorrectEmployee(employee);
-                            correctionKey.current = null;
-                            setCorrectDelta("");
-                            setCorrectReason("");
-                            setDialogError(null);
-                          }}
+                          onClick={() => openCorrection(employee)}
                         >
                           Correct days
                         </TableRowActionButton>
@@ -631,6 +667,18 @@ export default function PayRunDetailPage() {
         </TableContainer>
       ) : null}
 
+      {correctionsFailed ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-warning-border bg-warning-subtle px-4 py-3 text-sm text-foreground"
+        >
+          Day corrections for this month could not be loaded, so any that exist are not shown.
+          <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
       {corrections.length > 0 ? (
         <Card>
           <CardHeader>
@@ -640,6 +688,7 @@ export default function PayRunDetailPage() {
             <ul className="divide-y divide-border text-sm">
               {corrections.map((correction) => {
                 const employee = employees.find((e) => e.employee_id === correction.employee_id);
+                const missed = directory.employees.find((e) => e.id === correction.employee_id);
                 return (
                   <li
                     key={correction.id}
@@ -647,7 +696,8 @@ export default function PayRunDetailPage() {
                   >
                     <span>
                       <span className="font-medium text-foreground">
-                        {employee?.employee_name ?? "Employee"}
+                        {employee?.employee_name ??
+                          (missed ? employeeOptionName(missed) : "Employee")}
                       </span>{" "}
                       <span className="tabular-nums">
                         {Number(correction.paid_days_delta) > 0 ? "+" : ""}
@@ -679,26 +729,37 @@ export default function PayRunDetailPage() {
       ) : null}
 
       <Dialog
-        open={correctEmployee !== null}
-        onOpenChange={(next) => !busy && !next && setCorrectEmployee(null)}
+        open={correctOpen}
+        onOpenChange={(next) => !busy && !next && closeCorrection()}
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Correct paid days</DialogTitle>
+            <DialogTitle>{missedOpen ? "Pay a missed employee" : "Correct paid days"}</DialogTitle>
             <DialogDescription>
               {correctEmployee
                 ? `${correctEmployee.employee_name ?? "Employee"} was paid for ${correctEmployee.paid_days} of ${correctEmployee.payable_days} days in ${formatPayMonth(run.month)}. `
-                : null}
+                : `For someone who worked in ${formatPayMonth(run.month)} but was added after it was finalised. Enter the days to pay, up to the days they were employed that month. `}
               This month is finalised and its attendance stays closed — the difference is paid (or
               recovered) as arrears in the next pay run.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {missedOpen ? (
+              <FormField id="missed-employee" label="Employee" required>
+                <EmployeeSelect
+                  id="missed-employee"
+                  directory={directory}
+                  value={missedId}
+                  onChange={setMissedId}
+                  disabled={busy}
+                />
+              </FormField>
+            ) : null}
             <FormField
               id="correct-delta"
-              label="Change in paid days"
+              label={missedOpen ? "Days to pay" : "Change in paid days"}
               required
-              description="e.g. 1, 0.5 or -1"
+              description={missedOpen ? "e.g. 31 or 12.5" : "e.g. 1, 0.5 or -1"}
             >
               <Input
                 inputMode="decimal"
@@ -723,7 +784,7 @@ export default function PayRunDetailPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setCorrectEmployee(null)}
+              onClick={closeCorrection}
               disabled={busy}
             >
               Cancel
@@ -731,7 +792,10 @@ export default function PayRunDetailPage() {
             <Button
               type="button"
               disabled={
-                busy || !/^-?\d+(\.5|\.0)?$/.test(correctDelta.trim()) || !correctReason.trim()
+                busy ||
+                (missedOpen && (!missedId || correctDelta.trim().startsWith("-"))) ||
+                !/^-?\d+(\.5|\.0)?$/.test(correctDelta.trim()) ||
+                !correctReason.trim()
               }
               onClick={() => void handleCorrect()}
             >

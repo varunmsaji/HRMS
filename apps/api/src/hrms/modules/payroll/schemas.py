@@ -835,10 +835,10 @@ class TdsSlab(BaseModel):
 
 class TdsParameters(BaseModel):
     """Phase 5.6 — new tax regime only (`income_tax.py` documents the full v1 scope: no
-    declarations, no previous-employer income, no surcharge or marginal relief). `slabs` are
+    declarations, no previous-employer income, no surcharge). `slabs` are
     on annual taxable income (gross received this financial year, minus the standard deduction);
     a taxable income at or below `rebate_taxable_income_limit_minor` owes nothing (Section 87A,
-    no marginal-relief smoothing above it); `surcharge_warning_income_minor` only flags a warning
+    with marginal relief just above it); `surcharge_warning_income_minor` only flags a warning
     — surcharge itself is not computed."""
 
     model_config = ConfigDict(extra="forbid")

@@ -170,10 +170,16 @@ def test_professional_tax_by_slab_gender_and_month() -> None:
     assert _amounts(woman_above) == {"PT": 20_000}
 
 
-def test_professional_tax_without_rates_is_a_warning() -> None:
+def test_professional_tax_without_rates_blocks() -> None:
     result = _run(profile={"pt_state_code": "DL"}, rates={})
     assert _codes(result) == {"PT_RATE_MISSING"}
+    assert result.issues[0].severity == "ERROR"
     assert result.lines == []
+
+
+def test_a_state_recorded_as_levying_no_professional_tax_passes() -> None:
+    result = _run(profile={"pt_state_code": "DL"}, rates={"PT": _rate({"slabs": []})})
+    assert result.issues == [] and result.lines == []
 
 
 def test_lwf_only_in_its_months() -> None:
@@ -198,3 +204,60 @@ def test_no_profile_means_nothing_deducted() -> None:
         rates={},
     )
     assert result.lines == [] and result.issues == []
+
+
+def _pf_window(
+    start: str, end: str, ceiling: int, calendar: int, employed: int, *, verified: bool = True
+) -> dict[str, Any]:
+    return {
+        "id": start, "from": start, "to": end, "verified": verified,
+        "calendar_days": calendar, "employed_days": employed,
+        "parameters": {**_PF, "wage_ceiling_minor": ceiling},
+    }  # fmt: skip
+
+
+def _september_pf(
+    wages: int, employed: tuple[int, int] = (16, 14), *, verified: bool = True, **profile: Any
+) -> StatutoryResult:
+    return compute_statutory(
+        month_end=date(2026, 9, 30),
+        paid_days=Decimal(sum(employed)),
+        gross_minor=wages,
+        pf_wages_minor=wages,
+        esi_wages_minor=0,
+        profile={"is_pf_applicable": True, **profile},
+        employee={"uan_number": "1"},
+        rates={"PF": _rate(_PF)},
+        pf_windows=[
+            _pf_window("2026-09-01", "2026-09-16", 1_500_000, 16, employed[0], verified=verified),
+            _pf_window("2026-09-17", "2026-09-30", 2_500_000, 14, employed[1]),
+        ],
+    )
+
+
+def test_pf_ceiling_change_mid_month_caps_each_part() -> None:
+    """₹18,000: ₹9,600 for 1–16 September is capped at ₹8,000 (16/30 of ₹15,000); ₹8,400 for the
+    rest is under 14/30 of ₹25,000. Base ₹16,400, not ₹18,000."""
+    result = _september_pf(1_800_000)
+    assert _amounts(result) == {
+        "PF_EMPLOYEE": 196_800,
+        "EPS_EMPLOYER": 136_600,  # 8.33 % of ₹16,400 = ₹1,366.12
+        "EPF_EMPLOYER": 60_200,
+        "PF_EDLI": 8_200,
+        "PF_ADMIN": 8_200,
+    }
+    assert result.lines[0].trace["contribution_base_minor"] == 1_640_000
+    assert len(result.lines[0].trace["rate_periods"]) == 2
+
+
+def test_pf_ceiling_change_for_high_low_and_opted_out_wages() -> None:
+    # ₹8,000 + ₹11,666.67 = ₹19,666.67 → ₹2,360
+    assert _amounts(_september_pf(5_000_000))["PF_EMPLOYEE"] == 236_000
+    assert _amounts(_september_pf(1_000_000))["PF_EMPLOYEE"] == 120_000
+    opted = _amounts(_september_pf(5_000_000, pf_wage_ceiling_opt_out=True))
+    assert opted["PF_EMPLOYEE"] == 600_000
+    assert opted["EPS_EMPLOYER"] == 163_800  # pension stays on ₹19,666.67
+
+
+def test_every_pf_rate_used_in_the_month_must_be_verified() -> None:
+    assert _codes(_september_pf(1_800_000, verified=False)) == {"STATUTORY_UNVERIFIED"}
