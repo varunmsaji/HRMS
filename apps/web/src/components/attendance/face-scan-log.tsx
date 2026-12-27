@@ -47,7 +47,7 @@ export function FaceScanLog({
   includePassed = false,
 }: FaceScanLogProps) {
   // Each result is stored with the request it answers, so a changed filter reads as "loading".
-  const [loaded, setLoaded] = useState<{ key: string; items: FaceScan[]; total: number } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; items: FaceScan[]; page: number; total: number } | null>(null);
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -70,7 +70,7 @@ export function FaceScanLog({
     let cancelled = false;
     fetchPage(1)
       .then((res) => {
-        if (!cancelled) setLoaded({ key: requestKey, items: res.data, total: res.pagination?.total ?? res.data.length });
+        if (!cancelled) setLoaded({ key: requestKey, items: res.data, page: 1, total: res.pagination?.total ?? res.data.length });
       })
       .catch((err: unknown) => {
         if (!cancelled) setFailed({ key: requestKey, message: describeApiError(err) });
@@ -85,17 +85,19 @@ export function FaceScanLog({
   const error = failed && failed.key === requestKey ? failed.message : null;
 
   async function loadMore() {
-    if (!items) return;
+    if (!items || !loaded) return;
+    // Not worked out from the item count: that falls short once a repeated scan is dropped.
+    const page = loaded.page + 1;
     setLoadingMore(true);
     setFailed(null);
     try {
-      const res = await fetchPage(Math.floor(items.length / PAGE_SIZE) + 1);
+      const res = await fetchPage(page);
       // A scan made since the first page shifts the pages by one; never show the same one twice.
       const seen = new Set(items.map((s) => s.id));
       const more = res.data.filter((s) => !seen.has(s.id));
       // Ignored if the filters changed while this was loading.
       setLoaded((now) =>
-        now?.key === requestKey ? { key: requestKey, items: [...items, ...more], total: res.pagination?.total ?? total } : now,
+        now?.key === requestKey ? { key: requestKey, items: [...items, ...more], page, total: res.pagination?.total ?? total } : now,
       );
     } catch (err) {
       setFailed({ key: requestKey, message: describeApiError(err) });
@@ -158,7 +160,7 @@ export function FaceScanLog({
       {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
       <div className="flex items-center justify-between text-xs text-foreground-muted">
         <span>{`Showing ${items.length} of ${total}`}</span>
-        {items.length < total ? (
+        {(loaded?.page ?? 1) * PAGE_SIZE < total ? (
           <Button type="button" size="sm" variant="outline" onClick={() => void loadMore()} disabled={loadingMore}>
             {loadingMore ? "Loading…" : "Load more"}
           </Button>
