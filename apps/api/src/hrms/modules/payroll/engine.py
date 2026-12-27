@@ -590,7 +590,11 @@ def _arrears(items: tuple[ArrearsInput, ...]) -> tuple[list[ComputedLine], list[
         result = compute_employee(replace(item.inputs, income_tax=None))
         paid = {code: line for code, line in item.paid.items() if code != TDS_CODE}
         for issue in result.issues:
-            if issue.severity == ERROR and issue.code not in _ARREARS_IGNORED_ISSUES:
+            # A held month is paid in full here, so a deduction that cannot be worked out matters.
+            ignored = issue.code in _ARREARS_IGNORED_ISSUES and not (
+                "HELD" in item.reasons and issue.code == "PT_RATE_MISSING"
+            )
+            if issue.severity == ERROR and not ignored:
                 issues.append(Issue(
                     "ARREARS_FAILED", ERROR, f"Arrears for {item.month}: {issue.message}"
                 ))  # fmt: skip

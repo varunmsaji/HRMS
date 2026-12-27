@@ -74,6 +74,8 @@ from hrms.modules.payroll.schemas import (
     EmployeeSalarySetupSave,
     PayAdjustmentCreate,
     PayAdjustmentRead,
+    PayHoldCreate,
+    PayHoldRead,
     PayrollSettingRead,
     PayrollSettingUpdate,
     PayRunCreate,
@@ -743,6 +745,74 @@ async def acknowledge_pay_run_variance(
         **_client(request),
     )
     return DataEnvelope(data=data, meta=_meta())
+
+
+@router.post(
+    "/payroll/pay-runs/{run_id}/employees/{employee_id}/hold", status_code=status.HTTP_200_OK
+)
+async def hold_pay_run_employee(
+    run_id: UUID,
+    employee_id: UUID,
+    body: PayHoldCreate,
+    request: Request,
+    if_match: _IfMatch,
+    tenant: _Tenant,
+    _scope: _RunProcess,
+    service: _Runs,
+) -> DataEnvelope[PayRunEmployeeRead]:
+    """Leaves the employee out of the run's pay. `If-Match` is the run's version."""
+    data = await service.hold_employee(
+        tenant.company_id,
+        run_id,
+        employee_id,
+        body,
+        expected_version=parse_if_match(if_match),
+        actor_user_id=tenant.user_id,
+        **_client(request),
+    )
+    return DataEnvelope(data=data, meta=_meta())
+
+
+@router.post(
+    "/payroll/pay-runs/{run_id}/employees/{employee_id}/release", status_code=status.HTTP_200_OK
+)
+async def release_pay_run_employee(
+    run_id: UUID,
+    employee_id: UUID,
+    request: Request,
+    if_match: _IfMatch,
+    tenant: _Tenant,
+    _scope: _RunProcess,
+    service: _Runs,
+) -> DataEnvelope[PayRunEmployeeRead]:
+    """Before the run is finalised the employee is paid in it after all; afterwards the month is
+    paid as arrears by the next run whose inputs are locked."""
+    data = await service.release_employee(
+        tenant.company_id,
+        run_id,
+        employee_id,
+        expected_version=parse_if_match(if_match),
+        actor_user_id=tenant.user_id,
+        **_client(request),
+    )
+    return DataEnvelope(data=data, meta=_meta())
+
+
+@router.get("/payroll/holds", status_code=status.HTTP_200_OK)
+async def list_pay_holds(
+    tenant: _Tenant,
+    _scope: _RunView,
+    service: _Runs,
+    page: Annotated[PageParams, Depends(bounded_pagination_params)],
+    legal_entity_id: Annotated[UUID | None, Query()] = None,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+) -> ListEnvelope[PayHoldRead]:
+    data, total = await service.list_holds(
+        tenant.company_id, page=page, legal_entity_id=legal_entity_id, status=status_filter
+    )
+    return ListEnvelope(
+        data=data, pagination=build_pagination_meta(page, total=total), meta=_meta()
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -406,6 +406,17 @@ class _PayRunDetailScreenState extends ConsumerState<PayRunDetailScreen> {
                   ),
                 ]),
               ),
+            if (run.heldCount > 0)
+              Container(
+                margin: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: toneColors(context, Tone.warning).bg, borderRadius: BorderRadius.circular(12)),
+                child: Text(
+                  '${run.isClosed ? 'Not paid in this run (on hold)' : 'On hold, will not be paid in this run'}: '
+                  '${_employees.where((e) => e.isHeld).map((e) => '${e.displayName} (${e.holdReason ?? 'no reason'})').join(', ')}. '
+                  'Holds are placed and released on the web app.',
+                ),
+              ),
             if (_employees.isNotEmpty) ...[
               const SizedBox(height: 20),
               SectionHeader('Employees'),
@@ -464,6 +475,15 @@ class _PayRunDetailScreenState extends ConsumerState<PayRunDetailScreen> {
           ]),
           const SizedBox(height: 6),
           Text('Paid days ${e.paidDays ?? '—'} · LOP ${e.lopDays ?? '—'}${e.isComputed ? ' · gross ${formatInr(e.grossMinor ?? 0)}' : ''}', style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (e.isHeld)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: StatusChip(
+                label: switch (e.holdStatus) { 'PAID' => 'Held, paid later', 'RELEASED' => 'Released, not yet paid', _ => 'On hold' },
+                tone: Tone.warning,
+                dot: false,
+              ),
+            ),
           if (e.varianceFlagged || e.variancePercent != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -497,7 +517,7 @@ class _PayRunDetailScreenState extends ConsumerState<PayRunDetailScreen> {
               ),
             if (canProcess && run.status == 'COMPUTED' && e.varianceFlagged && e.varianceReason == null)
               TextButton(onPressed: _busy ? null : () => _acknowledge(e), child: const Text('Acknowledge')),
-            if (canProcess && run.isClosed && e.paidDays != null) TextButton(onPressed: _busy ? null : () => _correctDays(e), child: const Text('Correct days')),
+            if (canProcess && run.isClosed && e.paidDays != null && !e.isHeld) TextButton(onPressed: _busy ? null : () => _correctDays(e), child: const Text('Correct days')),
           ]),
         ]),
       ),

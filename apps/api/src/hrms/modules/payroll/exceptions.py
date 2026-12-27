@@ -144,6 +144,12 @@ class PayRunEmployeeNotFoundError(NotFoundError):
         super().__init__(message)
 
 
+class PayHoldInvalidError(ConflictError):
+    """The employee cannot be held, or the hold cannot be released, as things stand."""
+
+    code = "PAY_HOLD_INVALID"
+
+
 class PayRunAlreadyExistsError(ConflictError):
     """Decision 14/18 — one pay run per legal entity per calendar month."""
 

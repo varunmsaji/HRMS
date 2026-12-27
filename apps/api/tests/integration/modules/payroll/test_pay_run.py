@@ -40,6 +40,7 @@ async def _cleanup_pay_runs(*, company_id: UUID) -> None:
             "leave_type",
             "pay_run_arrear",
             "pay_adjustment",
+            "pay_hold",
             "pay_run_line",
             "pay_run_employee",
             "statutory_rate",

@@ -257,6 +257,8 @@ export interface PayRun {
   warning_count: number;
   variance_flag_count: number;
   variance_open_count: number;
+  /** Employees on hold; not counted in `employee_count` or the totals. */
+  held_count: number;
   created_by_user_id: string | null;
   inputs_locked_at: string | null;
   inputs_locked_by_user_id: string | null;
@@ -278,6 +280,25 @@ export interface PayRunIssue {
   code: string;
   severity: "ERROR" | "WARNING";
   message: string;
+}
+
+/** One employee held back from one month's run. Released, it waits for the next run; `PAID` once a
+ * later run has paid the month. */
+export interface PayHold {
+  id: string;
+  legal_entity_id: string;
+  pay_run_id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string | null;
+  month: string;
+  reason: string;
+  status: "HELD" | "RELEASED" | "PAID";
+  held_by_user_id: string | null;
+  held_at: string;
+  released_by_user_id: string | null;
+  released_at: string | null;
+  applied_pay_run_id: string | null;
 }
 
 export interface PayRunEmployee {
@@ -303,6 +324,8 @@ export interface PayRunEmployee {
   variance_reason: string | null;
   variance_acknowledged_by_user_id: string | null;
   variance_acknowledged_at: string | null;
+  is_held: boolean;
+  hold: PayHold | null;
 }
 
 export interface PayRunLine {
@@ -341,6 +364,8 @@ export function payRunActions(status: PayRunStatus): {
   rollbackTo: ("DRAFT" | "INPUTS_LOCKED")[];
   editPayDate: boolean;
   remove: boolean;
+  hold: boolean;
+  release: boolean;
 } {
   return {
     lockInputs: status === "DRAFT",
@@ -356,6 +381,8 @@ export function payRunActions(status: PayRunStatus): {
           : [],
     editPayDate: !["FINALISED", "PAID"].includes(status),
     remove: status === "DRAFT",
+    hold: status === "INPUTS_LOCKED" || status === "COMPUTED",
+    release: !["DRAFT", "APPROVED"].includes(status),
   };
 }
 

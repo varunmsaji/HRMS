@@ -2189,6 +2189,25 @@
   "status",
   "version"
  ],
+ "payroll.PayHoldCreate": [
+  "reason"
+ ],
+ "payroll.PayHoldRead": [
+  "applied_pay_run_id",
+  "employee_code",
+  "employee_id",
+  "employee_name",
+  "held_at",
+  "held_by_user_id",
+  "id",
+  "legal_entity_id",
+  "month",
+  "pay_run_id",
+  "reason",
+  "released_at",
+  "released_by_user_id",
+  "status"
+ ],
  "payroll.PayRunCreate": [
   "legal_entity_id",
   "month"
@@ -2201,8 +2220,10 @@
   "employer_contributions_minor",
   "gross_minor",
   "has_error",
+  "hold",
   "id",
   "is_computed",
+  "is_held",
   "issues",
   "lines",
   "lop_days",
@@ -2227,8 +2248,10 @@
   "employer_contributions_minor",
   "gross_minor",
   "has_error",
+  "hold",
   "id",
   "is_computed",
+  "is_held",
   "issues",
   "lop_days",
   "net_minor",
@@ -2274,6 +2297,7 @@
   "finalised_at",
   "finalised_by_user_id",
   "gross_minor",
+  "held_count",
   "id",
   "inputs_locked_at",
   "inputs_locked_by_user_id",

@@ -10,7 +10,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from hrms.modules.payroll.income_tax import TDS_CODE
 from hrms.modules.payroll.models import (
     EmployeeSalary,
     PayAdjustment,
+    PayHold,
     PayrollSetting,
     PayRun,
     PayRunArrear,
@@ -985,6 +986,156 @@ class PayAdjustmentRepository:
                 status="APPLIED",
                 applied_pay_run_id=pay_run_id,
                 version=PayAdjustment.version + 1,
+                updated_at=now,
+            )
+        )
+        return int(getattr(result, "rowcount", 0))
+
+
+class PayHoldRepository:
+    async def insert(self, session: AsyncSession, *, data: dict[str, Any]) -> PayHold:
+        row = PayHold(**data)
+        session.add(row)
+        await session.flush()
+        return row
+
+    async def list_for_run(
+        self, session: AsyncSession, *, company_id: UUID, run_id: UUID
+    ) -> dict[UUID, PayHold]:
+        """The run's holds by employee."""
+        stmt = select(PayHold).where(PayHold.company_id == company_id, PayHold.pay_run_id == run_id)
+        return {h.employee_id: h for h in (await session.execute(stmt)).scalars().all()}
+
+    async def list_final(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        legal_entity_id: UUID,
+        before_month: date,
+        employee_id: UUID | None = None,
+    ) -> list[tuple[PayHold, bool]]:
+        """Holds in the legal entity's finalised runs of earlier months, oldest first, each with
+        whether that month itself is owed: someone who was in the run only for earlier months'
+        arrears has nothing of their own to be paid for it."""
+        conditions = [
+            PayHold.company_id == company_id,
+            PayHold.legal_entity_id == legal_entity_id,
+            PayHold.for_month < before_month,
+            PayRun.status.in_(("FINALISED", "PAID")),
+        ]
+        if employee_id is not None:
+            conditions.append(PayHold.employee_id == employee_id)
+        stmt = (
+            select(PayHold, PayRunEmployee.snapshot.has_key("arrears_only"))
+            .join(PayRun, PayRun.id == PayHold.pay_run_id)
+            .join(
+                PayRunEmployee,
+                and_(
+                    PayRunEmployee.pay_run_id == PayHold.pay_run_id,
+                    PayRunEmployee.employee_id == PayHold.employee_id,
+                ),
+            )
+            .where(*conditions)
+            .order_by(PayHold.for_month)
+        )
+        return [
+            (hold, not arrears_only) for hold, arrears_only in (await session.execute(stmt)).all()
+        ]
+
+    async def page_filtered(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        page: PageParams,
+        legal_entity_id: UUID | None = None,
+        status: str | None = None,
+    ) -> tuple[list[tuple[PayHold, PayRunEmployee]], int]:
+        """Holds with the employee's row in the run they were held in."""
+        conditions = [PayHold.company_id == company_id]
+        if legal_entity_id is not None:
+            conditions.append(PayHold.legal_entity_id == legal_entity_id)
+        if status is not None:
+            conditions.append(PayHold.status == status)
+        joined = and_(
+            PayRunEmployee.pay_run_id == PayHold.pay_run_id,
+            PayRunEmployee.employee_id == PayHold.employee_id,
+        )
+        total = await session.scalar(
+            select(func.count())
+            .select_from(PayHold)
+            .join(PayRunEmployee, joined)
+            .where(*conditions)
+        )
+        stmt = (
+            select(PayHold, PayRunEmployee)
+            .join(PayRunEmployee, joined)
+            .where(*conditions)
+            .order_by(PayHold.for_month, PayHold.created_at, PayHold.id)
+            .limit(page.limit)
+            .offset(page.offset)
+        )
+        return [(h, e) for h, e in (await session.execute(stmt)).all()], int(total or 0)
+
+    async def delete(
+        self, session: AsyncSession, *, company_id: UUID, hold_ids: list[UUID]
+    ) -> None:
+        if hold_ids:
+            await session.execute(
+                delete(PayHold).where(PayHold.company_id == company_id, PayHold.id.in_(hold_ids))
+            )
+
+    async def release(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        hold_id: UUID,
+        user_id: UUID | None,
+        now: datetime,
+    ) -> PayHold | None:
+        """Only a hold that is still `HELD`."""
+        stmt = (
+            update(PayHold)
+            .where(
+                PayHold.id == hold_id, PayHold.company_id == company_id, PayHold.status == "HELD"
+            )
+            .values(
+                status="RELEASED",
+                released_at=now,
+                released_by_user_id=user_id,
+                version=PayHold.version + 1,
+                updated_at=now,
+            )
+            .returning(PayHold)
+        )
+        return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def mark_paid(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        hold_ids: list[UUID],
+        pay_run_id: UUID,
+        now: datetime,
+    ) -> int:
+        """Only still-`RELEASED` holds; the count tells the caller whether another run got there
+        first."""
+        if not hold_ids:
+            return 0
+        result = await session.execute(
+            update(PayHold)
+            .where(
+                PayHold.company_id == company_id,
+                PayHold.id.in_(hold_ids),
+                PayHold.status == "RELEASED",
+            )
+            .values(
+                status="PAID",
+                applied_pay_run_id=pay_run_id,
+                version=PayHold.version + 1,
                 updated_at=now,
             )
         )

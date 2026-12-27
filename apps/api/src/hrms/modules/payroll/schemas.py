@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from hrms.modules.payroll.models import (
         EmployeeSalary,
         PayAdjustment,
+        PayHold,
         PayrollSetting,
         PayRun,
         PayRunEmployee,
@@ -555,6 +556,19 @@ class PayRunVarianceAcknowledge(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+class PayHoldCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter a reason")
+        return value.strip()
+
+
 class PayRunRead(BaseModel):
     id: UUID
     company_id: UUID
@@ -577,6 +591,7 @@ class PayRunRead(BaseModel):
     warning_count: int
     variance_flag_count: int
     variance_open_count: int
+    held_count: int
     created_by_user_id: UUID | None
     inputs_locked_at: str | None
     inputs_locked_by_user_id: UUID | None
@@ -617,6 +632,7 @@ def pay_run_to_read(row: "PayRun") -> PayRunRead:
         warning_count=row.warning_count,
         variance_flag_count=row.variance_flag_count,
         variance_open_count=row.variance_open_count,
+        held_count=row.held_count,
         created_by_user_id=row.created_by_user_id,
         inputs_locked_at=_format_timestamp(row.inputs_locked_at),
         inputs_locked_by_user_id=row.inputs_locked_by_user_id,
@@ -639,6 +655,44 @@ class PayRunIssueRead(BaseModel):
     code: str
     severity: str
     message: str
+
+
+class PayHoldRead(BaseModel):
+    """One employee held back from one month's run. `PAID` once `applied_pay_run_id` paid it."""
+
+    id: UUID
+    legal_entity_id: UUID
+    pay_run_id: UUID
+    employee_id: UUID
+    employee_code: str | None
+    employee_name: str | None
+    month: str
+    reason: str
+    status: str
+    held_by_user_id: UUID | None
+    held_at: str
+    released_by_user_id: UUID | None
+    released_at: str | None
+    applied_pay_run_id: UUID | None
+
+
+def pay_hold_to_read(row: "PayHold", employee: "PayRunEmployee") -> PayHoldRead:
+    return PayHoldRead(
+        id=row.id,
+        legal_entity_id=row.legal_entity_id,
+        pay_run_id=row.pay_run_id,
+        employee_id=row.employee_id,
+        employee_code=employee.employee_code,
+        employee_name=employee.employee_name,
+        month=row.for_month.strftime("%Y-%m"),
+        reason=row.reason,
+        status=row.status,
+        held_by_user_id=row.held_by_user_id,
+        held_at=_format_timestamp(row.created_at) or "",
+        released_by_user_id=row.released_by_user_id,
+        released_at=_format_timestamp(row.released_at),
+        applied_pay_run_id=row.applied_pay_run_id,
+    )
 
 
 class PayRunEmployeeRead(BaseModel):
@@ -664,9 +718,13 @@ class PayRunEmployeeRead(BaseModel):
     variance_reason: str | None
     variance_acknowledged_by_user_id: UUID | None
     variance_acknowledged_at: str | None
+    is_held: bool
+    hold: PayHoldRead | None
 
 
-def pay_run_employee_to_read(row: "PayRunEmployee") -> PayRunEmployeeRead:
+def pay_run_employee_to_read(
+    row: "PayRunEmployee", hold: "PayHold | None" = None
+) -> PayRunEmployeeRead:
     return PayRunEmployeeRead(
         id=row.id,
         employee_id=row.employee_id,
@@ -684,6 +742,8 @@ def pay_run_employee_to_read(row: "PayRunEmployee") -> PayRunEmployeeRead:
         net_minor=row.net_minor,
         issues=[PayRunIssueRead(**issue) for issue in row.issues or []],
         has_error=row.has_error,
+        is_held=row.is_held,
+        hold=pay_hold_to_read(hold, row) if hold is not None else None,
         previous_net_minor=row.previous_net_minor,
         variance_percent=_money_str(row.variance_percent),
         variance_flagged=row.variance_flagged,

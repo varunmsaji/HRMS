@@ -20,6 +20,7 @@ class PayRun {
     this.warningCount = 0,
     this.varianceFlagCount = 0,
     this.varianceOpenCount = 0,
+    this.heldCount = 0,
     this.lastRollbackReason,
     required this.version,
   });
@@ -41,6 +42,9 @@ class PayRun {
   final int warningCount;
   final int varianceFlagCount;
   final int varianceOpenCount;
+
+  /// Employees on hold: listed, but in none of the totals.
+  final int heldCount;
   final String? lastRollbackReason;
   final int version;
 
@@ -79,6 +83,7 @@ class PayRun {
         warningCount: (json['warning_count'] as int?) ?? 0,
         varianceFlagCount: (json['variance_flag_count'] as int?) ?? 0,
         varianceOpenCount: (json['variance_open_count'] as int?) ?? 0,
+        heldCount: (json['held_count'] as int?) ?? 0,
         lastRollbackReason: json['last_rollback_reason'] as String?,
         version: json['version'] as int,
       );
@@ -117,6 +122,9 @@ class PayRunEmployee {
     this.issues = const [],
     required this.hasError,
     required this.isComputed,
+    this.isHeld = false,
+    this.holdReason,
+    this.holdStatus,
   });
   final String id;
   final String employeeId;
@@ -135,6 +143,11 @@ class PayRunEmployee {
   final List<PayRunIssue> issues;
   final bool hasError;
   final bool isComputed;
+  final bool isHeld;
+  final String? holdReason;
+
+  /// HELD | RELEASED | PAID
+  final String? holdStatus;
 
   String get displayName => (employeeName == null || employeeName!.isEmpty) ? (employeeCode ?? 'Employee') : employeeName!;
 
@@ -156,6 +169,9 @@ class PayRunEmployee {
         issues: ((json['issues'] as List?) ?? const []).map((e) => PayRunIssue.fromJson(e as Map<String, dynamic>)).toList(),
         hasError: json['has_error'] as bool,
         isComputed: json['is_computed'] as bool,
+        isHeld: (json['is_held'] as bool?) ?? false,
+        holdReason: (json['hold'] as Map<String, dynamic>?)?['reason'] as String?,
+        holdStatus: (json['hold'] as Map<String, dynamic>?)?['status'] as String?,
       );
 }
 

@@ -53,6 +53,7 @@ import {
   formatPayMonth,
   payRunActions,
   type PayAdjustment,
+  type PayHold,
   type PayRun,
   type PayRunEmployee,
 } from "@/lib/payroll/types";
@@ -95,12 +96,17 @@ export default function PayRunDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState<"ALL" | "ISSUES" | "VARIANCE">("ALL");
+  const [filter, setFilter] = useState<"ALL" | "ISSUES" | "VARIANCE" | "HELD">("ALL");
 
   const [confirm, setConfirm] = useState<Action | null>(null);
   const [detailEmployeeId, setDetailEmployeeId] = useState<string | null>(null);
   const [ackEmployee, setAckEmployee] = useState<PayRunEmployee | null>(null);
   const [ackReason, setAckReason] = useState("");
+  const [holdEmployee, setHoldEmployee] = useState<PayRunEmployee | null>(null);
+  const [holdReason, setHoldReason] = useState("");
+  // Other months of this company whose pay is still held back, or released and not yet paid.
+  const [otherHolds, setOtherHolds] = useState<PayHold[]>([]);
+  const [otherHoldsFailed, setOtherHoldsFailed] = useState(false);
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [rollbackTo, setRollbackTo] = useState<"DRAFT" | "INPUTS_LOCKED">("INPUTS_LOCKED");
   const [rollbackReason, setRollbackReason] = useState("");
@@ -160,6 +166,21 @@ export default function PayRunDetailPage() {
       } else {
         setCorrections([]);
       }
+      Promise.all(
+        ["HELD", "RELEASED"].map((status) =>
+          apiClient.get<PayHold[]>(
+            `/payroll/holds?legal_entity_id=${runData.legal_entity_id}&status=${status}`,
+          ),
+        ),
+      )
+        .then((lists) => {
+          setOtherHolds(lists.flat().filter((hold) => hold.pay_run_id !== runData.id));
+          setOtherHoldsFailed(false);
+        })
+        .catch(() => {
+          setOtherHolds([]);
+          setOtherHoldsFailed(true);
+        });
       apiClient
         .get<LegalEntity>(`/legal-entities/${runData.legal_entity_id}`)
         .then((entity) => setEntityName(entity.name))
@@ -233,6 +254,27 @@ export default function PayRunDetailPage() {
         { reason: ackReason.trim() },
       );
       setAckEmployee(null);
+      await load();
+    } catch (err) {
+      setDialogError(describeApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Puts the chosen employee on hold, or takes them off it. */
+  async function handleHold() {
+    if (!run || !holdEmployee) return;
+    const release = holdEmployee.is_held;
+    setBusy(true);
+    setDialogError(null);
+    try {
+      await apiClient.post<PayRunEmployee>(
+        `/payroll/pay-runs/${run.id}/employees/${holdEmployee.employee_id}/${release ? "release" : "hold"}`,
+        release ? undefined : { reason: holdReason.trim() },
+        { ifMatch: String(run.version) },
+      );
+      setHoldEmployee(null);
       await load();
     } catch (err) {
       setDialogError(describeApiError(err));
@@ -352,6 +394,8 @@ export default function PayRunDetailPage() {
   }
 
   const actions = payRunActions(run.status);
+  const closed = run.status === "FINALISED" || run.status === "PAID";
+  const heldRows = employees.filter((e) => e.hold?.status === "HELD");
   const computed = !["DRAFT", "INPUTS_LOCKED"].includes(run.status);
   const q = query.trim().toLowerCase();
   const visible = employees.filter(
@@ -360,11 +404,37 @@ export default function PayRunDetailPage() {
         ? employee.issues.length > 0
         : filter === "VARIANCE"
           ? employee.variance_flagged
-          : true) &&
+          : filter === "HELD"
+            ? employee.is_held
+            : true) &&
       (!q ||
         (employee.employee_name ?? "").toLowerCase().includes(q) ||
         (employee.employee_code ?? "").toLowerCase().includes(q)),
   );
+  /** While any other month is on hold, a released one waits too. */
+  const waitsForOther = (employeeId: string, exceptRunId: string) =>
+    [...otherHolds, ...heldRows.flatMap((e) => (closed && e.hold ? [e.hold] : []))].some(
+      (h) => h.employee_id === employeeId && h.status === "HELD" && h.pay_run_id !== exceptRunId,
+    );
+  /** What a hold in another month means, seen from this run. */
+  function otherHoldText(hold: PayHold): string {
+    if (hold.status === "HELD") return `is still on hold: ${hold.reason}`;
+    if (waitsForOther(hold.employee_id, hold.pay_run_id)) {
+      return "is released, and is paid once their other hold is released too";
+    }
+    const row = employees.find((e) => e.employee_id === hold.employee_id);
+    if (
+      row &&
+      !row.is_held &&
+      run?.inputs_locked_at &&
+      hold.released_at &&
+      hold.month < run.month &&
+      Date.parse(hold.released_at) <= Date.parse(run.inputs_locked_at)
+    ) {
+      return "is released, and is included in this run";
+    }
+    return "is released, and is paid by the next run whose inputs are locked";
+  }
   const confirmCopy = confirm ? CONFIRM[confirm] : undefined;
 
   return (
@@ -522,6 +592,55 @@ export default function PayRunDetailPage() {
         </div>
       ) : null}
 
+      {heldRows.length > 0 ? (
+        <div
+          role="status"
+          className="rounded-lg border border-warning-border bg-warning-subtle px-4 py-3 text-sm text-foreground"
+        >
+          <span className="font-medium">
+            On hold, {closed ? "not paid in this run" : "will not be paid in this run"}:
+          </span>{" "}
+          {heldRows
+            .map((e) => `${e.employee_name ?? e.employee_code ?? "Employee"} (${e.hold?.reason})`)
+            .join(", ")}
+          .{" "}
+          {closed
+            ? "Release the hold to pay the month with the next pay run. PF, ESI and tax due dates do not wait for a hold."
+            : "They are left out of the totals, payslips and bank advice."}
+        </div>
+      ) : null}
+
+      {otherHolds.length > 0 ? (
+        <div
+          role="status"
+          className="rounded-lg border border-info-border bg-info-subtle px-4 py-3 text-sm text-foreground"
+        >
+          <span className="font-medium">Pay held back in other months:</span>
+          <ul className="mt-1 space-y-1">
+            {otherHolds.map((hold) => (
+              <li key={hold.id}>
+                <Link
+                  href={`/app/payroll/pay-runs/${hold.pay_run_id}`}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {hold.employee_name ?? hold.employee_code ?? "Employee"},{" "}
+                  {formatPayMonth(hold.month)}
+                </Link>{" "}
+                {otherHoldText(hold)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {otherHoldsFailed ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-warning-border bg-warning-subtle px-4 py-3 text-sm text-foreground"
+        >
+          Pay held back in other months could not be loaded, so any that exists is not shown.
+        </div>
+      ) : null}
+
       {employees.length > 0 ? (
         <TableContainer>
           <TableToolbar>
@@ -548,6 +667,7 @@ export default function PayRunDetailPage() {
                 <option value="ALL">All employees ({employees.length})</option>
                 <option value="ISSUES">With issues</option>
                 <option value="VARIANCE">Flagged variance</option>
+                <option value="HELD">On hold</option>
               </NativeSelect>
             </div>
           </TableToolbar>
@@ -576,6 +696,17 @@ export default function PayRunDetailPage() {
                       subtitle={employee.pay_basis === "DAILY_WAGE" ? "daily-wage" : undefined}
                       size="sm"
                     />
+                    {employee.is_held ? (
+                      <Badge variant="warning" className="mt-1" title={employee.hold?.reason}>
+                        {employee.hold?.status === "PAID"
+                          ? "Held, paid later"
+                          : employee.hold?.status === "RELEASED"
+                            ? waitsForOther(employee.employee_id, run.id)
+                              ? "Released, waits for other hold"
+                              : "Released, paid next run"
+                            : "On hold"}
+                      </Badge>
+                    ) : null}
                   </TableCell>
                   <TableCell align="right" numeric>
                     {employee.paid_days ?? "—"}
@@ -650,8 +781,22 @@ export default function PayRunDetailPage() {
                         <TableRowAction href={`/app/payroll/pay-runs/${run.id}/payslips/${employee.employee_id}`}>Payslip</TableRowAction>
                       ) : null}
                       {canProcess &&
-                      (run.status === "FINALISED" || run.status === "PAID") &&
-                      employee.paid_days !== null ? (
+                      (employee.is_held
+                        ? actions.release && employee.hold?.status === "HELD"
+                        : actions.hold) ? (
+                        <TableRowActionButton
+                          onClick={() => {
+                            setHoldEmployee(employee);
+                            setHoldReason("");
+                            setDialogError(null);
+                          }}
+                        >
+                          {employee.is_held ? "Release" : "Hold"}
+                        </TableRowActionButton>
+                      ) : null}
+                      {canProcess &&
+                      closed &&
+                      (employee.paid_days !== null || employee.is_held) ? (
                         <TableRowActionButton
                           onClick={() => openCorrection(employee)}
                         >
@@ -737,7 +882,9 @@ export default function PayRunDetailPage() {
             <DialogTitle>{missedOpen ? "Pay a missed employee" : "Correct paid days"}</DialogTitle>
             <DialogDescription>
               {correctEmployee
-                ? `${correctEmployee.employee_name ?? "Employee"} was paid for ${correctEmployee.paid_days} of ${correctEmployee.payable_days} days in ${formatPayMonth(run.month)}. `
+                ? correctEmployee.is_held
+                  ? `${correctEmployee.employee_name ?? "Employee"} was on hold in ${formatPayMonth(run.month)}. Attendance has ${correctEmployee.paid_days ?? "no"} paid days. `
+                  : `${correctEmployee.employee_name ?? "Employee"} was paid for ${correctEmployee.paid_days} of ${correctEmployee.payable_days} days in ${formatPayMonth(run.month)}. `
                 : `For someone who worked in ${formatPayMonth(run.month)} but was added after it was finalised. Enter the days to pay, up to the days they were employed that month. `}
               This month is finalised and its attendance stays closed — the difference is paid (or
               recovered) as arrears in the next pay run.
@@ -832,6 +979,65 @@ export default function PayRunDetailPage() {
               onClick={() => confirm && void runAction(confirm)}
             >
               {busy ? "Working…" : confirmCopy?.label}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={holdEmployee !== null}
+        onOpenChange={(next) => !busy && !next && setHoldEmployee(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {holdEmployee?.is_held ? "Release" : "Hold"} {holdEmployee?.employee_name ?? "employee"}
+              {holdEmployee?.is_held ? "" : "’s pay"}?
+            </DialogTitle>
+            <DialogDescription>
+              {holdEmployee?.is_held
+                ? closed
+                  ? waitsForOther(holdEmployee.employee_id, run.id)
+                    ? `They are also on hold in another month. ${formatPayMonth(run.month)} is paid once that hold is released too.`
+                    : `The next pay run whose inputs are locked pays ${formatPayMonth(run.month)} as arrears, using their details as they are then.`
+                  : "They are paid in this run after all. If you corrected their details since the inputs were locked, roll the run back to draft and lock the inputs again to use them."
+                : "They are left out of this run, and everyone else can be paid. After the run is finalised, release them and the next run pays this month."}
+              {!closed && run.status === "COMPUTED"
+                ? " The run is computed again, so you cannot be the one who approves it."
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {holdEmployee?.is_held ? (
+            dialogError ? (
+              <p role="alert" className="text-sm text-danger">
+                {dialogError}
+              </p>
+            ) : null
+          ) : (
+            <FormField id="hold-reason" label="Reason" required error={dialogError ?? undefined}>
+              <Input
+                value={holdReason}
+                maxLength={1000}
+                placeholder="e.g. Bank details missing"
+                onChange={(e) => setHoldReason(e.target.value)}
+              />
+            </FormField>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHoldEmployee(null)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={busy || (!holdEmployee?.is_held && !holdReason.trim())}
+              onClick={() => void handleHold()}
+            >
+              {holdEmployee?.is_held ? "Release" : "Hold pay"}
             </Button>
           </DialogFooter>
         </DialogContent>
