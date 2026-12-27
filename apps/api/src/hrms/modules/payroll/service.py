@@ -55,6 +55,7 @@ from hrms.modules.payroll.exceptions import (
     EmployeeSalaryInvalidError,
     PayAdjustmentInvalidError,
     PayAdjustmentNotFoundError,
+    PayHoldInvalidError,
     PayRunAlreadyExistsError,
     PayRunArrearsStaleError,
     PayRunAttendanceChangedError,
@@ -85,6 +86,7 @@ from hrms.modules.payroll.exceptions import (
 )
 from hrms.modules.payroll.income_tax import TDS_CODE, financial_year_start
 from hrms.modules.payroll.models import (
+    PayHold,
     PayRun,
     PayRunEmployee,
     SalaryComponent,
@@ -96,6 +98,7 @@ from hrms.modules.payroll.models import (
 from hrms.modules.payroll.repository import (
     EmployeeSalaryRepository,
     PayAdjustmentRepository,
+    PayHoldRepository,
     PayrollSettingRepository,
     PayRunArrearRepository,
     PayRunRepository,
@@ -117,6 +120,8 @@ from hrms.modules.payroll.schemas import (
     EmployeeSalarySetupSave,
     PayAdjustmentCreate,
     PayAdjustmentRead,
+    PayHoldCreate,
+    PayHoldRead,
     PayrollSettingRead,
     PayrollSettingUpdate,
     PayRunCreate,
@@ -149,6 +154,7 @@ from hrms.modules.payroll.schemas import (
     StatutoryRateUpdate,
     employee_salary_to_read,
     pay_adjustment_to_read,
+    pay_hold_to_read,
     pay_run_employee_to_read,
     pay_run_line_to_read,
     pay_run_to_read,
@@ -1919,6 +1925,8 @@ class PayRunService:
       the user who computed (D9).
     - **finalise** (`APPROVED → FINALISED`): immutable from here; the attendance period can no
       longer be reopened (decision 15). **mark paid** (`FINALISED → PAID`).
+    - **hold** (`INPUTS_LOCKED`/`COMPUTED`): one employee is left out of the run's pay so that the
+      rest can be approved; once released, a later run pays the month as arrears.
     - **rollback** to `DRAFT` or `INPUTS_LOCKED`, allowed only before `FINALISED`."""
 
     def __init__(self, session: AsyncSession) -> None:
@@ -1931,6 +1939,7 @@ class PayRunService:
         self._structures = SalaryStructureService(session)
         self._adjustment_repo = PayAdjustmentRepository()
         self._arrear_repo = PayRunArrearRepository()
+        self._hold_repo = PayHoldRepository()
         self._audit = AuditService()
 
     # -- reads -----------------------------------------------------------------------
@@ -1968,7 +1977,10 @@ class PayRunService:
         rows, total = await self._repo.page_employees(
             self._session, company_id=company_id, run_id=run_id, page=page
         )
-        return [pay_run_employee_to_read(row) for row in rows], total
+        holds = await self._hold_repo.list_for_run(
+            self._session, company_id=company_id, run_id=run_id
+        )
+        return [pay_run_employee_to_read(row, holds.get(row.employee_id)) for row in rows], total
 
     async def get_employee(
         self, company_id: UUID, run_id: UUID, employee_id: UUID
@@ -1982,8 +1994,11 @@ class PayRunService:
         lines = await self._repo.list_lines(
             self._session, company_id=company_id, run_id=run_id, employee_id=employee_id
         )
+        holds = await self._hold_repo.list_for_run(
+            self._session, company_id=company_id, run_id=run_id
+        )
         return PayRunEmployeeDetailRead(
-            **pay_run_employee_to_read(row).model_dump(),
+            **pay_run_employee_to_read(row, holds.get(employee_id)).model_dump(),
             lines=[pay_run_line_to_read(line) for line in lines],
             snapshot=row.snapshot,
         )
@@ -2082,8 +2097,9 @@ class PayRunService:
         Two parts of the snapshot are deliberately not compared (`_fingerprint`): `arrears`, which
         has its own check at finalisation (`PayRunArrearsStaleError`) and carries a day
         correction recorded later to the next run, and the year-to-date TDS totals, which follow
-        from finalised runs rather than from an edited input. Nothing is mutated here; the run
-        stays as it was and must be rolled back to draft and locked again."""
+        from finalised runs rather than from an edited input. Employees on hold are not compared:
+        nothing is paid to them here, and correcting their details is what a hold is for. Nothing is
+        mutated here; the run stays as it was and must be rolled back to draft and locked again."""
         from hrms.modules.attendance.service import AttendancePeriodService
 
         inputs = await AttendancePeriodService(self._session).closed_period_for_month(
@@ -2091,12 +2107,11 @@ class PayRunService:
         )
         if inputs is None:
             raise PayRunAttendanceChangedError()
-        stored = {
-            e.employee_id: e
-            for e in await self._repo.list_employees(
-                self._session, company_id=run.company_id, run_id=run.id
-            )
-        }
+        rows = await self._repo.list_employees(
+            self._session, company_id=run.company_id, run_id=run.id
+        )
+        held = {e.employee_id for e in rows if e.is_held}
+        stored = {e.employee_id: e for e in rows if not e.is_held}
         live = {
             row["employee_id"]: row
             for row in await self._build_snapshots(
@@ -2106,6 +2121,7 @@ class PayRunService:
                 with_arrears=False,
                 arrears_only={i for i, e in stored.items() if e.snapshot.get("arrears_only")},
             )
+            if row["employee_id"] not in held
         }
         changes: list[dict[str, Any]] = []
         for employee_id in sorted(set(stored) | set(live), key=str):
@@ -2705,12 +2721,26 @@ class PayRunService:
     ) -> list[dict[str, Any]]:
         """FR-PAY-010 — earlier months of this legal entity (up to `ARREARS_LOOKBACK_MONTHS`)
         whose pay should now differ: a salary input recorded after the month was finalised
-        (backdated revision), or a pending day correction (D7). Each is re-snapshotted with
+        (backdated revision), a pending day correction (D7), or a hold that has been released (at
+        any age). While any hold is open nothing earlier is paid. Each is re-snapshotted with
         current salary data over the month's frozen attendance and statutory rates, alongside
         what has been paid for it; the engine pays the difference."""
         from hrms.modules.employee.service import EmployeeStatutoryService, EmploymentService
 
         company_id = run.company_id
+        holds = {
+            hold.pay_run_id: hold
+            for hold, _owed in await self._hold_repo.list_final(
+                self._session,
+                company_id=company_id,
+                legal_entity_id=run.legal_entity_id,
+                before_month=run.period_month,
+                employee_id=employee_id,
+            )
+        }
+        if any(hold.status == "HELD" for hold in holds.values()):
+            return []
+        released = {i for i, hold in holds.items() if hold.status == "RELEASED"}
         earliest = _add_months(run.period_month, -ARREARS_LOOKBACK_MONTHS)
         priors: list[tuple[PayRun, PayRunEmployee | None]] = [
             (prior, row)
@@ -2718,7 +2748,8 @@ class PayRunService:
                 self._session, company_id=company_id, employee_id=employee_id
             )
             if prior.legal_entity_id == run.legal_entity_id
-            and earliest <= prior.period_month < run.period_month
+            and prior.period_month < run.period_month
+            and (earliest <= prior.period_month or prior.id in released)
             and not row.snapshot.get("arrears_only")
         ]
         # Every day correction counts towards a month's recompute — applied ones were already
@@ -2740,19 +2771,24 @@ class PayRunService:
         for prior, row in sorted(priors, key=lambda pair: pair[0].period_month):
             for_month = [a for a in corrections if a.source_pay_run_id == prior.id]
             adjustments = [a for a in for_month if a.status == "PENDING"]
+            hold = holds.get(prior.id) if row is not None else None
             cutoff = prior.finalised_at
-            if row is None:  # paid only through corrections, so compare with the last of those
+            if row is None or hold is not None:
+                # Not paid by its own run but by later ones, so compare with the last of those.
                 paid_by = [
-                    await self._get_row(company_id, a.applied_pay_run_id)
-                    for a in for_month
-                    if a.applied_pay_run_id is not None
+                    await self._get_row(company_id, paying_run_id)
+                    for paying_run_id in (
+                        *(a.applied_pay_run_id for a in for_month),
+                        hold.applied_pay_run_id if hold is not None else None,
+                    )
+                    if paying_run_id is not None
                 ]
                 # Their inputs were read when that run was locked, not when it was finalised.
                 cutoff = max(
                     (r.inputs_locked_at for r in paid_by if r.inputs_locked_at), default=None
                 )
             changed = await self._changed_since(company_id, employee_id, prior, cutoff)
-            if not adjustments and not changed:
+            if not adjustments and not changed and prior.id not in released:
                 continue
             spans = [
                 (max(joining, prior.period_start), min(last or prior.period_end, prior.period_end))
@@ -2767,19 +2803,28 @@ class PayRunService:
                 if le == run.legal_entity_id and emp == employee_id
             ]
             month_issues: list[dict[str, str]] = []
-            segments = await self._segments(
-                company_id, employee_id, spans, components, month_issues
-            )
-            snapshot = (
-                row.snapshot
-                if row is not None
-                else await self._missed_month(company_id, employee_id, prior, spans, month_issues)
-            )
+            delta = sum((a.paid_days_delta for a in for_month), Decimal(0))
+            if row is not None and hold is not None:
+                snapshot = await self._held_month(
+                    prior, employee_id, spans, month_issues, corrected=delta != 0
+                )
+                segments = snapshot["segments"]
+            else:
+                segments = await self._segments(
+                    company_id, employee_id, spans, components, month_issues
+                )
+                snapshot = (
+                    row.snapshot
+                    if row is not None
+                    else await self._missed_month(
+                        company_id, employee_id, prior, spans, month_issues
+                    )
+                )
             statutory = dict(snapshot.get("statutory") or {
                 "month_end": prior.period_end.isoformat(), "profile": None, "employee": {},
                 "rates": {},
             })  # fmt: skip
-            if row is not None and snapshot.get("statutory") is not None:
+            if row is not None and hold is None and snapshot.get("statutory") is not None:
                 profile = await EmployeeStatutoryService(self._session).get_statutory_as_of(
                     company_id,
                     employee_id,
@@ -2806,27 +2851,29 @@ class PayRunService:
                 )
             same_salary = (
                 not changed
-                if row is None
+                if row is None or hold is not None
                 else self._segment_key(segments) == self._segment_key(snapshot.get("segments", []))
                 and statutory.get("profile") == (snapshot.get("statutory") or {}).get("profile")
             )
-            if not adjustments and same_salary:
+            if not adjustments and same_salary and prior.id not in released:
                 continue
             summary = dict(snapshot.get("summary") or {})
-            delta = sum((a.paid_days_delta for a in for_month), Decimal(0))
             if summary.get("paid_days") is not None and delta:
                 summary["paid_days"] = format(
                     (Decimal(summary["paid_days"]) + delta).normalize(), "f"
                 )
-            reasons = (["SALARY_CHANGED"] if not same_salary else []) + (
-                ["DAYS_CORRECTED"] if adjustments else []
-            )
+            reasons = [
+                *(["HELD"] if prior.id in released else []),
+                *(["SALARY_CHANGED"] if not same_salary else []),
+                *(["DAYS_CORRECTED"] if adjustments else []),
+            ]
             items.append({
                 "month": prior.period_month.strftime("%Y-%m"),
                 "pay_run_id": str(prior.id),
                 "days_in_month": prior.days_in_month,
                 "reasons": reasons,
                 "adjustment_ids": [str(a.id) for a in adjustments],
+                **({"hold_id": str(holds[prior.id].id)} if prior.id in released else {}),
                 "snapshot": {
                     **snapshot,
                     "summary": summary,
@@ -2839,6 +2886,46 @@ class PayRunService:
                 "paid": await self._paid_for(prior, employee_id),
             })  # fmt: skip
         return items
+
+    async def _held_month(
+        self,
+        prior: PayRun,
+        employee_id: UUID,
+        spans: list[tuple[date, date]],
+        issues: list[dict[str, str]],
+        *,
+        corrected: bool,
+    ) -> dict[str, Any]:
+        """The inputs of a month the employee was held in, read again from the current records:
+        what the run stored is what was wrong. Attendance comes from the same closed period."""
+        from hrms.modules.attendance.service import AttendancePeriodService
+
+        inputs = await AttendancePeriodService(self._session).closed_period_for_month(
+            prior.company_id, prior.legal_entity_id, prior.period_start, prior.period_end
+        )
+        if inputs is None:  # cannot be reopened once the run is finalised
+            raise PayRunAttendanceChangedError()
+        rows = await self._build_snapshots(
+            prior,
+            inputs,
+            datetime.now(UTC),
+            with_arrears=False,
+            arrears_only=set(),
+            only=employee_id,
+        )
+        snapshot = rows[0]["snapshot"] if rows else {"segments": []}
+        issues.extend(i for i in snapshot.get("issues", []) if i["code"] != "NOT_IN_ATTENDANCE")
+        if (snapshot.get("summary") or {}).get("paid_days") is None:
+            # Never in that month's attendance: paid only for days HR enters as a correction.
+            if not corrected:
+                issues.append(_issue(
+                    "HELD_DAYS_MISSING",
+                    "The month has no attendance for this employee; enter the days to pay with "
+                    "a day correction",
+                ))  # fmt: skip
+            missed = await self._missed_month(prior.company_id, employee_id, prior, spans, [])
+            snapshot = {**snapshot, **missed}
+        return snapshot
 
     async def _missed_month(
         self,
@@ -2878,7 +2965,16 @@ class PayRunService:
     async def _owed_after_leaving(self, run: PayRun, present: set[UUID]) -> set[UUID]:
         """Employees not in this month's run who are owed days for an earlier one. Days to be
         recovered from someone who has left stay pending: there is no pay to take them from, and a
-        negative net would block everybody."""
+        negative net would block everybody. Someone on hold is left out, and comes back once the
+        hold is released."""
+        holds = await self._hold_repo.list_final(
+            self._session,
+            company_id=run.company_id,
+            legal_entity_id=run.legal_entity_id,
+            before_month=run.period_month,
+        )
+        on_hold = {hold.employee_id for hold, _owed in holds if hold.status == "HELD"}
+        released = {hold.employee_id for hold, owed in holds if owed and hold.status == "RELEASED"}
         earliest = _add_months(run.period_month, -ARREARS_LOOKBACK_MONTHS)
         owed: dict[UUID, Decimal] = {}
         for adjustment in await self._adjustment_repo.list_filtered(
@@ -2894,7 +2990,8 @@ class PayRunService:
                 owed[adjustment.employee_id] = (
                     owed.get(adjustment.employee_id, Decimal(0)) + adjustment.paid_days_delta
                 )
-        return {employee_id for employee_id, days in owed.items() if days > 0}
+        with_days = {employee_id for employee_id, days in owed.items() if days > 0}
+        return (with_days | released) - on_hold - present
 
     async def _raised_after_leaving(
         self, run: PayRun, others: set[UUID], components: dict[str, SalaryComponent]
@@ -2932,6 +3029,7 @@ class PayRunService:
         *,
         with_arrears: bool = True,
         arrears_only: set[UUID] | None = None,
+        only: UUID | None = None,
     ) -> list[dict[str, Any]]:
         from hrms.modules.employee.service import EmployeeService, EmploymentService
         from hrms.modules.leave.service import LeaveLedgerService
@@ -2998,6 +3096,8 @@ class PayRunService:
             leavers |= await self._raised_after_leaving(run, present | leavers, components)
         else:
             leavers = arrears_only - present
+        if only is not None:
+            present &= {only}
 
         employees = EmployeeService(self._session)
         rows: list[dict[str, Any]] = []
@@ -3101,6 +3201,34 @@ class PayRunService:
             raise PayRunInputsUnavailableError()
         now = datetime.now(UTC)
         rows = await self._build_snapshots(run, inputs, now)
+        # Holds outlive a rollback: forgetting one would pay someone HR meant to hold back.
+        holds = await self._hold_repo.list_for_run(
+            self._session, company_id=company_id, run_id=run_id
+        )
+        gone = set(holds) - {r["employee_id"] for r in rows}
+        await self._hold_repo.delete(
+            self._session, company_id=company_id, hold_ids=[holds[i].id for i in gone]
+        )
+        for employee_id in sorted(gone, key=str):
+            await self._audit.record(
+                self._session,
+                company_id=company_id,
+                actor_user_id=actor_user_id,
+                action="PAYROLL_PAY_HOLD_DROPPED",
+                entity_type="pay_hold",
+                entity_id=holds[employee_id].id,
+                before={
+                    "pay_run_id": str(run_id),
+                    "employee_id": str(employee_id),
+                    "reason": holds[employee_id].reason,
+                    "note": "The employee is no longer in the pay run",
+                },
+                ip=ip_address,
+                user_agent=user_agent,
+            )
+        for r in rows:
+            r["is_held"] = r["employee_id"] in holds
+        to_pay = [r for r in rows if not r["is_held"]]
         updated = await self._transition(
             run,
             values={
@@ -3109,8 +3237,9 @@ class PayRunService:
                 "attendance_period_version": inputs.version,
                 "inputs_locked_at": now,
                 "inputs_locked_by_user_id": actor_user_id,
-                "employee_count": len(rows),
-                "error_count": sum(1 for r in rows if r["has_error"]),
+                "employee_count": len(to_pay),
+                "held_count": len(rows) - len(to_pay),
+                "error_count": sum(1 for r in to_pay if r["has_error"]),
                 "warning_count": 0,
                 "last_rollback_reason": None,
                 **_RESET_RUN_TOTALS,
@@ -3162,6 +3291,7 @@ class PayRunService:
                 for e in await self._repo.list_employees(
                     self._session, company_id=company_id, run_id=previous.id
                 )
+                if not e.is_held
             }
         employees = await self._repo.list_employees(
             self._session, company_id=company_id, run_id=run_id
@@ -3176,6 +3306,13 @@ class PayRunService:
             result = compute_employee(
                 employee_input_from_snapshot(employee.snapshot, run.days_in_month)
             )
+            if employee.is_held:  # nothing is paid; the issues still show what needs fixing
+                updates.append((employee, {
+                    **_RESET_COMPUTED,
+                    "issues": [issue.to_dict() for issue in result.issues],
+                    "has_error": result.has_error,
+                }))  # fmt: skip
+                continue
             prev = previous_net.get(employee.employee_id)
             percent: Decimal | None = None
             flagged = False
@@ -3252,7 +3389,8 @@ class PayRunService:
                 "approved_by_user_id": None,
                 "variance_threshold_percent": threshold,
                 "previous_pay_run_id": previous.id if previous is not None else None,
-                "employee_count": len(employees),
+                "employee_count": sum(1 for e in employees if not e.is_held),
+                "held_count": sum(1 for e in employees if e.is_held),
                 "gross_minor": totals["gross"],
                 "deductions_minor": totals["deductions"],
                 "employer_contributions_minor": totals["employer"],
@@ -3386,6 +3524,236 @@ class PayRunService:
         )
         return after
 
+    # -- hold / release ----------------------------------------------------------------
+
+    async def _held_row(
+        self, company_id: UUID, run_id: UUID, employee_id: UUID
+    ) -> tuple[PayRunEmployee, PayHold | None]:
+        row = await self._repo.get_employee(
+            self._session, company_id=company_id, run_id=run_id, employee_id=employee_id
+        )
+        if row is None:
+            raise PayRunEmployeeNotFoundError()
+        holds = await self._hold_repo.list_for_run(
+            self._session, company_id=company_id, run_id=run_id
+        )
+        return row, holds.get(employee_id)
+
+    async def _set_held(
+        self,
+        run: PayRun,
+        row: PayRunEmployee,
+        is_held: bool,
+        *,
+        expected_version: int,
+        actor_user_id: UUID | None,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> None:
+        """Marks the row and brings the run's figures up to date. A computed run is computed
+        again, so whoever changes who is paid counts as having computed it (D9)."""
+        now = datetime.now(UTC)
+        if (
+            await self._repo.update_employee(
+                self._session,
+                company_id=run.company_id,
+                run_id=run.id,
+                row_id=row.id,
+                values={"is_held": is_held},
+                now=now,
+            )
+            is None
+        ):
+            raise PayRunInvalidTransitionError("The pay run can no longer change")
+        if run.status == "COMPUTED":
+            await self.compute(
+                run.company_id,
+                run.id,
+                expected_version=expected_version,
+                actor_user_id=actor_user_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            return
+        rows = await self._repo.list_employees(
+            self._session, company_id=run.company_id, run_id=run.id
+        )
+        to_pay = [r for r in rows if not r.is_held]
+        await self._transition(
+            run,
+            values={
+                "employee_count": len(to_pay),
+                "held_count": len(rows) - len(to_pay),
+                "error_count": sum(1 for r in to_pay if r.has_error),
+            },
+            expected_version=expected_version,
+            from_statuses=("INPUTS_LOCKED",),
+        )
+
+    @logged_operation("payroll.pay_run.hold_employee")
+    async def hold_employee(
+        self,
+        company_id: UUID,
+        run_id: UUID,
+        employee_id: UUID,
+        body: PayHoldCreate,
+        *,
+        expected_version: int,
+        actor_user_id: UUID | None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> PayRunEmployeeRead:
+        """Leaves one employee out of the run's pay, with a reason, so the rest can be approved."""
+        run = await self._get_row(company_id, run_id)
+        self._require_status(run, "INPUTS_LOCKED", "COMPUTED")
+        row, existing = await self._held_row(company_id, run_id, employee_id)
+        if existing is not None:
+            raise PayHoldInvalidError("This employee is already on hold")
+        now = datetime.now(UTC)
+        try:
+            async with self._session.begin_nested():
+                hold = await self._hold_repo.insert(
+                    self._session,
+                    data={
+                        "id": uuid4(),
+                        "company_id": company_id,
+                        "legal_entity_id": run.legal_entity_id,
+                        "pay_run_id": run_id,
+                        "employee_id": employee_id,
+                        "for_month": run.period_month,
+                        "reason": body.reason,
+                        "status": "HELD",
+                        "held_by_user_id": actor_user_id,
+                        "version": 1,
+                        "created_at": now,
+                        "updated_at": now,
+                    },
+                )
+        except IntegrityError as exc:
+            raise PayHoldInvalidError("This employee is already on hold") from exc
+        await self._set_held(
+            run,
+            row,
+            True,
+            expected_version=expected_version,
+            actor_user_id=actor_user_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        await self._session.refresh(row)
+        await self._audit.record(
+            self._session,
+            company_id=company_id,
+            actor_user_id=actor_user_id,
+            action="PAYROLL_PAY_HELD",
+            entity_type="pay_hold",
+            entity_id=hold.id,
+            after=pay_hold_to_read(hold, row).model_dump(mode="json"),
+            ip=ip_address,
+            user_agent=user_agent,
+        )
+        return pay_run_employee_to_read(row, hold)
+
+    @logged_operation("payroll.pay_run.release_employee")
+    async def release_employee(
+        self,
+        company_id: UUID,
+        run_id: UUID,
+        employee_id: UUID,
+        *,
+        expected_version: int,
+        actor_user_id: UUID | None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> PayRunEmployeeRead:
+        """Before the run is finalised, the hold is removed and the employee is paid in this run.
+        Afterwards the month becomes payable by the next run whose inputs are locked."""
+        run = await self._get_row(company_id, run_id)
+        if run.status == "APPROVED":
+            raise PayHoldInvalidError(
+                "The pay run is approved. Finalise it and then release the hold to pay this "
+                "employee in the next run, or roll it back to pay them in this one"
+            )
+        self._require_status(run, "INPUTS_LOCKED", "COMPUTED", *_FINAL_STATUSES)
+        row, hold = await self._held_row(company_id, run_id, employee_id)
+        if hold is None or hold.status != "HELD":
+            raise PayHoldInvalidError("This employee is not on hold")
+        before = pay_hold_to_read(hold, row)
+        current: PayHold | None = None
+        if run.status in _FINAL_STATUSES:
+            if run.version != expected_version:
+                raise StalePayrollResourceError(
+                    "This pay run has been modified by another request",
+                    current=pay_run_to_read(run).model_dump(mode="json"),
+                )
+            if row.paid_days is None and not row.snapshot.get("arrears_only"):
+                corrections = await self._adjustment_repo.list_filtered(
+                    self._session,
+                    company_id=company_id,
+                    source_pay_run_id=run_id,
+                    employee_id=employee_id,
+                )
+                if not corrections:
+                    raise PayHoldInvalidError(
+                        "This employee has no attendance for the month. Enter the days to pay "
+                        "with a day correction, then release the hold"
+                    )
+            current = await self._hold_repo.release(
+                self._session,
+                company_id=company_id,
+                hold_id=hold.id,
+                user_id=actor_user_id,
+                now=datetime.now(UTC),
+            )
+            if current is None:
+                raise PayHoldInvalidError("This employee is not on hold")
+        else:
+            await self._hold_repo.delete(self._session, company_id=company_id, hold_ids=[hold.id])
+            await self._set_held(
+                run,
+                row,
+                False,
+                expected_version=expected_version,
+                actor_user_id=actor_user_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            await self._session.refresh(row)
+        await self._audit.record(
+            self._session,
+            company_id=company_id,
+            actor_user_id=actor_user_id,
+            action="PAYROLL_PAY_RELEASED",
+            entity_type="pay_hold",
+            entity_id=before.id,
+            before=before.model_dump(mode="json"),
+            after=(
+                pay_hold_to_read(current, row).model_dump(mode="json")
+                if current is not None
+                else None
+            ),
+            ip=ip_address,
+            user_agent=user_agent,
+        )
+        return pay_run_employee_to_read(row, current)
+
+    async def list_holds(
+        self,
+        company_id: UUID,
+        *,
+        page: PageParams,
+        legal_entity_id: UUID | None = None,
+        status: str | None = None,
+    ) -> tuple[list[PayHoldRead], int]:
+        rows, total = await self._hold_repo.page_filtered(
+            self._session,
+            company_id=company_id,
+            page=page,
+            legal_entity_id=legal_entity_id,
+            status=status,
+        )
+        return [pay_hold_to_read(hold, employee) for hold, employee in rows], total
+
     # -- approve / finalise / paid ---------------------------------------------------
 
     @logged_operation("payroll.pay_run.approve")
@@ -3470,18 +3838,26 @@ class PayRunService:
         # still be written; the status-guarded transition below then makes them permanent.
         payslips = PayslipService(self._session)
         now = datetime.now(UTC)
-        employees = await self._repo.list_employees(
-            self._session, company_id=company_id, run_id=run_id
-        )
+        # Someone on hold is paid nothing here: their arrears and day corrections stay owed.
+        employees = [
+            e
+            for e in await self._repo.list_employees(
+                self._session, company_id=company_id, run_id=run_id
+            )
+            if not e.is_held
+        ]
         # Phase 5.5 — nothing this run pays as arrears may have been paid since its inputs were
         # locked, and each day correction is applied exactly once.
         adjustment_ids: list[UUID] = []
+        hold_ids: list[UUID] = []
         for employee in employees:
             for item in employee.snapshot.get("arrears", []):
                 prior = await self._get_row(company_id, UUID(item["pay_run_id"]))
                 if await self._paid_for(prior, employee.employee_id) != item["paid"]:
                     raise PayRunArrearsStaleError()
                 adjustment_ids.extend(UUID(a) for a in item.get("adjustment_ids", []))
+                if item.get("hold_id"):
+                    hold_ids.append(UUID(item["hold_id"]))
         # PD-4 — the snapshot is still what the inputs say now. Checked after the arrears so a
         # run overtaken by another's arrears payment reports that, not a generic change.
         await self._assert_inputs_unchanged(run)
@@ -3494,6 +3870,35 @@ class PayRunService:
         )
         if applied != len(adjustment_ids):
             raise PayRunArrearsStaleError()
+        settled = await self._hold_repo.mark_paid(
+            self._session, company_id=company_id, hold_ids=hold_ids, pay_run_id=run_id, now=now
+        )
+        if settled != len(hold_ids):
+            raise PayRunArrearsStaleError()
+        # Holds of someone who was in the earlier run only for arrears have no month of their own to
+        # pay: they are settled by the first run that pays the employee after the release.
+        paid_now = {e.employee_id for e in employees}
+        await self._hold_repo.mark_paid(
+            self._session,
+            company_id=company_id,
+            hold_ids=[
+                hold.id
+                for hold, owed in await self._hold_repo.list_final(
+                    self._session,
+                    company_id=company_id,
+                    legal_entity_id=run.legal_entity_id,
+                    before_month=run.period_month,
+                )
+                if not owed
+                and hold.status == "RELEASED"
+                and hold.employee_id in paid_now
+                and hold.released_at is not None
+                and run.inputs_locked_at is not None
+                and hold.released_at <= run.inputs_locked_at
+            ],
+            pay_run_id=run_id,
+            now=now,
+        )
         try:
             await self._arrear_repo.mark_applied(
                 self._session, company_id=company_id, run_id=run_id, now=now
@@ -3619,6 +4024,7 @@ class PayRunService:
                 inputs_locked_at=None,
                 inputs_locked_by_user_id=None,
                 employee_count=0,
+                held_count=0,  # the holds themselves stay, and are counted again at the next lock
                 error_count=0,
                 warning_count=0,
             )
@@ -3637,7 +4043,7 @@ class PayRunService:
             ):
                 snapshot_issues = employee.snapshot.get("issues", [])
                 has_error = any(i["severity"] == ERROR for i in snapshot_issues)
-                error_count += int(has_error)
+                error_count += int(has_error and not employee.is_held)
                 await self._repo.update_employee(
                     self._session,
                     company_id=company_id,
@@ -4304,6 +4710,8 @@ class PayslipService:
         )
         if row is None:
             raise PayRunEmployeeNotFoundError()
+        if row.is_held:
+            raise PayRunInvalidTransitionError("This employee's pay is on hold for the month")
         return await self._build(run, row)
 
     async def list_own(
@@ -4324,6 +4732,7 @@ class PayslipService:
                 status=run.status,
             )
             for run, employee in rows
+            if not employee.is_held
         ]
 
     async def get_own(
@@ -4337,7 +4746,7 @@ class PayslipService:
         row = await self._repo.get_employee(
             self._session, company_id=company_id, run_id=run_id, employee_id=employee_id
         )
-        if row is None:
+        if row is None or row.is_held:
             raise PayRunNotFoundError("Payslip not found")
         return await self._build(run, row)
 
@@ -4493,7 +4902,13 @@ class PayAdjustmentService:
             base_days = Decimal(0)
             payable_days = await self._employed_days(run, body.employee_id)
         elif row.paid_days is None or row.payable_days is None:
-            payable_days = base_days = Decimal(0)
+            # Held without attendance for the month: nothing was paid, up to the days employed.
+            base_days = Decimal(0)
+            payable_days = (
+                await self._employed_days(run, body.employee_id)
+                if row.is_held and not row.snapshot.get("arrears_only")
+                else Decimal(0)
+            )
         else:
             base_days, payable_days = row.paid_days, row.payable_days
         if payable_days == 0:

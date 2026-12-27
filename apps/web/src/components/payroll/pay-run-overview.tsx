@@ -65,7 +65,7 @@ export function PayRunStatCards({ run, computed }: { run: PayRun; computed: bool
       <Card
         label="Net payable"
         value={computed ? formatInr(run.net_minor) : dash}
-        note={`${run.employee_count} ${run.employee_count === 1 ? "employee" : "employees"}`}
+        note={`${run.employee_count} ${run.employee_count === 1 ? "employee" : "employees"}${run.held_count > 0 ? `, ${run.held_count} on hold` : ""}`}
         icon={Users}
         tile="bg-success-subtle text-success"
         emphasis={computed}

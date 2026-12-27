@@ -32,7 +32,7 @@ vi.mock("@/lib/api/client", () => ({
 
 import PayRunDetailPage from "@/app/app/payroll/pay-runs/[id]/page";
 import { apiClient } from "@/lib/api/client";
-import type { PayRun, PayRunEmployee } from "@/lib/payroll/types";
+import type { PayHold, PayRun, PayRunEmployee } from "@/lib/payroll/types";
 
 const mockedGet = vi.mocked(apiClient.get);
 const mockedPost = vi.mocked(apiClient.post);
@@ -59,6 +59,7 @@ const computedRun: PayRun = {
   warning_count: 0,
   variance_flag_count: 1,
   variance_open_count: 1,
+  held_count: 0,
   created_by_user_id: "hr-user-1",
   inputs_locked_at: "2026-10-01T00:00:00Z",
   inputs_locked_by_user_id: "hr-user-1",
@@ -99,13 +100,20 @@ const flagged: PayRunEmployee = {
   variance_reason: null,
   variance_acknowledged_by_user_id: null,
   variance_acknowledged_at: null,
+  is_held: false,
+  hold: null,
 };
+
+let otherHolds: PayHold[] = [];
 
 function mockLoad(run: PayRun, employees: PayRunEmployee[]) {
   mockedGet.mockImplementation(async (path: string) => {
     if (path === "/payroll/pay-runs/run-1") return run;
     if (path === "/payroll/pay-runs/run-1/employees") return employees;
     if (path === "/legal-entities/le-1") return { id: "le-1", name: "Acme Pvt Ltd" };
+    if (path.startsWith("/payroll/holds?")) {
+      return otherHolds.filter((h) => path.endsWith(`status=${h.status}`));
+    }
     throw new Error(`unexpected GET ${path}`);
   });
 }
@@ -234,5 +242,97 @@ describe("PayRunDetailPage", () => {
     mockLoad({ ...computedRun, status: "FINALISED", variance_open_count: 0 }, [flagged]);
     render(<PayRunDetailPage />);
     expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
+  });
+
+  const hold: PayHold = {
+    id: "hold-1",
+    legal_entity_id: "le-1",
+    pay_run_id: "run-1",
+    employee_id: "emp-1",
+    employee_code: "E001",
+    employee_name: "Asha Rao",
+    month: "2026-09",
+    reason: "Bank details missing",
+    status: "HELD",
+    held_by_user_id: "hr-user-1",
+    held_at: "2026-10-01T00:00:00Z",
+    released_by_user_id: null,
+    released_at: null,
+    applied_pay_run_id: null,
+  };
+  const heldRow: PayRunEmployee = {
+    ...flagged,
+    is_computed: false,
+    variance_flagged: false,
+    is_held: true,
+    hold,
+  };
+
+  it("holds an employee with a reason", async () => {
+    mockLoad(computedRun, [flagged]);
+    mockedPost.mockResolvedValue(heldRow);
+    render(<PayRunDetailPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Hold" }));
+    const confirm = screen.getByRole("button", { name: "Hold pay" });
+    expect(confirm).toBeDisabled();
+    await userEvent.type(screen.getByLabelText(/Reason/), "Bank details missing");
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/payroll/pay-runs/run-1/employees/emp-1/hold",
+        { reason: "Bank details missing" },
+        { ifMatch: "3" },
+      ),
+    );
+  });
+
+  it("names who is on hold to the approver, and releases them once finalised", async () => {
+    mockLoad({ ...computedRun, status: "FINALISED", employee_count: 0, held_count: 1 }, [heldRow]);
+    mockedPost.mockResolvedValue(heldRow);
+    render(<PayRunDetailPage />);
+    expect(await screen.findByText(/Asha Rao \(Bank details missing\)/)).toBeInTheDocument();
+    expect(screen.getByText("0 employees, 1 on hold")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Payslip" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Release" }));
+    expect(screen.getByText(/pays September 2026 as arrears/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Release" }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/payroll/pay-runs/run-1/employees/emp-1/release",
+        undefined,
+        { ifMatch: "3" },
+      ),
+    );
+  });
+
+  it("does not offer to release someone from an approved run", async () => {
+    mockLoad({ ...computedRun, status: "APPROVED", held_count: 1 }, [heldRow]);
+    render(<PayRunDetailPage />);
+    await screen.findByText(/Asha Rao \(Bank details missing\)/);
+    expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+  });
+
+  it("reminds about pay held in other months", async () => {
+    otherHolds = [{ ...hold, pay_run_id: "run-0", month: "2026-08" }];
+    mockLoad(computedRun, [flagged]);
+    render(<PayRunDetailPage />);
+    const link = await screen.findByRole("link", { name: "Asha Rao, August 2026" });
+    expect(link).toHaveAttribute("href", "/app/payroll/pay-runs/run-0");
+    otherHolds = [];
+  });
+
+  it.each([
+    ["2026-09-30T00:00:00Z", [], /is included in this run/],
+    ["2026-10-02T00:00:00Z", [], /is paid by the next run whose inputs are locked/],
+    ["2026-09-30T00:00:00Z", ["run-00"], /is paid once their other hold is released too/],
+  ])("says when a month released at %s is paid (other holds: %j)", async (releasedAt, open, text) => {
+    otherHolds = [
+      { ...hold, pay_run_id: "run-0", month: "2026-08", status: "RELEASED", released_at: releasedAt },
+      ...open.map((id) => ({ ...hold, id, pay_run_id: id, month: "2026-07" })),
+    ];
+    mockLoad(computedRun, [flagged]);
+    render(<PayRunDetailPage />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    otherHolds = [];
   });
 });

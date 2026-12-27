@@ -217,6 +217,8 @@ class PayRun(Base, TimestampMixin):
     warning_count: Mapped[int] = mapped_column(Integer, default=0)
     variance_flag_count: Mapped[int] = mapped_column(Integer, default=0)
     variance_open_count: Mapped[int] = mapped_column(Integer, default=0)
+    #: Employees held back (`PayHold`); not part of `employee_count` or any other total.
+    held_count: Mapped[int] = mapped_column(Integer, default=0)
     created_by_user_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
@@ -279,6 +281,8 @@ class PayRunEmployee(Base, TimestampMixin):
     net_minor: Mapped[int] = mapped_column(BigInteger, default=0)
     issues: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     has_error: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Held back (`PayHold`): listed in the run, with no amounts, lines or payslip.
+    is_held: Mapped[bool] = mapped_column(Boolean, default=False)
     previous_net_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     variance_percent: Mapped[Decimal | None] = mapped_column(Numeric(9, 2), nullable=True)
     variance_flagged: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -383,6 +387,40 @@ class PayAdjustment(Base, TimestampMixin):
     )
     created_by_user_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class PayHold(Base, TimestampMixin):
+    """One employee held back from one run, so that the others can be paid. `HELD` until HR
+    releases it after the run is finalised; `RELEASED` until a later run that pays the month is
+    finalised; then `PAID`. Taken off before the run is finalised, it is deleted."""
+
+    __tablename__ = "pay_hold"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    company_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("company.id"), index=True
+    )
+    legal_entity_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("legal_entity.id")
+    )
+    pay_run_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("pay_run.id", ondelete="CASCADE")
+    )
+    employee_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("employee.id"))
+    for_month: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="HELD")
+    held_by_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    released_by_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    applied_pay_run_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("pay_run.id"), nullable=True
     )
     version: Mapped[int] = mapped_column(Integer, default=1)
 

@@ -6,8 +6,10 @@
  "employer_contributions_minor": 1,
  "gross_minor": 1,
  "has_error": true,
+ "hold": null,
  "id": "00000000-0000-0000-0000-000000001234",
  "is_computed": true,
+ "is_held": true,
  "issues": [
   {
    "code": "x",

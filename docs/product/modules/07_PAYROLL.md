@@ -108,6 +108,17 @@ Optimistic concurrency via `If-Match` on transitions.
 ### 4.7 Bank advice
 `GET /payroll/pay-runs/{run}/bank-advice` (`BANK_ADVICE_DOWNLOAD`, Company Admin) — CSV for FINALISED/PAID runs: employees with `net > 0` and `payment_mode = BANK`; columns Employee code, name, account holder, **full account number**, IFSC, bank, amount, narration "Salary <Mon YYYY>". Built on demand from the encrypted bank record (never stored); CSV-injection neutralised for text cells; download audited without account numbers. Generic format, not bank-specific.
 
+### 4.7a Holding one employee back
+
+`POST /payroll/pay-runs/{run}/employees/{emp}/hold` (`RUN_PROCESS`, reason, `If-Match` = run version) leaves one employee out of an `INPUTS_LOCKED` or `COMPUTED` run so the others can be approved. `POST …/release` undoes it. `GET /payroll/holds` lists holds.
+
+* **In the run:** the employee stays listed (`is_held`) with no amounts, lines, payslip or bank transfer, and is counted in `held_count`, not `employee_count`. Their errors do not block approval, and correcting their details does not count as changed inputs. Changing a hold on a computed run computes it again, so the person who did it cannot approve it.
+* **Rollback** keeps holds. An `APPROVED` run must be rolled back or finalised first.
+* **After finalisation:** `HELD` → `RELEASED` (HR) → `PAID` (when the run that pays the month is finalised). The next run whose inputs are locked after the release pays the whole month as arrears, from the employee's records as they are then and that month's closed attendance, at any age and also after they have left. If they were not in that month's attendance, the days must first be entered as a day correction.
+* **While a hold is open,** nothing owed for earlier months is paid to that employee; later months are paid normally unless also held.
+* **Income tax** is taken in the month the money is paid. PF, ESI, professional tax and TDS due dates do not wait for a hold; the app does not warn about them per case.
+* Table `pay_hold` (RLS; trigger `payroll_guard_pay_hold` keeps holds of finalised runs from being added, removed or altered). The mobile app shows holds but does not place or release them.
+
 ### 4.8 Corrections and arrears
 
 * **Leavers:** an employee no longer employed is added to the next run when they have pending corrections that add days; only the arrears are paid. Days to recover stay pending. A backdated change that comes to more pay is also paid; one that comes to less, or that cannot be recomputed, is left out of the run.

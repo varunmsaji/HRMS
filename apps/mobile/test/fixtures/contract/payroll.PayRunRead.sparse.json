@@ -15,6 +15,7 @@
  "finalised_at": null,
  "finalised_by_user_id": null,
  "gross_minor": 1,
+ "held_count": 1,
  "id": "00000000-0000-0000-0000-000000001234",
  "inputs_locked_at": null,
  "inputs_locked_by_user_id": null,

@@ -308,6 +308,10 @@ confirmation. As built:
   for full & final settlement (5.7); corrections other than paid days (OT, encashment) are not
   supported; the lookback is 12 months.
 
+**Holds (2026-12-27):** one employee can be held back from a run (`pay_hold`,
+`pay_run_employee.is_held`) and is paid as arrears once released. See
+`docs/product/modules/07_PAYROLL.md` §4.7a.
+
 ### Phase 5.6 — Income tax (TDS)
 
 *FR-PAY-011.* Both regimes, slabs/surcharge/cess as effective-dated data, annual projection,
