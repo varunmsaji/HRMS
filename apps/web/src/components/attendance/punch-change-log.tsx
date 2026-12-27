@@ -164,6 +164,11 @@ export function PunchChangeLog({
           <Button type="button" size="sm" variant="outline" onClick={() => void loadMore()} disabled={loadingMore}>
             {loadingMore ? "Loading…" : "Load more"}
           </Button>
+        ) : !onlyPunchIds && items.length < total ? (
+          // Every page is loaded, so what is missing was added at the top since: start again from there.
+          <Button type="button" size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+            Show newer changes
+          </Button>
         ) : null}
       </div>
     </div>
