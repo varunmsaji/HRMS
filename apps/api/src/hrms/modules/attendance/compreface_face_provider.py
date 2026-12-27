@@ -96,6 +96,7 @@ def _is_gone(status: int, body: object) -> bool:
 
 class CompreFaceVerificationProvider:
     provider_name = PROVIDER_COMPREFACE
+    stores_side_photos = True
 
     def __init__(
         self, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None

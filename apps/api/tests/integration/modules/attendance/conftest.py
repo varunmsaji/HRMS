@@ -123,6 +123,8 @@ async def fake_liveness_engine() -> AsyncIterator[FakeLivenessEngine]:
 @dataclass
 class FakeFaceProvider:
     provider_name: str = PROVIDER_FACEPP
+    #: As the real Face++ adapter: side photos are checked but not saved.
+    stores_side_photos: bool = False
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     fail_with: dict[str, Exception] = field(default_factory=dict)
     match: FaceMatchResult = field(

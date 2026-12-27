@@ -181,7 +181,7 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
 
   if (profile?.status === "ENROLLED") {
     badge = <Badge variant="success">Enrolled</Badge>;
-    description = `Approved ${formatDateTime(profile.reviewed_at ?? profile.enrolled_at, tz)} · ${profile.reference_photo_count} reference angles`;
+    description = `Approved ${formatDateTime(profile.reviewed_at ?? profile.enrolled_at, tz)}`;
     actions = (
       <Button type="button" variant="outline" disabled={busy} onClick={() => setRevokeOpen(true)}>
         Revoke

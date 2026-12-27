@@ -392,8 +392,8 @@ class Settings(BaseSettings):
     # false the API refuses a break `mode` and the break start/end endpoints. The engine still
     # evaluates any mode already stored.
     shift_break_modes_enabled: bool = False
-    # Wall-clock ceiling for ALL provider calls of one self-enrollment (about 18 sequential
-    # requests). Past it the submission is abandoned and any provider person created is removed.
+    # Wall-clock ceiling for ALL provider calls of one self-enrollment (6 sequential requests
+    # for Face++). Past it the submission is abandoned and any provider person created is removed.
     face_enrollment_provider_budget_seconds: float = Field(default=120.0, gt=0.0)
     # How long a started enrollment submission reserves its window. Must exceed the budget above
     # so a live submission is never mistaken for a dead one; a crashed worker's reservation

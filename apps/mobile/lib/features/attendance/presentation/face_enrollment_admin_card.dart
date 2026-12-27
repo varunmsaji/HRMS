@@ -226,7 +226,7 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
     if (profile?['status'] == 'ENROLLED') {
       badge = 'Enrolled';
       badgeColor = Colors.green;
-      description = 'Approved ${formatDateTime(at('reviewed_at') ?? at('enrolled_at'), _tz)} · ${profile?['reference_photo_count']} reference angles';
+      description = 'Approved ${formatDateTime(at('reviewed_at') ?? at('enrolled_at'), _tz)}';
       actions = [OutlinedButton(onPressed: _busy ? null : _revoke, child: const Text('Revoke'))];
     } else if (pending) {
       badge = 'Awaiting approval';
