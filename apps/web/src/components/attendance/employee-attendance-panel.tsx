@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { AttendanceStatusBadge } from "@/components/attendance/attendance-status-badge";
 import { EmployeeWorkplacesCard } from "@/components/attendance/employee-workplaces-card";
 import { FaceEnrollmentCard } from "@/components/attendance/face-enrollment-card";
+import { FaceScanLog } from "@/components/attendance/face-scan-log";
 import { MarkDayDialog } from "@/components/attendance/mark-day-dialog";
 import { PunchChangeLog } from "@/components/attendance/punch-change-log";
 import { PunchEntryDialog } from "@/components/attendance/punch-entry-dialog";
@@ -285,6 +286,23 @@ export function EmployeeAttendancePanel({ employeeId, employeeLabel }: EmployeeA
           refreshKey={changesRefresh}
         />
       </section>
+
+      {can("ATTENDANCE.FACE_ENROLLMENT_MANAGE") ? (
+        <section aria-label="Failed face scans" className="space-y-2">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">Failed face scans</h3>
+            <p className="text-xs text-foreground-secondary">
+              Face punches that were refused in this date range, and what was wrong with each photo.
+            </p>
+          </div>
+          <FaceScanLog
+            timezone={user?.company_timezone ?? "Asia/Kolkata"}
+            employeeId={employeeId}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+          />
+        </section>
+      ) : null}
 
       <PunchEntryDialog
         open={punchOpen}
