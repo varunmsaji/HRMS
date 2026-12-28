@@ -7,6 +7,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hrms_mobile/features/attendance/domain/face_shot_selection.dart';
 import 'package:hrms_mobile/features/attendance/presentation/camera_input_image.dart';
+import 'package:image/image.dart' as img;
 
 FaceShot shot(int id, {int? faces = 1, double? width = 300, double? sharp = 10, double? eyes = 0.9, double yaw = 0, int size = 4}) => FaceShot(
       bytes: Uint8List(size)..[0] = id,
@@ -126,6 +127,41 @@ void main() {
       await tester.runAsync(() async {
         expect(await photoSharpness(Uint8List.fromList(utf8.encode('not a photo')), const Rect.fromLTWH(0, 0, 50, 50)), isNull);
       });
+    });
+  });
+
+  group('sharpness of a real JPEG', () {
+    img.Image photo(int width, int height, int Function(int x, int y) grey) {
+      final out = img.Image(width: width, height: height);
+      for (final p in out) {
+        final g = grey(p.x, p.y);
+        p.setRgb(g, g, g);
+      }
+      return out;
+    }
+
+    int stripes(int x, int y) => (x ~/ 4).isEven ? 0 : 255;
+
+    test('a sharp photo scores above a blurred one', () async {
+      final sharp = photo(160, 120, stripes);
+      final blurred = img.gaussianBlur(sharp.clone(), radius: 4);
+      const box = Rect.fromLTWH(10, 10, 100, 100);
+      final sharpScore = await photoSharpness(img.encodeJpg(sharp), box);
+      final blurredScore = await photoSharpness(img.encodeJpg(blurred), box);
+      expect(sharpScore, isNotNull);
+      expect(blurredScore, isNotNull);
+      expect(sharpScore!, greaterThan(blurredScore!));
+    });
+
+    test('the face box is read in upright coordinates when the photo is stored rotated', () async {
+      // Stored 160x80 with its detail on the left; orientation 6 makes it 80x160 with that at the top.
+      final stored = photo(160, 80, (x, y) => x < 80 ? stripes(x, y) : 128)..exif.imageIfd.orientation = 6;
+      final bytes = img.encodeJpg(stored);
+      final top = await photoSharpness(bytes, const Rect.fromLTWH(4, 4, 70, 66));
+      final bottom = await photoSharpness(bytes, const Rect.fromLTWH(4, 90, 70, 66));
+      expect(top, isNotNull);
+      expect(bottom, isNotNull);
+      expect(top!, greaterThan(bottom! + 100));
     });
   });
 
