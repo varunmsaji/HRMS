@@ -252,7 +252,7 @@ void main() {
       await tester.pump();
       // While the request is in flight the action is replaced by its progress label and disabled.
       expect(find.text('Mark Attendance'), findsNothing);
-      await tester.tap(find.byType(FilledButton).first, warnIfMissed: false);
+      await tester.tap(find.text('Recording punch…'), warnIfMissed: false);
       await tester.pump();
       expect(repo.punched, ['IN']);
       repo.punchGate!.complete();

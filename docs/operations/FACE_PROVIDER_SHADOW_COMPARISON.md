@@ -91,7 +91,7 @@ tables are under row-level security, so results are read one company at a time.
   (logged as `security.platform.face_comparison_labelled`).
 
 ### Shadow enrollment is automatic
-While comparison is on, an employee's normal enrollment also enrolls the same five photos with the
+While comparison is on, an employee's normal enrollment also enrolls the same three photos with the
 shadow engine (`attendance/face_shadow_enrollment.py`), before the official profile is written.
 * A shadow failure never fails the enrollment; those punches record `NOT_ENROLLED`. An angle the
   shadow cannot read is skipped; only the front photo is required.

@@ -89,7 +89,6 @@ class _AttRepo implements AttendanceRepository {
   /// What the server says *now*; a test changes it after the notification was created.
   Map<String, dynamic> status;
   int statusCalls = 0;
-  int startCalls = 0;
 
   static const availableStatus = {
     'profile': null,
@@ -101,11 +100,6 @@ class _AttRepo implements AttendanceRepository {
   Future<FaceEnrollmentStatus> getMyFaceEnrollment() async {
     statusCalls++;
     return FaceEnrollmentStatus.fromJson(status);
-  }
-
-  @override
-  Future<void> startMyFaceEnrollment() async {
-    startCalls++;
   }
 
   @override
@@ -271,7 +265,7 @@ void main() {
     // Landed on the setup screen, which read the canonical server status itself.
     expect(find.text('Face Attendance Setup'), findsWidgets);
     expect(att.statusCalls, 1);
-    expect(find.text('Continue Enrollment'), findsOneWidget);
+    expect(find.text('Start Enrollment'), findsOneWidget);
   });
 
   // The notification only says where to go. Each case: the notification (written when HR opened
@@ -287,20 +281,19 @@ void main() {
     expect(repo.read, ['n1']);
     expect(att.statusCalls, 1, reason: 'the destination re-reads the canonical state');
     expect(find.text('Face Attendance Setup'), findsWidgets);
-    expect(find.text('Continue Enrollment'), findsNothing, reason: 'no stale open window is offered');
-    expect(att.startCalls, 0, reason: 'opening the screen never starts anything');
+    expect(find.text('Start Enrollment'), findsNothing, reason: 'no stale open window is offered');
     return att;
   }
 
   testWidgets('stale: HR cancelled the window - no enrollment is resumed from the old notification', (tester) async {
     await tapStale(tester, {'profile': null, 'open_window': null, 'enrollment_state': 'NOT_ENROLLED'});
-    expect(find.text('Start Enrollment'), findsOneWidget); // current state: no window; the server decides on start
+    expect(find.textContaining('Ask HR to open it'), findsOneWidget);
   });
 
   testWidgets('stale: the window expired - current state shown, no enrollment flow started', (tester) async {
     await tapStale(tester, {'profile': null, 'open_window': null, 'enrollment_state': 'NOT_ENROLLED'});
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.text('Start Enrollment'), findsOneWidget);
+    expect(find.textContaining('Ask HR to open it'), findsOneWidget);
   });
 
   testWidgets('stale: already enrolled - the enrolled state is shown, no enroll button', (tester) async {

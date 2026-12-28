@@ -169,7 +169,7 @@ class _FacePunchCardState extends ConsumerState<FacePunchCard> {
     } else if (status.canEnroll) {
       // SH-17: in the company's zone, not the device's.
       final expires = inZone(status.windowExpiresAt!, _companyZone());
-      message = 'HR has opened face enrollment for you until '
+      message = 'Face enrollment is open for you until '
           '${MaterialLocalizations.of(context).formatShortDate(expires)} '
           '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(expires))}. '
           'It takes about a minute.';
@@ -180,6 +180,8 @@ class _FacePunchCardState extends ConsumerState<FacePunchCard> {
           label: const Text('Set up face attendance'),
         ),
       ];
+    } else if (status.outOfTries) {
+      message = 'You have used all your tries for this face enrollment. Ask HR to open it again.';
     } else if (status.profileStatus == 'REJECTED') {
       message = 'Your face enrollment was not approved. Ask HR to open it again.'
           '${status.reviewNote != null ? ' Reason: ${status.reviewNote}' : ''}';
@@ -189,7 +191,7 @@ class _FacePunchCardState extends ConsumerState<FacePunchCard> {
 
     final t = EmployeeTokens.of(context);
     // Nothing to enroll in and nothing required: one quiet caption, no box.
-    final notSetUp = !_loading && _loadError == null && !status!.isEnrolled && !status.isPendingApproval && !status.canEnroll && status.profileStatus != 'REJECTED';
+    final notSetUp = !_loading && _loadError == null && !status!.isEnrolled && !status.isPendingApproval && !status.canEnroll && !status.outOfTries && status.profileStatus != 'REJECTED';
     if (notSetUp) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),

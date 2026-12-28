@@ -186,9 +186,9 @@ class _EmployeeHomeScreenState extends ConsumerState<EmployeeHomeScreen> {
                         onPunch: (d) => _punch(d, key),
                         onRetry: () => ref.invalidate(todayDataProvider(key)),
                       ),
-                    if (canPunch && face?.valueOrNull != null && !face!.valueOrNull!.isEnrolled) ...[
+                    if (canPunch && (face?.valueOrNull?.worthShowing ?? false)) ...[
                       const SizedBox(height: 20),
-                      FaceSetupCard(status: face.valueOrNull!, onChanged: () => ref.invalidate(homeFaceStatusProvider(employeeId))),
+                      FaceSetupCard(status: face!.valueOrNull!, onChanged: () => ref.invalidate(homeFaceStatusProvider(employeeId))),
                     ],
                     if (approvalsWaiting != null && approvalsWaiting > 0) ...[
                       const SizedBox(height: 20),
@@ -652,9 +652,9 @@ class _PunchCard extends StatelessWidget {
 }
 
 /// "Face Attendance Setup": shown until the employee's face is enrolled. Everything shown comes
-/// from the server's own enrollment state; starting only opens the employee's own window (the
-/// same one HR can open), and the capture still goes through server-side liveness, consent and
-/// HR approval. Nothing here marks the employee enrolled.
+/// from the server's own enrollment state. The button is there only while a window is open; once it
+/// has closed, only HR can open another, so the card says to ask them. The capture still goes
+/// through server-side liveness, consent and HR approval. Nothing here marks the employee enrolled.
 class FaceSetupCard extends ConsumerStatefulWidget {
   const FaceSetupCard({super.key, required this.status, required this.onChanged});
   final FaceEnrollmentStatus status;
@@ -671,10 +671,6 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
-      if (!widget.status.canEnroll) {
-        await ref.read(attendanceRepositoryProvider).startMyFaceEnrollment();
-      }
-      if (!mounted) return;
       final submitted = await pushKeepingTheme<bool>(context, (_) => const FaceEnrollmentScreen());
       if (submitted == true) messenger.showSnackBar(const SnackBar(content: Text('Face submitted. HR will review it before face attendance is switched on.')));
     } catch (error) {
@@ -698,11 +694,17 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
     final expires = st.windowExpiresAt;
     final body = pending
         ? 'HR is reviewing your enrollment. Face attendance turns on once it is approved.'
-        : rejected
-            ? (hasNote ? 'Your last enrollment was not approved. HR said:' : 'Your last enrollment was not approved. Please enroll again.')
-            : st.companyRequiresEnrollment
-                ? 'Your company requires face enrollment. Complete it to use face-based attendance.'
-                : 'Complete face enrollment to use face-based attendance.';
+        : st.outOfTries
+            ? 'You have used all your tries for this enrollment. Ask HR to open it again.'
+            : rejected
+                ? 'Your last enrollment was not approved. ${available ? 'Please enroll again.' : 'Ask HR to open it again.'}${hasNote ? ' HR said:' : ''}'
+                : available
+                    ? (st.companyRequiresEnrollment
+                        ? 'Your company requires face enrollment. Complete it to use face-based attendance.'
+                        : 'Complete face enrollment to use face-based attendance.')
+                    : (st.companyRequiresEnrollment
+                        ? 'Your company requires face enrollment, but it is not open for you now. Ask HR to open it.'
+                        : 'Face enrollment is not open for you now. Ask HR to open it.');
     return DdCard(
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
@@ -737,7 +739,7 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
                 Expanded(child: Text('Tip: $rejectTip', style: const TextStyle(fontSize: 12, color: Dd.ink, height: 1.35))),
               ]),
             ],
-            if (!pending && expires != null && expires.isAfter(DateTime.now())) ...[
+            if (available && expires != null && expires.isAfter(DateTime.now())) ...[
               const SizedBox(height: 6),
               Row(children: [
                 Icon(Icons.schedule_rounded, size: 14, color: enrollmentClosingSoon(expires) ? const Color(0xFFB45309) : Dd.muted),
@@ -754,7 +756,7 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
                 ),
               ]),
             ],
-            if (!pending) ...[
+            if (available) ...[
               const SizedBox(height: 10),
               // No fixed height: the label must fit whatever font size the phone uses.
               SizedBox(
@@ -767,7 +769,7 @@ class FaceSetupCardState extends ConsumerState<FaceSetupCard> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: _busy ? null : _start,
-                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(rejected ? 'Enroll again' : (available ? 'Continue Enrollment' : 'Start Enrollment')),
+                  child: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(rejected ? 'Enroll again' : 'Start Enrollment'),
                 ),
               ),
             ],

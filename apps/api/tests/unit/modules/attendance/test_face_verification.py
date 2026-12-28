@@ -634,7 +634,7 @@ def _enrollment(
     return handler
 
 
-async def _enroll_five(provider: FaceppFaceVerificationProvider) -> int:
+async def _enroll_all_angles(provider: FaceppFaceVerificationProvider) -> int:
     service = FaceEnrollmentService(None, provider, _settings(), None)  # type: ignore[arg-type]
     images = dict.fromkeys(FACE_ENROLLMENT_ANGLES, _IMG)
     types = dict.fromkeys(FACE_ENROLLMENT_ANGLES, "image/jpeg")
@@ -642,11 +642,11 @@ async def _enroll_five(provider: FaceppFaceVerificationProvider) -> int:
     return await service._verify_and_add_angles(provider, person, images, types)
 
 
-async def test_enrolling_five_photos_takes_six_calls_and_saves_the_front_one() -> None:
+async def test_enrolling_three_photos_takes_four_calls_and_saves_the_front_one() -> None:
     calls: list[str] = []
     provider = _provider(_enrollment(calls))
-    assert await _enroll_five(provider) == 1
-    assert calls == ["detect", "faceset/create", *["compare"] * 4]
+    assert await _enroll_all_angles(provider) == 1
+    assert calls == ["detect", "faceset/create", *["compare"] * 2]
     # What is remembered for the first punch is exactly what the FaceSet holds.
     assert provider._references == {_PERSON: ["ft_1"]}
 
@@ -654,7 +654,7 @@ async def test_enrolling_five_photos_takes_six_calls_and_saves_the_front_one() -
 async def test_a_mismatched_angle_adds_nothing() -> None:
     calls: list[str] = []
     with pytest.raises(FaceEnrollmentAngleMismatchError):
-        await _enroll_five(_provider(_enrollment(calls, confidence=79.0)))
+        await _enroll_all_angles(_provider(_enrollment(calls, confidence=79.0)))
     assert calls == ["detect", "faceset/create", "compare"]
 
 

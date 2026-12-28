@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn() } }));
+vi.mock("@/lib/auth/auth-context", () => ({ useAuth: () => ({ user: { company_timezone: "Asia/Kolkata" } }) }));
 
 import FaceSetupPage from "@/app/app/attendance/face-setup/page";
 import { apiClient } from "@/lib/api/client";
@@ -42,6 +43,30 @@ describe("Face setup page", () => {
     render(<FaceSetupPage />);
     await screen.findByText(/Status: Enrollment open/);
     expect(screen.queryByText(/tries? left/)).not.toBeInTheDocument();
+  });
+
+  it("says until when enrollment is open", async () => {
+    get.mockResolvedValue({
+      profile: null,
+      open_window: { expires_at: "2026-12-30T06:30:00Z" },
+      enrollment_state: "ENROLLMENT_AVAILABLE",
+      attempts_remaining: 5,
+    });
+    render(<FaceSetupPage />);
+    expect(await screen.findByText(/^Open until .*12:00/)).toBeInTheDocument();
+  });
+
+  it("with no tries left, says to ask HR instead of to enroll", async () => {
+    get.mockResolvedValue({
+      profile: null,
+      open_window: { expires_at: "2026-12-30T06:30:00Z" },
+      enrollment_state: "ENROLLMENT_AVAILABLE",
+      attempts_remaining: 0,
+    });
+    render(<FaceSetupPage />);
+    expect(await screen.findByText("Status: No tries left")).toBeInTheDocument();
+    expect(screen.getByText(/Ask HR to open it again/)).toBeInTheDocument();
+    expect(screen.queryByText(/Open until|tap Start Enrollment/)).not.toBeInTheDocument();
   });
 
   it("after a rejection with a reason, shows the matching tip", async () => {

@@ -514,6 +514,18 @@ class AccountInviteService:
                 employee_id=invite.employee_id,
                 user_id=user_id,
             )
+            # The first moment this employee can sign in, so the first they can enroll their face.
+            # Never raises: a problem here must not cost them their account.
+            from hrms.modules.attendance.face_enrollment_admin import auto_open_for_new_login
+
+            await auto_open_for_new_login(
+                self._session,
+                self._settings,
+                invite.company_id,
+                invite.employee_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
 
         await self._repo.mark_accepted(self._session, invite=invite, now=now)
 

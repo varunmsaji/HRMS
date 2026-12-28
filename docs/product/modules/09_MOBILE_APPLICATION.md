@@ -19,7 +19,7 @@ Bottom tabs: **Dashboard, Attendance, Leave, Profile**; "More" settings hub (unf
 | Auth | login, register company, forgot/reset, verify email, accept invite |
 | Attendance (self) | plain punch in/out (server-timed; recorded as source `WEB`), **face punch**, month card, 14-day list, day detail |
 | Attendance (HR/manager) | team attendance, insights (needs attention, trend, leave & absence, work hours, overtime, heatmap), rosters + roster calendar, periods (validate/finalize/reopen), policy assignments and resolution, regularization and overtime request screens, face-enrolment admin card |
-| Face attendance | **mobile only**: five-pose enrolment with on-device pose guidance, liveness capture (N frames), punches (see Attendance §4.8) |
+| Face attendance | **mobile only**: three-pose enrolment with on-device pose guidance, liveness capture (N frames), punches (see Attendance §4.8) |
 | Leave | apply, list, detail with approve/reject/cancel, balances, leave-year setting, resource screens for types/policies/rules/statutory minimums |
 | Payroll | pay runs list/detail/employee view, statutory rates, salary components/structures, employee salary panel, bulk assign, my payslips, payslip **PDF generation and share on device** |
 | Employees | list, profile sections, documents (upload/verify), actions (create/terminate/confirm/invite per `employee_forms.dart`) |

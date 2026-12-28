@@ -39,7 +39,7 @@ class _Repo implements AttendanceRepository {
 
   @override
   Future<void> submitFaceEnrollment({required Map<String, List<int>> photos, required bool consentConfirmed}) async {
-    expect(photos.keys.toSet(), faceEnrollmentAngles.toSet(), reason: 'all five photos go in one submit');
+    expect(photos.keys.toSet(), faceEnrollmentAngles.toSet(), reason: 'all three photos go in one submit');
     expect(consentConfirmed, isTrue);
     final result = submitResults[submits++];
     if (result != null) throw result;
@@ -149,14 +149,14 @@ void main() {
     expect(start().onPressed, isNotNull);
   });
 
-  testWidgets('review shows all five photos, each with its own Retake button', (tester) async {
+  testWidgets('review shows all three photos, each with its own Retake button', (tester) async {
     final semantics = tester.ensureSemantics();
     await _open(tester, _Repo([null]));
     expect(find.text('Check your photos'), findsOneWidget);
-    for (final label in ['Front', 'Side 1', 'Side 2', 'Up', 'Down']) {
+    for (final label in ['Front', 'Side 1', 'Side 2']) {
       expect(find.text(label), findsOneWidget);
     }
-    expect(find.text('Retake'), findsNWidgets(5));
+    expect(find.text('Retake'), findsNWidgets(3));
     expect(find.bySemanticsLabel('Retake Side 2 photo'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Retake all photos'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Retake all photos'), findsOneWidget);
@@ -179,7 +179,7 @@ void main() {
     expect(find.text('Submit for HR approval'), findsOneWidget);
   });
 
-  testWidgets('the same photo turned down twice asks to retake all five', (tester) async {
+  testWidgets('the same photo turned down twice asks to retake all three', (tester) async {
     final repo = _Repo([_mismatch('left'), _mismatch('left')]);
     await _open(tester, repo);
     await _submit(tester);
@@ -190,7 +190,7 @@ void main() {
     final grid = tester.widget<FaceEnrollmentReviewGrid>(find.byType(FaceEnrollmentReviewGrid));
     expect(grid.highlightAngle, isNull);
     expect(find.text('Retake your photos'), findsOneWidget);
-    expect(find.textContaining('take all five photos again'), findsOneWidget);
+    expect(find.textContaining('take all three photos again'), findsOneWidget);
   });
 
   testWidgets('a timed-out submit is confirmed with the server and ends in success', (tester) async {

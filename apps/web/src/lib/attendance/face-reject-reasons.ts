@@ -27,7 +27,7 @@ export const FACE_REJECT_REASONS: FaceRejectReason[] = [
   {
     code: "NOT_SAME_PERSON",
     label: "Not the employee",
-    tip: "Make sure only you are in front of the camera for all five photos.",
+    tip: "Make sure only you are in front of the camera for all three photos.",
   },
   { code: "OTHER", label: "Other", tip: null },
 ];

@@ -1,7 +1,7 @@
 """Face enrollment and face punching.
 
 Enrollment is self-service inside a one-time, HR-opened window, followed by HR approval:
-HR opens a window -> the employee submits five captures (front, left, right, up, down) from the
+HR opens a window -> the employee submits three captures (front, left, right) from the
 mobile app -> the profile is PENDING_APPROVAL -> HR approves (ENROLLED) or rejects. Only
 ENROLLED profiles can punch.
 
@@ -152,6 +152,7 @@ from hrms.modules.notification.types import (
     FACE_SETUP_PATH,
 )
 from hrms.shared.pagination import PageParams
+from hrms.shared.timezone import resolve_zoneinfo
 
 _logger = get_logger(__name__)
 
@@ -334,6 +335,10 @@ class FaceEnrollmentService:
             raise FaceVerificationUnavailableError()
         return self._provider
 
+    def require_provider(self) -> None:
+        """Raises when no face service is configured, so a bulk request fails once, up front."""
+        self._require_provider()
+
     async def _audit_profile(
         self,
         company_id: UUID,
@@ -509,23 +514,57 @@ class FaceEnrollmentService:
         self,
         company_id: UUID,
         employee_id: UUID,
+    ) -> FaceEnrollmentWindowRead:
+        """The employee's own "Start face enrollment". It no longer opens anything: enrollment
+        opens by itself when the employee sets up their login, and after that only HR can open it.
+        Kept because released mobile apps call it before the capture screen. They get the window
+        that is already open, unchanged (same expiry, same tries used), or a refusal that says to
+        ask HR. `employee_id` is always the caller's own (the router passes the authenticated
+        user's employee), never a request value."""
+        self._require_provider()
+        profile = await self._profiles.get_for_employee(
+            self._session, company_id=company_id, employee_id=employee_id
+        )
+        if profile is not None and profile.status == "ENROLLED":
+            raise FaceProfileAlreadyEnrolledError()
+        if profile is not None and profile.status == "PENDING_APPROVAL":
+            raise FaceProfilePendingApprovalError()
+        window = await self._windows.get_open(
+            self._session, company_id=company_id, employee_id=employee_id
+        )
+        if window is None or window.expires_at <= datetime.now(UTC):
+            raise FaceEnrollmentWindowNotOpenError()
+        if await self._tries_used_up(window):
+            raise FaceEnrollmentAttemptsExceededError()
+        return face_window_to_read(window)
+
+    async def open_for_new_login(
+        self,
+        company_id: UUID,
+        employee_id: UUID,
         *,
-        actor_user_id: UUID | None,
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> FaceEnrollmentWindowRead:
-        """Self-service "Start face enrollment". `employee_id` is always the caller's own (the
-        router passes the authenticated user's employee), never a request value. Same rules and
-        window as an HR-opened one: refused while ENROLLED or PENDING_APPROVAL, the capture still
-        needs server-side liveness, consent and HR approval."""
+        """Opens enrollment without HR, once, for an employee who has just set up their login. The
+        caller (`face_enrollment_admin.auto_open_for_new_login`) checks the company policy."""
         return await self._open_window(
             company_id,
             employee_id,
-            actor_user_id=actor_user_id,
+            actor_user_id=None,
             ip_address=ip_address,
             user_agent=user_agent,
-            source="SELF",
+            source="ACCOUNT_SETUP",
         )
+
+    async def _tries_used_up(self, window: FaceEnrollmentWindow) -> bool:
+        failed = await self._enrollment_attempts.count_counted_for_window(
+            self._session,
+            company_id=window.company_id,
+            employee_id=window.employee_id,
+            window_id=window.id,
+        )
+        return failed >= self._settings.face_enrollment_max_failed_attempts
 
     async def _open_window(
         self,
@@ -551,9 +590,16 @@ class FaceEnrollmentService:
             self._session, company_id=company_id, employee_id=employee_id, for_update=True
         )
         previous_window_live = previous is not None and previous.expires_at > now
-        if previous_window_live and source == "HR":
-            # HR must cancel a live window explicitly; initiating never silently replaces it.
-            # (The employee's own "Start/Continue" keeps refreshing their window.)
+        if (
+            previous is not None
+            and previous_window_live
+            and source == "HR"
+            and not await self._tries_used_up(previous)
+        ):
+            # HR must cancel a window the employee can still use; opening never silently replaces
+            # it. One with no tries left is useless to them, so opening again replaces it.
+            # (A window opened before the employee had a login could not have been used, so
+            # account setup always starts a fresh one.)
             raise FaceEnrollmentWindowAlreadyOpenError()
         if previous is not None:
             if not previous_window_live:
@@ -603,21 +649,47 @@ class FaceEnrollmentService:
             ip=ip_address,
             user_agent=user_agent,
         )
-        if source == "HR":
-            await self._create_requested_notification(company_id, employee_id, window)
-            read = read.model_copy(
-                update={
-                    "notification_status": await self._queue_requested_email(
-                        company_id, employee_id, window
-                    )
-                }
-            )
-        return read
+        await self._create_requested_notification(company_id, employee_id, window)
+        return read.model_copy(
+            update={
+                "notification_status": await self._queue_requested_email(
+                    company_id, employee_id, window
+                )
+            }
+        )
+
+    async def remind_before_expiry(self, window: FaceEnrollmentWindow) -> bool:
+        """Tells the employee their open window closes soon: one app notification and one email per
+        window, however often this runs. True when an email is in the outbox for it."""
+        await self._create_requested_notification(
+            window.company_id, window.employee_id, window, reminder=True
+        )
+        status = await self._queue_requested_email(
+            window.company_id, window.employee_id, window, reminder=True
+        )
+        return status == "QUEUED"
+
+    async def _local_expiry(self, company_id: UUID, window: FaceEnrollmentWindow) -> str:
+        """The closing time as the employee reads a clock: the company's own time zone."""
+        from hrms.modules.organisation.service import OrganisationService
+
+        company = await OrganisationService(self._session, self._settings).get_company_profile(
+            company_id
+        )
+        local = window.expires_at.astimezone(resolve_zoneinfo(company.timezone))
+        return local.strftime("%d %b %Y, %I:%M %p")
 
     async def _create_requested_notification(
-        self, company_id: UUID, employee_id: UUID, window: FaceEnrollmentWindow
+        self,
+        company_id: UUID,
+        employee_id: UUID,
+        window: FaceEnrollmentWindow,
+        *,
+        reminder: bool = False,
     ) -> None:
-        """In-app counterpart of the email: one FACE_ENROLLMENT_REQUESTED notification per window.
+        """In-app counterpart of the email: one FACE_ENROLLMENT_REQUESTED notification per window,
+        and at most one more as the reminder before it closes (same type, so every released app
+        already shows and opens it).
 
         Same transaction as the window (committed with it, gone if it rolls back) but inside a
         savepoint, so a notification problem can never undo or fail the enrollment window. The
@@ -634,20 +706,26 @@ class FaceEnrollmentService:
                 ).scalar_one_or_none()
                 if user_id is None:
                     return
+                body = "Your HR team has requested you to complete face enrollment for attendance."
+                if reminder:
+                    body = (
+                        "Your face enrollment closes on "
+                        f"{await self._local_expiry(company_id, window)}. After that you will "
+                        "have to ask HR to open it again."
+                    )
+                key = f"{FACE_ENROLLMENT_REQUESTED.code}:{window.id}"
                 await NotificationService(self._session).create_notification(
                     company_id=company_id,
                     recipient_user_id=user_id,
                     type=FACE_ENROLLMENT_REQUESTED,
-                    title="Face Enrollment Required",
-                    body=(
-                        "Your HR team has requested you to complete face enrollment for attendance."
-                    ),
+                    title="Face Enrollment Closes Soon" if reminder else "Face Enrollment Required",
+                    body=body,
                     entity_type="face_enrollment_window",
                     entity_id=window.id,
                     action_url=FACE_SETUP_PATH,
                     action_label="Complete Face Enrollment",
                     metadata={"expires_at": window.expires_at.isoformat()},
-                    dedupe_key=f"{FACE_ENROLLMENT_REQUESTED.code}:{window.id}",
+                    dedupe_key=f"{key}:reminder" if reminder else key,
                     expires_at=window.expires_at,
                 )
         except Exception as exc:  # noqa: BLE001 - the window is the source of truth
@@ -657,12 +735,15 @@ class FaceEnrollmentService:
         self,
         company_id: UUID,
         employee_id: UUID,
-        profile_id: UUID,
+        profile: EmployeeFaceProfile,
         outcome: str,
         actor_user_id: UUID | None,
     ) -> None:
-        """Tells the employee their face profile was reviewed. Never biometric content."""
+        """Tells the employee their face profile was reviewed. Never biometric content. Once per
+        review: enrolling again reuses the profile row, so its id alone would silence the second
+        rejection."""
         approved = outcome == "approved"
+        reviewed = profile.reviewed_at.isoformat() if profile.reviewed_at else "-"
         await notify(
             self._session,
             company_id=company_id,
@@ -673,24 +754,31 @@ class FaceEnrollmentService:
             body=(
                 "You can now mark attendance with face check-in."
                 if approved
-                else "HR could not approve your face enrollment. Please enroll again."
+                else "HR could not approve your face enrollment. Ask HR to open it again."
             ),
-            dedupe_key=f"{FACE_PROFILE_DECIDED.code}:{profile_id}:{outcome}",
+            dedupe_key=f"{FACE_PROFILE_DECIDED.code}:{profile.id}:{outcome}:{reviewed}",
             entity_type="face_profile",
-            entity_id=profile_id,
+            entity_id=profile.id,
             action_url=ATTENDANCE_PATH if approved else FACE_SETUP_PATH,
-            action_label="Open attendance" if approved else "Enroll again",
+            action_label="Open attendance" if approved else "See details",
         )
 
     async def _queue_requested_email(
-        self, company_id: UUID, employee_id: UUID, window: FaceEnrollmentWindow
+        self,
+        company_id: UUID,
+        employee_id: UUID,
+        window: FaceEnrollmentWindow,
+        *,
+        reminder: bool = False,
     ) -> str:
-        """Tells the employee (email, via the transactional outbox) that HR requested enrollment.
+        """Tells the employee (email, via the transactional outbox) that enrollment is open, or
+        with `reminder` that it closes soon.
 
         Runs only after the window row exists, in the same transaction: the email commits with
-        the window and is dropped if it rolls back, one message per window id (so a retry or the
-        losing side of a race can never add a second). Nothing here can fail the initiation: any
-        error is swallowed and reported as FAILED. QUEUED means "in the outbox", not "delivered".
+        the window and is dropped if it rolls back, one message per window id and kind (so a retry
+        or the losing side of a race can never add a second). Nothing here can fail the
+        initiation: any error is swallowed and reported as FAILED. QUEUED means "in the outbox",
+        not "delivered".
         """
         try:
             async with self._session.begin_nested():
@@ -718,9 +806,11 @@ class FaceEnrollmentService:
                 subject, html_body, text_body = build_face_enrollment_requested_email(
                     first_name=row.first_name,
                     company_name=company.name,
-                    expires_at=window.expires_at.strftime("%d %b %Y, %H:%M UTC"),
+                    expires_at=await self._local_expiry(company_id, window),
                     app_url=self._settings.web_app_base_url,
+                    reminder=reminder,
                 )
+                kind = "face_enrollment_reminder" if reminder else "face_enrollment_requested"
                 await queue_email_after_commit(
                     self._session,
                     get_email_sender(self._settings),
@@ -728,8 +818,8 @@ class FaceEnrollmentService:
                     subject=subject,
                     html_body=html_body,
                     text_body=text_body,
-                    failure_kind="face_enrollment_requested",
-                    message_key=f"face_enrollment_requested:{window.id}",
+                    failure_kind=kind,
+                    message_key=f"{kind}:{window.id}",
                     company_id=str(company_id),
                     employee_id=str(employee_id),
                 )
@@ -795,7 +885,7 @@ class FaceEnrollmentService:
         1. reserve — one short transaction takes `FOR UPDATE` on the window and profile, checks
            everything (open, not already enrolled, attempt limit, no live reservation) and
            commits a lease on the window (`submission_token`);
-        2. work — the sequential provider calls, 6 for Face++ (no liveness: HR reviews the photo)
+        2. work — the sequential provider calls, 4 for Face++ (no liveness: HR reviews the photo)
            under one wall-clock budget, holding no connection and no row lock;
         3. finalize — one short transaction re-locks the window and profile, proves the lease is
            still this submission's (HR may have cancelled or reopened the window meanwhile) and
@@ -1431,9 +1521,7 @@ class FaceEnrollmentService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
-        await self._notify_profile_decided(
-            company_id, employee_id, row.id, "approved", actor_user_id
-        )
+        await self._notify_profile_decided(company_id, employee_id, row, "approved", actor_user_id)
         return face_profile_to_read(row)
 
     async def reject(
@@ -1493,9 +1581,7 @@ class FaceEnrollmentService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
-        await self._notify_profile_decided(
-            company_id, employee_id, row.id, "rejected", actor_user_id
-        )
+        await self._notify_profile_decided(company_id, employee_id, row, "rejected", actor_user_id)
         return face_profile_to_read(row)
 
     async def revoke(

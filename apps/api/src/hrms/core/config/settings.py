@@ -318,8 +318,9 @@ class Settings(BaseSettings):
     # When the face provider's own service fails, how long the enrolled employee may check in once
     # without a face check. The punch is marked for HR. 0 turns this off (HR must add the punch).
     face_outage_punch_window_minutes: int = Field(default=10, ge=0, le=60)
-    # How long an HR-opened self-enrollment window stays usable.
-    face_enrollment_window_hours: int = Field(default=48, ge=1)
+    # How long a self-enrollment window stays usable, whether HR opened it or it opened by itself
+    # when the employee set up their login. After that only HR can open another.
+    face_enrollment_window_hours: int = Field(default=168, ge=1)
     # Turned-head captures score lower than straight-on ones; each must still clear this against
     # the front capture to prove all angles are the same person.
     face_enrollment_angle_min_similarity: float = Field(default=0.80, ge=0.0, le=1.0)
@@ -392,7 +393,7 @@ class Settings(BaseSettings):
     # false the API refuses a break `mode` and the break start/end endpoints. The engine still
     # evaluates any mode already stored.
     shift_break_modes_enabled: bool = False
-    # Wall-clock ceiling for ALL provider calls of one self-enrollment (6 sequential requests
+    # Wall-clock ceiling for ALL provider calls of one self-enrollment (4 sequential requests
     # for Face++). Past it the submission is abandoned and any provider person created is removed.
     face_enrollment_provider_budget_seconds: float = Field(default=120.0, gt=0.0)
     # How long a started enrollment submission reserves its window. Must exceed the budget above

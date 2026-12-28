@@ -62,6 +62,13 @@ from hrms.modules.attendance.digest_settings import (
 )
 from hrms.modules.attendance.documents import ExportFormat
 from hrms.modules.attendance.exceptions import FaceImageInvalidError
+from hrms.modules.attendance.face_enrollment_admin import (
+    FaceBulkOpenRead,
+    FaceBulkOpenRequest,
+    FaceEnrollmentRosterService,
+    FaceRosterEntry,
+    FaceRosterView,
+)
 from hrms.modules.attendance.face_policy import (
     FaceEnrollmentPolicyRead,
     FaceEnrollmentPolicyUpdate,
@@ -2457,6 +2464,60 @@ async def list_face_profiles(
     )
 
 
+@router.get("/attendance/face-enrollment/roster", status_code=status.HTTP_200_OK)
+async def list_face_enrollment_roster(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session, scope="function")],
+    scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_FACE_ENROLLMENT_MANAGE))],
+    page: Annotated[PageParams, Depends(bounded_pagination_params)],
+    view: Annotated[FaceRosterView, Query()] = "NEEDS_OPENING",
+) -> ListEnvelope[FaceRosterEntry]:
+    """Employees who have not enrolled their face: those HR has to open enrollment for
+    (`NEEDS_OPENING`: never opened, expired, tries used up, rejected or revoked) or those who can
+    enroll now and have not yet (`OPEN`). Limited to the employees the caller's scope can see."""
+    from hrms.core.config.settings import get_settings
+    from hrms.modules.employee.service import EmployeeService
+
+    visible_ids = await EmployeeService(session).resolve_visible_employee_ids(
+        tenant.company_id, scope, user.employee_id
+    )
+    data, total = await FaceEnrollmentRosterService(session, get_settings()).list_people(
+        tenant.company_id, view=view, page=page, visible_employee_ids=visible_ids
+    )
+    return ListEnvelope(
+        data=data,
+        pagination=build_pagination_meta(page, total=total),
+        meta=build_meta(current_request_id() or "unknown"),
+    )
+
+
+@router.post("/attendance/face-enrollment/windows", status_code=status.HTTP_200_OK)
+async def open_face_enrollment_windows(
+    body: FaceBulkOpenRequest,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session, scope="function")],
+    scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_FACE_ENROLLMENT_MANAGE))],
+    service: Annotated[FaceEnrollmentService, Depends(get_face_enrollment_service)],
+) -> DataEnvelope[FaceBulkOpenRead]:
+    """Opens enrollment for several employees at once. Always 200 once the request itself is valid:
+    the answer says, person by person, who was opened and why anyone was not."""
+    from hrms.core.config.settings import get_settings
+
+    data = await FaceEnrollmentRosterService(session, get_settings()).open_many(
+        tenant.company_id,
+        body,
+        enrollment=service,
+        scope=scope,
+        caller_employee_id=user.employee_id,
+        actor_user_id=tenant.user_id,
+        **_client_meta(request),
+    )
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
+
+
 @router.get("/attendance/face-scans", status_code=status.HTTP_200_OK)
 async def list_face_scans(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
@@ -2523,7 +2584,8 @@ async def open_face_enrollment_window(
     scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_FACE_ENROLLMENT_MANAGE))],
     service: Annotated[FaceEnrollmentService, Depends(get_face_enrollment_service)],
 ) -> DataEnvelope[FaceEnrollmentWindowRead]:
-    """Opens a one-time self-enrollment window for this employee (replacing any earlier one).
+    """Opens a one-time self-enrollment window for this employee. Refused (409) while
+    they still have one they can use; one that expired or has no tries left is replaced.
     The employee then captures their face in the mobile app; the window closes once used."""
     data = await service.open_window(
         tenant.company_id,
@@ -2569,8 +2631,9 @@ async def get_face_review_photo(
     service: Annotated[FaceEnrollmentService, Depends(get_face_enrollment_service)],
     angle: FaceEnrollmentAngle = "front",
 ) -> Response:
-    """One of the five captures (`?angle=front|left|right|up|down`, default front) of a profile
-    awaiting approval. The system keeps these only until HR decides."""
+    """One of the captures (`?angle=front|left|right`, default front) of a profile awaiting
+    approval. The system keeps these only until HR decides. `up` and `down` exist only for
+    enrollments submitted when five photos were taken; otherwise they are 404."""
     image, content_type = await service.get_review_photo(
         tenant.company_id,
         employee_id,
@@ -2672,19 +2735,17 @@ async def get_my_face_enrollment(
 
 @router.post("/attendance/face-enrollment/me/window", status_code=status.HTTP_201_CREATED)
 async def start_my_face_enrollment(
-    request: Request,
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     _scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_PUNCH))],
     service: Annotated[FaceEnrollmentService, Depends(get_face_enrollment_service)],
 ) -> DataEnvelope[FaceEnrollmentWindowRead]:
-    """Self-service "Start face enrollment": opens the caller's own one-time window. The employee
-    is the authenticated user's own record - there is no employee id in the request."""
+    """Called by the mobile app when the employee starts capturing. Returns the caller's window if
+    one is open and has tries left; it never opens one, because only HR can reopen enrollment. The
+    employee is the authenticated user's own record - there is no employee id in the request."""
     if user.employee_id is None:
         raise ValidationError("The caller has no linked employee record")
-    data = await service.open_own_window(
-        tenant.company_id, user.employee_id, actor_user_id=tenant.user_id, **_client_meta(request)
-    )
+    data = await service.open_own_window(tenant.company_id, user.employee_id)
     return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
 
 
@@ -2695,8 +2756,6 @@ async def submit_my_face_enrollment(
     front: Annotated[UploadFile, File()],
     left: Annotated[UploadFile, File()],
     right: Annotated[UploadFile, File()],
-    up: Annotated[UploadFile, File()],
-    down: Annotated[UploadFile, File()],
     consent_confirmed: Annotated[bool, Form()],
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
@@ -2704,10 +2763,11 @@ async def submit_my_face_enrollment(
     service: Annotated[FaceEnrollmentService, Depends(get_face_enrollment_service)],
 ) -> DataEnvelope[FaceProfileRead]:
     """Self-enrollment inside an HR-opened window. The front capture must pass liveness and
-    every other angle must match it; the result waits for HR approval before it can punch."""
+    every other angle must match it; the result waits for HR approval before it can punch.
+    Older app versions also send `up` and `down`; those are ignored."""
     if user.employee_id is None:
         raise ValidationError("The caller has no linked employee record")
-    uploads = {"front": front, "left": left, "right": right, "up": up, "down": down}
+    uploads = {"front": front, "left": left, "right": right}
     images = {
         angle: await read_upload_bounded(upload, max_bytes=FACE_IMAGE_MAX_BYTES)
         for angle, upload in uploads.items()

@@ -15,7 +15,7 @@ bool hold(FacePoseTracker tracker, FacePoseReading reading) {
 }
 
 void main() {
-  test('walks front, both turns and both tilts in order', () {
+  test('walks front and both turns in order', () {
     final tracker = FacePoseTracker();
     expect(tracker.current.angle, 'front');
     expect(hold(tracker, face(2, -3)), isTrue);
@@ -23,10 +23,6 @@ void main() {
     expect(hold(tracker, face(30, 0)), isTrue);
     expect(tracker.current.angle, 'right');
     expect(hold(tracker, face(-30, 0)), isTrue);
-    expect(tracker.current.angle, 'up');
-    expect(hold(tracker, face(0, 20)), isTrue);
-    expect(tracker.current.angle, 'down');
-    expect(hold(tracker, face(0, -20)), isTrue);
     expect(tracker.isDone, isTrue);
   });
 
@@ -36,16 +32,6 @@ void main() {
     hold(tracker, face(-28, 0));
     expect(hold(tracker, face(-28, 0)), isFalse, reason: 'same side as the first turn');
     expect(hold(tracker, face(28, 0)), isTrue);
-  });
-
-  test('the second tilt must go the opposite way from the first', () {
-    final tracker = FacePoseTracker();
-    hold(tracker, face(0, 0));
-    hold(tracker, face(30, 0));
-    hold(tracker, face(-30, 0));
-    hold(tracker, face(0, -18));
-    expect(hold(tracker, face(0, -18)), isFalse);
-    expect(hold(tracker, face(0, 18)), isTrue);
   });
 
   test('front rejects a turned or tilted head', () {
@@ -85,21 +71,19 @@ void main() {
   });
 
   group('retaking one photo', () {
-    /// A full run with the first turn at [turn] degrees and the first tilt at [tilt] degrees.
-    FacePoseTracker fullRun({double turn = 25, double tilt = 18}) {
+    /// A full run with the first turn at [turn] degrees.
+    FacePoseTracker fullRun({double turn = 25}) {
       final t = FacePoseTracker();
       hold(t, face(0, 0));
       hold(t, face(turn, 0));
       hold(t, face(-turn, 0));
-      hold(t, face(0, tilt));
-      hold(t, face(0, -tilt));
       expect(t.isDone, isTrue);
       return t;
     }
 
-    test('a full run records the direction of every turn and tilt', () {
-      expect(fullRun().recordedSigns, {'left': 1.0, 'right': -1.0, 'up': 1.0, 'down': -1.0});
-      expect(fullRun(turn: -25, tilt: -18).recordedSigns, {'left': -1.0, 'right': 1.0, 'up': -1.0, 'down': 1.0});
+    test('a full run records the direction of every turn', () {
+      expect(fullRun().recordedSigns, {'left': 1.0, 'right': -1.0});
+      expect(fullRun(turn: -25).recordedSigns, {'left': -1.0, 'right': 1.0});
     });
 
     test('retaking Side 2 must still go the other way from Side 1', () {
@@ -120,16 +104,6 @@ void main() {
       expect(t.requiredSign, 1);
       expect(hold(t, face(-25, 0)), isFalse);
       expect(hold(t, face(25, 0)), isTrue);
-    });
-
-    test('retaking a tilt pairs with the other tilt', () {
-      final signs = fullRun(tilt: -18).recordedSigns; // up -1, down +1
-      final up = FacePoseTracker.forRetake('up', recordedSigns: signs);
-      expect(hold(up, face(0, 18)), isFalse);
-      expect(hold(up, face(0, -18)), isTrue);
-      final down = FacePoseTracker.forRetake('down', recordedSigns: signs);
-      expect(hold(down, face(0, -18)), isFalse);
-      expect(hold(down, face(0, 18)), isTrue);
     });
 
     test('retaking the front photo needs a straight face, as in the full run', () {
@@ -158,10 +132,6 @@ void main() {
       hold(t, face(0, 0));
       if (angle == 'left') return t;
       hold(t, face(25, 0));
-      if (angle == 'right') return t;
-      hold(t, face(-25, 0));
-      if (angle == 'up') return t;
-      hold(t, face(0, 18));
       return t;
     }
 
@@ -184,22 +154,12 @@ void main() {
       expect(second.poseHint(face(-22, 0)), isNull);
     });
 
-    test('tilts: too little, too far, facing forward and the wrong way', () {
-      final first = at('up');
-      expect(first.poseHint(face(0, 4)), 'Tilt your head a little more');
-      expect(first.poseHint(face(0, 35)), contains('Not so far'));
-      expect(first.poseHint(face(25, 15)), 'Keep facing forward');
-      final second = at('down'); // first tilt went +
-      expect(second.poseHint(face(0, 18)), 'Now tilt the other way');
-      expect(second.poseHint(face(0, -18)), isNull);
-    });
-
     test('no hint without a single face (hintFor covers that)', () {
       expect(FacePoseTracker().poseHint(const FacePoseReading(faceCount: 0)), isNull);
     });
   });
 
-  group('progress toward a turn or tilt', () {
+  group('progress toward a turn', () {
     test('front has no progress arc', () {
       expect(FacePoseTracker().progressFor(face(0, 0)), isNull);
     });

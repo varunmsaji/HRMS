@@ -307,6 +307,34 @@ export interface FaceEnrollmentStatus {
   photo_recipients?: string[];
 }
 
+/** `GET /v1/attendance/face-enrollment/roster` — one person who has not enrolled their face. */
+export interface FaceRosterEntry {
+  employee_id: string;
+  employee_code: string;
+  employee_name: string;
+  enrollment_state: FaceEnrollmentState;
+  /** False until they set up their login; nobody can enroll without one. */
+  has_login: boolean;
+  /** When the current window closes, or when the last one lapsed. */
+  window_expires_at: string | null;
+  tries_used_up: boolean;
+}
+
+/** `NEEDS_OPENING`: cannot start until HR opens it. `OPEN`: can enroll now and has not yet. */
+export type FaceRosterView = "NEEDS_OPENING" | "OPEN";
+
+/** `POST /v1/attendance/face-enrollment/windows` — the outcome, person by person. */
+export interface FaceBulkOpenResult {
+  opened: number;
+  results: {
+    employee_id: string;
+    opened: boolean;
+    code: string | null;
+    message: string | null;
+    notification_status: "QUEUED" | "NOT_SUPPORTED" | "FAILED" | null;
+  }[];
+}
+
 export type FaceEnrollmentState =
   | "NOT_ENROLLED"
   | "ENROLLMENT_AVAILABLE"

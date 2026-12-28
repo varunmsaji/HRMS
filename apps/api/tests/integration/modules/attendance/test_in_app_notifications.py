@@ -13,7 +13,6 @@ from tests.integration.modules.attendance.test_attendance_security import (
     _create_permission_scoped_user,
 )
 from tests.integration.modules.attendance.test_face_enrollment import (
-    ANGLES,
     _employee,
     _open,
     _sql,
@@ -325,7 +324,7 @@ async def test_concurrent_hr_initiations_create_one_notification(
     assert len(await _rows(company_id)) == 1
 
 
-async def test_self_initiation_and_refused_initiations_create_none(
+async def test_refused_initiations_create_none(
     client: AsyncClient,
     face_tenant: Tenant,
     face_tenant_b: Tenant,
@@ -338,7 +337,7 @@ async def test_self_initiation_and_refused_initiations_create_none(
     other = await _employee(client, admin, "Other")
 
     own = await client.post("/v1/attendance/face-enrollment/me/window", headers=me)
-    assert own.status_code == 201
+    assert own.status_code == 409  # only HR can open it
     assert (await _open(client, me, other)).status_code == 403  # employee initiating for others
     assert (await _open(client, me, employee_id)).status_code == 403  # lacks manage permission
     assert (
@@ -371,7 +370,6 @@ async def test_notification_failure_never_undoes_the_window(
     assert status.json()["data"]["enrollment_state"] == "ENROLLMENT_AVAILABLE"
     # The employee can still enroll from the canonical status - no notification needed.
     assert (await _submit(client, headers)).status_code == 201
-    assert len(ANGLES) == 5
 
 
 async def test_database_error_in_notification_insert_leaves_window_and_audit_committed(

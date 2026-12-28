@@ -307,7 +307,7 @@ async def test_one_enrollment_covers_both_engines(
     (row,) = await _shadow_rows(company_id)
     assert str(row["employee_id"]) == employee_id and row["provider"] == "OPENSOURCE"
     assert row["consent_recorded_at"] is not None
-    assert shadow.names() == ["enroll"] + ["add_reference_photo"] * 4
+    assert shadow.names() == ["enroll"] + ["add_reference_photo"] * 2
 
 
 async def test_shadow_failure_never_fails_the_enrollment(

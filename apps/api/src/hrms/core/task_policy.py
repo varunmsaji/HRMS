@@ -15,6 +15,7 @@ NO_RETRY_TASKS: dict[str, str] = {
     "attendance.run_daily_calculation": "fan-out; Beat re-fires",
     "attendance.run_recalc_requests": "fan-out; Beat re-fires every 5 minutes",
     "attendance.run_incomplete_reminders": "fan-out; Beat re-fires",
+    "attendance.run_face_enrollment_reminders": "fan-out; Beat re-fires",
     "attendance.run_manager_daily_digest": "fan-out; Beat re-fires",
     "attendance.run_hr_weekly_digest": "fan-out; Beat re-fires",
     "attendance.run_face_cleanup": "fan-out; Beat re-fires",

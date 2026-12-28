@@ -11,7 +11,7 @@ const faceRejectReasons = <FaceRejectReason>[
   FaceRejectReason('BLURRY', 'Photos were blurry', 'Hold the phone steady at arm’s length and wipe the camera lens before you start.'),
   FaceRejectReason('POOR_LIGHT', 'Too dark or backlit', 'Face a window or a lamp so light falls evenly on your face — not with a light behind you.'),
   FaceRejectReason('FACE_COVERED', 'Face partly covered', 'Remove sunglasses, a mask or a cap, and keep hair off your face.'),
-  FaceRejectReason('NOT_SAME_PERSON', 'Not the employee', 'Make sure only you are in front of the camera for all five photos.'),
+  FaceRejectReason('NOT_SAME_PERSON', 'Not the employee', 'Make sure only you are in front of the camera for all three photos.'),
   FaceRejectReason('OTHER', 'Other', null),
 ];
 

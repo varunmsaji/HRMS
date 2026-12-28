@@ -148,10 +148,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         path_prefixes=("/v1/employees",),
     )
     from hrms.modules.attendance.schemas import (
-        FACE_ENROLLMENT_ANGLES,
         FACE_IMAGE_MAX_BYTES,
         FACE_LIVENESS_FRAME_MAX_BYTES,
         FACE_LIVENESS_MAX_FRAMES,
+        FACE_REVIEW_PHOTO_ANGLES,
     )
 
     # Face punch: up to FACE_LIVENESS_MAX_FRAMES liveness frames (per-frame cap enforced again
@@ -161,9 +161,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_bytes=FACE_LIVENESS_MAX_FRAMES * FACE_LIVENESS_FRAME_MAX_BYTES + 1024 * 1024,
         path_prefixes=("/v1/attendance/face-punches",),
     )
+    # Sized for the five photos older app versions still send (the extra two are ignored).
     app.add_middleware(
         MaxUploadSizeMiddleware,
-        max_bytes=len(FACE_ENROLLMENT_ANGLES) * FACE_IMAGE_MAX_BYTES + 1024 * 1024,
+        max_bytes=len(FACE_REVIEW_PHOTO_ANGLES) * FACE_IMAGE_MAX_BYTES + 1024 * 1024,
         path_prefixes=("/v1/attendance/face-enrollment",),
     )
     # SEC-03 (docs/audits/UPLOAD_BATCH_C_RATE_LIMITING.md) — abuse/DoS protection for the same

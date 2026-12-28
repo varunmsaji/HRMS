@@ -1,6 +1,6 @@
 """Enrolling an employee with the comparison (shadow) engine as part of their normal enrollment.
 
-While shadow comparison is on (`face_comparison.py`), the five photos an employee submits for the
+While shadow comparison is on (`face_comparison.py`), the three photos an employee submits for the
 official provider are also enrolled with the shadow one, so their punches can be compared without
 a second capture. Rules:
 

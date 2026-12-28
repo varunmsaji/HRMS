@@ -1,10 +1,10 @@
 /// What the enrollment screen should say and offer after a submit did not end in a plain success.
 ///
 /// Pure (no widgets, no I/O), so every server outcome is unit-tested. The server checks the turned
-/// photos against the front one in order (left, right, up, down) and stops at the first that does
+/// photos against the front one in order (left, right) and stops at the first that does
 /// not match, so a mismatch on one photo can really mean the *front* photo is the poor one. The
 /// first mismatch therefore offers to retake just that photo; the same photo failing again steers
-/// the person to retake all five, because every rejected submit uses up one of the limited tries.
+/// the person to retake all three, because every rejected submit uses up one of the limited tries.
 library;
 
 import '../../../core/api/api_error.dart';
@@ -15,7 +15,7 @@ enum FaceEnrollmentAction {
   /// Retake only [FaceEnrollmentFailure.angle], then submit again.
   retakeAngle,
 
-  /// Retake all five photos.
+  /// Retake all three photos.
   retakeAll,
 
   /// The photos are fine; something else failed. Submitting again is safe.
@@ -78,7 +78,7 @@ FaceEnrollmentFailure describeEnrollmentFailure(Object error, {String? previousF
       if (!_isAngle(field)) return _retakeAll('One of the photos could not be used.');
       if (field == previousFailedAngle) {
         return _retakeAll(
-          'The ${facePhotoLabel(field!)} photo was turned down again. The problem may be another photo, so take all five again.',
+          'The ${facePhotoLabel(field!)} photo was turned down again. The problem may be another photo, so take all three again.',
         );
       }
       final label = facePhotoLabel(field!);
@@ -157,7 +157,7 @@ FaceEnrollmentFailure describeEnrollmentFailure(Object error, {String? previousF
 
 FaceEnrollmentFailure _retakeAll(String reason) => FaceEnrollmentFailure(
       title: 'Retake your photos',
-      message: '$reason Please take all five photos again.',
+      message: '$reason Please take all three photos again.',
       action: FaceEnrollmentAction.retakeAll,
     );
 

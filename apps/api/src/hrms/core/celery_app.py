@@ -127,6 +127,12 @@ def create_celery_app() -> Celery:
                 "task": "attendance.run_incomplete_reminders",
                 "schedule": crontab(minute=0, hour=10),
             },
+            # Tells people whose face enrollment closes in the next two days. One reminder per
+            # window whatever happens, so a missed or repeated firing is harmless.
+            "attendance-run-face-enrollment-reminders": {
+                "task": "attendance.run_face_enrollment_reminders",
+                "schedule": crontab(minute=15, hour=10),
+            },
             # Attendance digests (`attendance/digests.py`) - both no-ops unless
             # ATTENDANCE_DIGESTS_ENABLED. 11:00 is after the 09:30 calculation and the 10:00
             # reminders, so "not checked in" is read after the working day has begun; each run is

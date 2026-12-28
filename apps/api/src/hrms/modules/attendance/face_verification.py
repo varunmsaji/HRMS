@@ -104,7 +104,7 @@ class FaceProviderMultipleFacesError(FaceProviderError):
 
 class FaceVerificationProvider(Protocol):
     provider_name: str
-    #: Whether an enrollment also saves the four turned photos. When False they are still checked
+    #: Whether an enrollment also saves the turned photos. When False they are still checked
     #: against the front one, and only the front one is saved.
     stores_side_photos: bool
 

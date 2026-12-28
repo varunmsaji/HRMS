@@ -486,14 +486,14 @@ async def test_failed_angle_is_recorded_with_its_name_and_provider_person_discar
 ) -> None:
     _, me, _, company_id = await _enrolling(client, face_tenant)
     ok = FaceMatchResult("MATCHED", Decimal("0.93"))
-    fake_face_provider.verify_results = [ok, ok, FaceMatchResult("NO_MATCH", None), ok]
+    fake_face_provider.verify_results = [ok, FaceMatchResult("NO_MATCH", None)]
 
     response = await _submit(client, me)
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "FACE_ENROLLMENT_ANGLE_MISMATCH"
     (row,) = await _enrollment_attempts(company_id)
-    assert (row["decision"], row["angle"]) == ("ANGLE_MISMATCH", "up")
+    assert (row["decision"], row["angle"]) == ("ANGLE_MISMATCH", "right")
     assert fake_face_provider.names()[-1] == "delete_person"
 
 

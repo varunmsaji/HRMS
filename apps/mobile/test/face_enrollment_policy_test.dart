@@ -55,7 +55,7 @@ void main() {
     await _pump(tester, _Api(required: true), const [attendanceFaceEnrollmentManage]);
     expect(find.text('Face enrollment during onboarding'), findsOneWidget);
     expect(find.text('Require face enrollment'), findsOneWidget);
-    expect(find.textContaining('onboarding is not complete until the employee enrolls and HR approves'), findsOneWidget);
+    expect(find.textContaining('opens by itself as soon as a new employee sets up their login'), findsOneWidget);
     expect(_switchValue(tester), isTrue);
   });
 

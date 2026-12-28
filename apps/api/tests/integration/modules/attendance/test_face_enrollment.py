@@ -1,5 +1,5 @@
 """Face enrollment end to end through the real app, database, RBAC and audit log:
-HR opens a one-time window -> the employee self-submits five captures -> HR approves/rejects.
+HR opens a one-time window -> the employee self-submits three captures -> HR approves/rejects.
 The face provider and photo storage are in-memory fakes; nothing here contacts Face++ or MinIO."""
 
 from datetime import UTC, datetime, timedelta
@@ -44,7 +44,7 @@ from hrms.modules.attendance.permissions import (
 pytestmark = pytest.mark.asyncio
 
 Tenant = tuple[dict[str, str], UUID]
-ANGLES = ("front", "left", "right", "up", "down")
+ANGLES = ("front", "left", "right")
 
 
 def _jpeg(tag: str) -> bytes:
@@ -104,7 +104,7 @@ async def enroll_and_approve(
 ) -> dict[str, str]:
     """Drives the whole happy path; returns the employee's own headers."""
     opened = await _open(client, admin, employee_id)
-    # An already-open window (e.g. the employee started it themselves) is fine to reuse.
+    # An already-open window is fine to reuse.
     assert opened.status_code == 201 or (
         opened.json()["error"]["code"] == "FACE_ENROLLMENT_WINDOW_ALREADY_OPEN"
     )
@@ -165,10 +165,10 @@ async def test_full_self_enrollment_with_hr_approval(
     assert "provider_person_id" not in profile and "review_photo_key" not in profile
 
     # Enrollment runs no liveness check (HR reviews the photo; punches are liveness-checked).
-    # The front is the anchor, the only photo Face++ saves, and the four turned angles are each
+    # The front is the anchor, the only photo Face++ saves, and the two turned angles are each
     # checked against it. The vendor only ever sees the employee UUID.
     assert fake_liveness_engine.calls == []
-    assert fake_face_provider.names() == ["enroll"] + ["verify"] * 4
+    assert fake_face_provider.names() == ["enroll"] + ["verify"] * 2
     assert fake_face_provider.calls[0][1]["label"] == employee_id
     # Every angle is kept for HR's review.
     assert sorted(fake_photo_storage.objects.values()) == sorted(IMAGES[a] for a in ANGLES)
@@ -254,6 +254,49 @@ async def test_profile_with_only_a_front_photo_serves_front_and_404s_other_angle
     assert front.status_code == 200 and front.content == IMAGES["front"]
     assert left.status_code == 404
     assert left.json()["error"]["code"] == "FACE_REVIEW_PHOTO_NOT_FOUND"
+
+
+async def test_an_older_app_sending_five_photos_is_accepted_and_the_extra_two_ignored(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_photo_storage: FakePhotoStorage,
+) -> None:
+    admin, company_id = face_tenant
+    employee_id = await _employee(client, admin)
+    await _open(client, admin, employee_id)
+    me = await _self_headers(company_id, employee_id)
+
+    response = await _submit(client, me, images={**IMAGES, "up": _jpeg("up"), "down": b"GIF89a"})
+
+    assert response.status_code == 201, response.text
+    assert fake_face_provider.names() == ["enroll"] + ["verify"] * 2
+    assert sorted(fake_photo_storage.objects.values()) == sorted(IMAGES.values())
+
+
+async def test_a_pending_five_photo_enrollment_can_be_viewed_and_is_fully_deleted(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_photo_storage: FakePhotoStorage,
+) -> None:
+    """Submitted before enrollment went from five photos to three, decided after."""
+    admin, company_id = face_tenant
+    employee_id = await _employee(client, admin)
+    await _open(client, admin, employee_id)
+    me = await _self_headers(company_id, employee_id)
+    assert (await _submit(client, me)).status_code == 201
+    (front_key,) = [k for k, v in fake_photo_storage.objects.items() if v == IMAGES["front"]]
+    for angle in ("up", "down"):
+        fake_photo_storage.objects[f"{front_key}.{angle}"] = _jpeg(angle)
+
+    base = f"/v1/attendance/face-profiles/{employee_id}"
+    up = await client.get(f"{base}/review-photo", headers=admin, params={"angle": "up"})
+    assert up.status_code == 200 and up.content == _jpeg("up")
+
+    assert (await client.post(f"{base}/approve", headers=admin)).status_code == 200
+    await run_deletion_worker(company_id, fake_face_provider, fake_photo_storage)
+    assert fake_photo_storage.objects == {}
 
 
 async def test_submit_without_window_is_rejected(
@@ -354,7 +397,7 @@ async def test_consent_is_required(
     assert fake_face_provider.calls == []
 
 
-async def test_all_five_angles_are_required_and_must_be_images(
+async def test_all_three_angles_are_required_and_must_be_images(
     client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
 ) -> None:
     admin, company_id = face_tenant
@@ -362,7 +405,7 @@ async def test_all_five_angles_are_required_and_must_be_images(
     await _open(client, admin, employee_id)
     me = await _self_headers(company_id, employee_id)
 
-    missing = await _submit(client, me, images={k: v for k, v in IMAGES.items() if k != "down"})
+    missing = await _submit(client, me, images={k: v for k, v in IMAGES.items() if k != "right"})
     assert missing.status_code == 422
 
     not_image = await _submit(client, me, images={**IMAGES, "left": b"GIF89a"})
@@ -392,7 +435,7 @@ async def test_spoof_verdict_does_not_block_enrollment(
     assert fake_liveness_engine.calls == []
 
 
-async def test_an_engine_that_saves_side_photos_keeps_all_five(
+async def test_an_engine_that_saves_side_photos_keeps_all_three(
     client: AsyncClient,
     face_tenant: Tenant,
     fake_face_provider: FakeFaceProvider,
@@ -406,9 +449,9 @@ async def test_an_engine_that_saves_side_photos_keeps_all_five(
     response = await _submit(client, await _self_headers(company_id, employee_id))
 
     assert response.status_code == 201, response.text
-    assert response.json()["data"]["reference_photo_count"] == 5
+    assert response.json()["data"]["reference_photo_count"] == 3
     # Every side photo is checked before any is added.
-    expected = ["enroll"] + ["verify"] * 4 + ["add_reference_photo"] * 4
+    expected = ["enroll"] + ["verify"] * 2 + ["add_reference_photo"] * 2
     assert fake_face_provider.names() == expected
 
 
@@ -426,7 +469,7 @@ async def test_mismatched_angle_discards_everything(
     await _open(client, admin, employee_id)
     me = await _self_headers(company_id, employee_id)
     ok = FaceMatchResult("MATCHED", Decimal("0.93"))
-    fake_face_provider.verify_results = [ok, FaceMatchResult("NO_MATCH", None), ok, ok]
+    fake_face_provider.verify_results = [ok, FaceMatchResult("NO_MATCH", None)]
 
     response = await _submit(client, me)
 

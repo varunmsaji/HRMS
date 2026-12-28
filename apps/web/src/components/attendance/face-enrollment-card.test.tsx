@@ -65,6 +65,21 @@ describe("FaceEnrollmentCard", () => {
     vi.clearAllMocks();
   });
 
+  it("says when a window opened by itself, not that HR did it", async () => {
+    statusSequence({ profile: null, open_window: { ...WINDOW, opened_by_user_id: null }, attempts_remaining: 5 });
+    renderCard();
+    expect(await screen.findByText(/Opened automatically/)).toBeInTheDocument();
+    expect(screen.queryByText(/by HR/)).not.toBeInTheDocument();
+  });
+
+  it("offers a new enrollment once every try is used, though the old window has not expired", async () => {
+    statusSequence({ profile: null, open_window: WINDOW, attempts_remaining: 0, max_attempts: 5 });
+    renderCard();
+    expect(await screen.findByText("No tries left")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Initiate face enrollment" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Cancel enrollment" })).not.toBeInTheDocument();
+  });
+
   it("opens a one-time enrollment window for an employee with no profile", async () => {
     statusSequence({ profile: null, open_window: null }, { profile: null, open_window: WINDOW });
     mockedPost.mockResolvedValue(WINDOW);
@@ -147,13 +162,13 @@ describe("FaceEnrollmentCard", () => {
 
     expect(await screen.findByText("Awaiting approval")).toBeInTheDocument();
     const photos = await screen.findAllByAltText(/^Face submitted for Priya Sharma/);
-    expect(photos).toHaveLength(5);
+    expect(photos).toHaveLength(3);
     for (const photo of photos) expect(photo.getAttribute("src")).toMatch(/^data:image\/jpeg;base64,/);
-    for (const label of ["Straight on", "Turned left", "Turned right", "Looking up", "Looking down"]) {
+    for (const label of ["Straight on", "Turned left", "Turned right"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(mockedDownload).toHaveBeenCalledWith(`${BASE}/review-photo`);
-    for (const angle of ["left", "right", "up", "down"]) {
+    for (const angle of ["left", "right"]) {
       expect(mockedDownload).toHaveBeenCalledWith(`${BASE}/review-photo?angle=${angle}`);
     }
 

@@ -497,16 +497,16 @@ void faceAdminTests() {
       expect(repo.calls, ['revoke']);
     });
 
-    testWidgets('a pending submission shows all five photos', (tester) async {
+    testWidgets('a pending submission shows all three photos', (tester) async {
       final repo = await pumpFace(tester, {
         'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': true},
         'open_window': null,
       });
-      expect(repo.photoAngles, ['front', 'left', 'right', 'up', 'down']);
-      for (final label in ['Straight on', 'Turned left', 'Turned right', 'Looking up', 'Looking down']) {
+      expect(repo.photoAngles, ['front', 'left', 'right']);
+      for (final label in ['Straight on', 'Turned left', 'Turned right']) {
         expect(find.text(label), findsOneWidget);
       }
-      expect(find.byType(Image), findsNWidgets(5));
+      expect(find.byType(Image), findsNWidgets(3));
 
       await tester.tap(find.text('Turned left'));
       await tester.pumpAndSettle();
