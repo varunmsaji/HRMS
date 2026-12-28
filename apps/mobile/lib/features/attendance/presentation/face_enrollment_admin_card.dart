@@ -14,11 +14,14 @@ import '../domain/face_reject_reasons.dart';
 /// open a one-time self-enrollment window (the employee captures their face in the app), then
 /// approve or reject what they submitted, or revoke an enrolled profile. Shown only to callers
 /// holding `ATTENDANCE.FACE_ENROLLMENT_MANAGE`; the server still enforces scope.
-/// The three captures the employee submits, in the order they take them.
+/// The captures HR reviews, in the order they are taken. Only enrollments submitted when five
+/// photos were taken have the last two; for the rest the API answers 404 and they are skipped.
 const _reviewAngles = [
   (angle: 'front', label: 'Straight on'),
   (angle: 'left', label: 'Turned left'),
   (angle: 'right', label: 'Turned right'),
+  (angle: 'up', label: 'Looking up'),
+  (angle: 'down', label: 'Looking down'),
 ];
 
 typedef _ReviewPhoto = ({String label, Uint8List bytes});

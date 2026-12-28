@@ -155,7 +155,10 @@ describe("FaceEnrollmentCard", () => {
       { profile: PROFILE, open_window: null },
       { profile: { ...PROFILE, status: "ENROLLED", has_review_photo: false, reviewed_at: "2026-10-01T03:00:00Z" }, open_window: null },
     );
-    mockedDownload.mockResolvedValue({ blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null });
+    const jpeg = { blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null };
+    mockedDownload.mockImplementation((path: string) =>
+      /angle=(up|down)$/.test(path) ? Promise.reject(new Error("not found")) : Promise.resolve(jpeg),
+    );
     mockedPost.mockResolvedValue({ ...PROFILE, status: "ENROLLED" });
     const user = userEvent.setup();
     renderCard();
@@ -177,6 +180,16 @@ describe("FaceEnrollmentCard", () => {
     expect(mockedPost).toHaveBeenCalledWith(`${BASE}/approve`);
     expect(await screen.findByText("Enrolled")).toBeInTheDocument();
     expect(screen.queryAllByAltText(/^Face submitted for Priya Sharma/)).toHaveLength(0);
+  });
+
+  it("still shows all five photos of an enrollment submitted when five were taken", async () => {
+    statusSequence({ profile: PROFILE, open_window: null });
+    mockedDownload.mockResolvedValue({ blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null });
+    renderCard();
+
+    expect(await screen.findAllByAltText(/^Face submitted for Priya Sharma/)).toHaveLength(5);
+    expect(screen.getByText("Looking up")).toBeInTheDocument();
+    expect(screen.getByText("Looking down")).toBeInTheDocument();
   });
 
   it("shows only the front photo for an enrollment that kept no other angles", async () => {

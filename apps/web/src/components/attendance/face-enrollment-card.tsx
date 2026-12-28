@@ -26,11 +26,14 @@ interface FaceEnrollmentCardProps {
   employeeLabel: string;
 }
 
-/** The three captures the employee submits, in the order they take them. */
+/** The captures HR reviews, in the order they are taken. Only enrollments submitted when five
+ * photos were taken have the last two; for the rest the API answers 404 and they are skipped. */
 const REVIEW_ANGLES = [
   { angle: "front", label: "Straight on" },
   { angle: "left", label: "Turned left" },
   { angle: "right", label: "Turned right" },
+  { angle: "up", label: "Looking up" },
+  { angle: "down", label: "Looking down" },
 ] as const;
 
 type ReviewPhotos = { angle: string; label: string; url: string }[];
