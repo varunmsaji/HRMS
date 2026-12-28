@@ -88,8 +88,9 @@ class _CardState extends ConsumerState<_Card> {
             onChanged: _required == null || _saving ? null : _toggle,
             title: const Text('Require face enrollment', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
-              'When on, onboarding is not complete until the employee enrolls and HR approves. '
-              'When off, employees can be onboarded without it and enroll later from the app.',
+              'When on, face enrollment opens by itself as soon as a new employee sets up their login, '
+              'and onboarding is not complete until they enroll and HR approves. When off, HR opens it '
+              'for each person. Either way it closes after a few days, and only HR can open it again.',
               style: muted,
             ),
           ),

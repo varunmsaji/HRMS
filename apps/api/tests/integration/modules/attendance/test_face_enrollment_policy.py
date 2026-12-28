@@ -106,8 +106,10 @@ async def test_state_flows_not_enrolled_to_available_pending_enrolled(
     assert again.json()["data"]["company_requires_enrollment"] is True
     assert state(again) == "NOT_ENROLLED"  # enabling the policy never fakes enrollment
 
+    # The employee cannot open it for themselves; HR (or setting up a login) does.
     started = await client.post("/v1/attendance/face-enrollment/me/window", headers=me)
-    assert started.status_code == 201, started.text
+    assert started.status_code == 409, started.text
+    assert (await _open(client, admin, employee_id)).status_code == 201
     assert state(await client.get("/v1/attendance/face-enrollment/me", headers=me)) == (
         "ENROLLMENT_AVAILABLE"
     )
@@ -128,7 +130,7 @@ async def test_state_flows_not_enrolled_to_available_pending_enrolled(
     assert state(await client.get("/v1/attendance/face-enrollment/me", headers=me)) == "ENROLLED"
 
 
-async def test_self_start_is_self_only_audited_and_blocked_while_enrolled(
+async def test_self_start_is_self_only_and_blocked_while_enrolled(
     client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
 ) -> None:
     admin, company_id = face_tenant
@@ -136,21 +138,17 @@ async def test_self_start_is_self_only_audited_and_blocked_while_enrolled(
     other_id = await _employee(client, admin, "Other")
     me = await _self_headers(company_id, employee_id)
 
-    # No employee id in the request: the route cannot be pointed at someone else.
-    assert (
-        await client.post(
-            "/v1/attendance/face-enrollment/me/window", headers=me, params={"employee_id": other_id}
-        )
-    ).status_code == 201
-    other_state = await client.get(
-        f"/v1/attendance/face-profiles/{other_id}/enrollment", headers=admin
+    # No employee id in the request: the route cannot be pointed at someone else's window.
+    assert (await _open(client, admin, other_id)).status_code == 201
+    pointed = await client.post(
+        "/v1/attendance/face-enrollment/me/window", headers=me, params={"employee_id": other_id}
     )
-    assert other_state.json()["data"]["open_window"] is None  # untouched
-    own_state = await client.get(
-        f"/v1/attendance/face-profiles/{employee_id}/enrollment", headers=admin
+    assert pointed.status_code == 409
+    assert (await _open(client, admin, employee_id)).status_code == 201
+    mine = await client.post(
+        "/v1/attendance/face-enrollment/me/window", headers=me, params={"employee_id": other_id}
     )
-    assert own_state.json()["data"]["open_window"] is not None
-
+    assert mine.json()["data"]["employee_id"] == employee_id
     assert "FACE_ENROLLMENT_OPENED" in await _audit_actions(company_id)
 
     # Once enrolled, self-start must not silently replace the enrollment.
@@ -168,5 +166,5 @@ async def test_self_start_needs_punch_permission_and_hr_open_still_works(
     # HR initiation is unchanged and still gated away from the employee.
     assert (await _open(client, me, employee_id)).status_code == 403
     assert (await _open(client, admin, employee_id)).status_code == 201
-    # Anonymous self-start is refused.
+    # Anonymous calls are refused.
     assert (await client.post("/v1/attendance/face-enrollment/me/window")).status_code in (401, 403)

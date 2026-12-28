@@ -13,16 +13,14 @@ const faceAmber = Color(0xFFFBBF24);
 
 IconData faceStepIcon(String angle) => switch (angle) {
       'front' => Icons.face_rounded,
-      'left' || 'right' => Icons.swap_horiz_rounded,
-      'up' => Icons.arrow_upward_rounded,
-      _ => Icons.arrow_downward_rounded,
+      _ => Icons.swap_horiz_rounded,
     };
 
 // ---------------------------------------------------------------------------------------------
 // Review
 // ---------------------------------------------------------------------------------------------
 
-/// The five photos on the review page, each with its own Retake button. [highlightAngle] is the
+/// The three photos on the review page, each with its own Retake button. [highlightAngle] is the
 /// photo the server turned down: outlined in red with [highlightReason] under it.
 class FaceEnrollmentReviewGrid extends StatelessWidget {
   const FaceEnrollmentReviewGrid({
@@ -137,7 +135,7 @@ class _ReviewTile extends StatelessWidget {
 // Start page
 // ---------------------------------------------------------------------------------------------
 
-/// The five steps in a row, so people know what is coming before they start.
+/// The three steps in a row, so people know what is coming before they start.
 class FaceStepsPreview extends StatelessWidget {
   const FaceStepsPreview({super.key});
 
@@ -145,7 +143,7 @@ class FaceStepsPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
-      label: 'Five photos: front, one side, the other side, up and down.',
+      label: 'Three photos: front, one side and the other side.',
       excludeSemantics: true,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -173,7 +171,7 @@ class FaceStepsPreview extends StatelessWidget {
 // Capture overlay
 // ---------------------------------------------------------------------------------------------
 
-/// One of the five steps along the bottom: the photo itself once taken (so it is obvious it
+/// One of the three steps along the bottom: the photo itself once taken (so it is obvious it
 /// worked), a highlighted icon for the step in progress, a dim icon for the rest.
 class FaceStepChip extends StatelessWidget {
   const FaceStepChip({super.key, required this.step, required this.active, this.photo, this.circleKey, this.mirror = false});
@@ -269,7 +267,7 @@ class FaceOutsideOvalClipper extends CustomClipper<Path> {
 }
 
 /// The oval face guide, with two optional rings drawn on it from the top, clockwise:
-/// [progress] (thin) shows how far a turn or tilt has gone toward the angle that counts;
+/// [progress] (thin) shows how far a turn has gone toward the angle that counts;
 /// [hold] (thick, green) fills while the pose is held before the automatic photo.
 class FaceGuidePainter extends CustomPainter {
   FaceGuidePainter({required this.color, this.progress, this.progressInBand = false, this.hold = 0});
@@ -309,16 +307,12 @@ class FaceGuidePainter extends CustomPainter {
       old.color != color || old.progress != progress || old.progressInBand != progressInBand || old.hold != hold;
 }
 
-/// Which way to move, as an arrow beside the oval. [dx]/[dy] are -1, 0 or 1 on screen; both 0
-/// with [either] set shows a two-way arrow ("either side").
+/// Which way to move, as an arrow beside the oval. [dx] is -1 or 1 on screen; 0 shows a
+/// two-way arrow ("either side").
 class FaceDirectionCue extends StatefulWidget {
-  const FaceDirectionCue({super.key, this.dx = 0, this.dy = 0, this.either});
+  const FaceDirectionCue({super.key, this.dx = 0});
 
   final int dx;
-  final int dy;
-
-  /// Axis.horizontal / Axis.vertical for "either way" on that axis.
-  final Axis? either;
 
   @override
   State<FaceDirectionCue> createState() => _FaceDirectionCueState();
@@ -340,12 +334,6 @@ class _FaceDirectionCueState extends State<FaceDirectionCue> with SingleTickerPr
       icon = Icons.keyboard_double_arrow_left_rounded;
     } else if (widget.dx > 0) {
       icon = Icons.keyboard_double_arrow_right_rounded;
-    } else if (widget.dy < 0) {
-      icon = Icons.keyboard_double_arrow_up_rounded;
-    } else if (widget.dy > 0) {
-      icon = Icons.keyboard_double_arrow_down_rounded;
-    } else if (widget.either == Axis.vertical) {
-      icon = Icons.swap_vert_rounded;
     } else {
       icon = Icons.swap_horiz_rounded;
     }
@@ -354,7 +342,7 @@ class _FaceDirectionCueState extends State<FaceDirectionCue> with SingleTickerPr
         animation: _bounce,
         builder: (context, child) {
           final t = Curves.easeInOut.transform(_bounce.value) * 8;
-          return Transform.translate(offset: Offset(widget.dx * t, widget.dy * t), child: child);
+          return Transform.translate(offset: Offset(widget.dx * t, 0), child: child);
         },
         child: Container(
           padding: const EdgeInsets.all(6),
@@ -379,14 +367,9 @@ List<String> faceStepTips(String angle, {String? mostCommonHint}) {
         'Look into the camera lens, not at the screen.',
         'Face a window or lamp so your face is evenly lit.',
       ],
-    'left' || 'right' => const [
+    _ => const [
         'Turn your head slowly, only about a quarter of the way — like glancing at someone beside you.',
         'Keep your chin level while you turn.',
-        'Keep your face inside the oval and follow the arrow.',
-      ],
-    _ => const [
-        'Tilt your chin a little, like a slow nod.',
-        'Keep looking forward, not to the side.',
         'Keep your face inside the oval and follow the arrow.',
       ],
   };
@@ -438,7 +421,7 @@ class FaceTroubleSheet extends StatelessWidget {
   }
 }
 
-/// A small looping picture of the movement for a step: a face that turns side to side or nods.
+/// A small looping picture of the movement for a step: a face that turns side to side.
 class _StepMotion extends StatefulWidget {
   const _StepMotion({required this.angle});
   final String angle;
@@ -460,7 +443,6 @@ class _StepMotionState extends State<_StepMotion> with SingleTickerProviderState
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final turn = widget.angle == 'left' || widget.angle == 'right';
-    final tilt = widget.angle == 'up' || widget.angle == 'down';
     return ExcludeSemantics(
       child: Container(
         width: 52,
@@ -474,8 +456,7 @@ class _StepMotionState extends State<_StepMotion> with SingleTickerProviderState
               alignment: Alignment.center,
               transform: Matrix4.identity()
                 ..setEntry(3, 2, 0.002)
-                ..rotateY(turn ? v * 0.55 : 0)
-                ..rotateX(tilt ? v * 0.45 : 0),
+                ..rotateY(turn ? v * 0.55 : 0),
               child: child,
             );
           },

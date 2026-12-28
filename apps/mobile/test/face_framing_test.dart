@@ -21,7 +21,7 @@ void main() {
     expect(framingHint(FaceFraming.ok), isNull);
   });
 
-  test('turned and tilted poses get more room than the straight-ahead photo', () {
+  test('turned poses get more room than the straight-ahead photo', () {
     // Off-centre and smallish: refused for the front photo, fine for a turned one.
     expect(strict(0.34, 0.46, 0.27), FaceFraming.tooFar);
     expect(judgeFraming(centerX: 0.34, centerY: 0.46, heightFraction: 0.27, strict: false), FaceFraming.ok);

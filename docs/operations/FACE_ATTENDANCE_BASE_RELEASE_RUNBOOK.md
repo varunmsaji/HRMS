@@ -222,7 +222,7 @@ been exercised**; do so on staging by forcing each condition once.
 
 A punch makes **one compare per submitted frame** (default 3 frames ⇒ 3 requests), plus one
 getdetail the first time a server process sees the employee. `search` is not used: it returns nothing
-on our key. An enrollment makes 6 requests: all five photos are checked to be one person, but only the
+on our key. An enrollment makes 4 requests: all three photos are checked to be one person, but only the
 front one is saved, because `faceset/addface` saves nothing on our key (it answers 200 with
 `face_added: 0`). The log line `face_provider_face_not_saved` reports any photo Face++ did not save.
 The following are unknown for this account and must be obtained

@@ -301,7 +301,8 @@ class FaceEnrollmentStatus {
   /// With `REJECTED`: HR's reason code (`BLURRY`, `POOR_LIGHT`, ...), or null when none was given.
   final String? reviewReasonCode;
 
-  /// Set only while an HR-opened enrollment window is open and unexpired.
+  /// Set only while an enrollment window is open and unexpired. It opens by itself when the
+  /// employee sets up their login (if the company requires enrollment), or when HR opens it.
   final DateTime? windowExpiresAt;
 
   final bool? _faceVerificationRequired;
@@ -329,7 +330,15 @@ class FaceEnrollmentStatus {
   /// `face_verification_required`; derived from the profile status when the field is absent.
   bool get faceVerificationRequired => _faceVerificationRequired ?? isEnrolled;
   bool get isPendingApproval => profileStatus == 'PENDING_APPROVAL';
-  bool get canEnroll => windowExpiresAt != null && !isEnrolled && !isPendingApproval;
+
+  /// The window is still open but every try is used up: only HR can open a new one.
+  bool get outOfTries => windowExpiresAt != null && attemptsRemaining == 0 && !isEnrolled && !isPendingApproval;
+  bool get canEnroll => windowExpiresAt != null && !outOfTries && !isEnrolled && !isPendingApproval;
+
+  /// There is something to do or know: enrollment is open, waiting for HR, was turned down, or the
+  /// company requires it. False where face attendance is simply not used, so Home stays quiet.
+  bool get worthShowing =>
+      !isEnrolled && (canEnroll || outOfTries || isPendingApproval || profileStatus != null || companyRequiresEnrollment);
 
   factory FaceEnrollmentStatus.fromJson(Map<String, dynamic> json) {
     final profile = json['profile'] as Map<String, dynamic>?;
@@ -350,7 +359,7 @@ class FaceEnrollmentStatus {
 }
 
 /// Capture order for self-enrollment; must match the server's form field names.
-const faceEnrollmentAngles = ['front', 'left', 'right', 'up', 'down'];
+const faceEnrollmentAngles = ['front', 'left', 'right'];
 
 /// How long the app waits for the enrollment upload (see [AttendanceRepository.submitFaceEnrollment]).
 const faceEnrollmentSubmitTimeout = Duration(seconds: 180);
@@ -662,7 +671,7 @@ class AttendanceRepository {
       );
   Future<void> revokeFaceProfile(String employeeId) => _client.delete(_face(employeeId), parse: (_) {});
 
-  /// One of the five photos under review (`front`, `left`, `right`, `up`, `down`), fetched through
+  /// One of the photos under review (`front`, `left`, `right`), fetched through
   /// the API (auth + no-store) — they never have a URL of their own. Enrollments from before every
   /// angle was kept have only the front; the other angles answer 404.
   /// A server-built export (muster register or report) at [path], from `attendance_export.dart`.
@@ -681,11 +690,7 @@ class AttendanceRepository {
         parse: (d) => FaceEnrollmentStatus.fromJson(d as Map<String, dynamic>),
       );
 
-  /// Self-service "Start face enrollment": opens the caller's own one-time window (the server uses
-  /// the signed-in employee; no id is sent). Capture, liveness and HR approval still apply.
-  Future<void> startMyFaceEnrollment() => _client.post('/attendance/face-enrollment/me/window', body: const {}, parse: (_) {});
-
-  /// Submits the five captures (keyed by [faceEnrollmentAngles]) inside an open window. The
+  /// Submits the three captures (keyed by [faceEnrollmentAngles]) inside an open window. The
   /// result waits for HR approval before it can be used to punch.
   ///
   /// The server spends up to `face_enrollment_provider_budget_seconds` (120 s) checking the photos

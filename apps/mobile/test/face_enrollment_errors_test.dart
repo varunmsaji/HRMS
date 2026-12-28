@@ -23,16 +23,16 @@ void main() {
       expect(f.message, isNot(contains("'right'")));
     });
 
-    test('the same photo turned down twice in a row asks for all five again', () {
+    test('the same photo turned down twice in a row asks for all three again', () {
       final f = describeEnrollmentFailure(apiError('FACE_ENROLLMENT_ANGLE_MISMATCH', field: 'left'), previousFailedAngle: 'left');
       expect(f.action, FaceEnrollmentAction.retakeAll);
       expect(f.message, contains('Side 1'));
     });
 
     test('a different photo failing after a retake still offers a single retake', () {
-      final f = describeEnrollmentFailure(apiError('FACE_ENROLLMENT_ANGLE_MISMATCH', field: 'up'), previousFailedAngle: 'left');
+      final f = describeEnrollmentFailure(apiError('FACE_ENROLLMENT_ANGLE_MISMATCH', field: 'right'), previousFailedAngle: 'left');
       expect(f.action, FaceEnrollmentAction.retakeAngle);
-      expect(f.angle, 'up');
+      expect(f.angle, 'right');
     });
 
     test('mismatch without a usable field falls back to retaking all', () {
@@ -51,9 +51,9 @@ void main() {
 
     test('an unreadable image (reported against "photo") retakes all', () {
       expect(describeEnrollmentFailure(apiError('FACE_IMAGE_INVALID', field: 'photo')).action, FaceEnrollmentAction.retakeAll);
-      final one = describeEnrollmentFailure(apiError('FACE_IMAGE_INVALID', field: 'down'));
+      final one = describeEnrollmentFailure(apiError('FACE_IMAGE_INVALID', field: 'right'));
       expect(one.action, FaceEnrollmentAction.retakeAngle);
-      expect(one.angle, 'down');
+      expect(one.angle, 'right');
     });
 
     test('out of tries, closed window and face attendance off send the person to HR', () {
@@ -116,7 +116,7 @@ void main() {
   });
 
   test('facePhotoLabel maps every capture field', () {
-    expect([for (final a in faceEnrollmentAngles) facePhotoLabel(a)], ['Front', 'Side 1', 'Side 2', 'Up', 'Down']);
+    expect([for (final a in faceEnrollmentAngles) facePhotoLabel(a)], ['Front', 'Side 1', 'Side 2']);
   });
 
   group('tries left', () {
@@ -125,7 +125,7 @@ void main() {
         status: 422,
         code: 'FACE_ENROLLMENT_ANGLE_MISMATCH',
         message: 'x',
-        details: [ErrorDetail(field: 'up', code: 'FACE_ENROLLMENT_ANGLE_MISMATCH', message: 'x', context: {'attempts_remaining': 2})],
+        details: [ErrorDetail(field: 'right', code: 'FACE_ENROLLMENT_ANGLE_MISMATCH', message: 'x', context: {'attempts_remaining': 2})],
       );
       expect(attemptsRemainingFrom(error), 2);
       expect(attemptsRemainingFrom(apiError('FACE_NOT_DETECTED', field: 'photo')), isNull, reason: 'older server');

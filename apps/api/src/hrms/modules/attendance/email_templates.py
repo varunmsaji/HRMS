@@ -10,15 +10,33 @@ def _format_date(value: date) -> str:
 
 
 def build_face_enrollment_requested_email(
-    *, first_name: str | None, company_name: str, expires_at: str, app_url: str
+    *,
+    first_name: str | None,
+    company_name: str,
+    expires_at: str,
+    app_url: str,
+    reminder: bool = False,
 ) -> tuple[str, str, str]:
-    """HR opened a face-enrollment window for this employee. Carries no token, photo or score:
-    the employee signs in and the server decides whether enrollment is still available."""
+    """A face-enrollment window is open for this employee, or (`reminder`) closes soon. Carries
+    no token, photo or score: the employee signs in and the server decides whether
+    enrollment is still available."""
     greeting = f"Hi {first_name}," if first_name else "Hi,"
-    subject = "Face Enrollment Requested"
-    intro = f"{company_name} has requested that you complete face enrollment for face attendance."
-    when = f"Please complete it before {expires_at}."
-    how = "Sign in to your HRMS account and open Face Attendance Setup to get started."
+    if reminder:
+        subject = "Face Enrollment Closes Soon"
+        intro = f"You have not completed face enrollment for {company_name} yet."
+    else:
+        subject = "Face Enrollment Requested"
+        intro = (
+            f"{company_name} has requested that you complete face enrollment for face attendance."
+        )
+    when = (
+        f"Please complete it before {expires_at}. After that you will have to ask HR to open it "
+        "again."
+    )
+    how = (
+        "Sign in to the mobile app and open Face Attendance Setup to get started. Your phone's "
+        "camera is needed."
+    )
     text_body = f"{greeting}\n\n{intro}\n\n{when}\n\n{how}\n\n{app_url}"
     html_body = (
         f"<p>{escape(greeting)}</p><p>{escape(intro)}</p><p>{escape(when)}</p>"

@@ -267,11 +267,11 @@ async def test_no_row_lock_or_open_transaction_is_held_across_provider_calls(
     response = await _submit(client, me)
 
     assert response.status_code == 201, response.text
-    # enroll + 4 verify were probed: every time the window row was lockable by another
+    # enroll + 2 verify were probed: every time the window row was lockable by another
     # connection (no FOR UPDATE held), and no enrollment session sat idle in a transaction.
-    assert len(probing_provider.lock_free) == 5
+    assert len(probing_provider.lock_free) == 3
     assert all(probing_provider.lock_free)
-    assert probing_provider.idle_in_tx == [0] * 5
+    assert probing_provider.idle_in_tx == [0] * 3
 
 
 async def test_a_punch_holds_no_connection_or_advisory_lock_across_provider_calls(

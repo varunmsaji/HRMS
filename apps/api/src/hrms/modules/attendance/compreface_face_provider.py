@@ -51,7 +51,8 @@ from hrms.modules.attendance.face_verification import (
 PROVIDER_COMPREFACE = "COMPREFACE"
 
 _API = "/api/v1/recognition"
-#: Examples compared per verification (an enrollment holds the front photo plus four angles).
+#: Examples compared per verification. An enrollment holds the front photo plus two angles (four, if
+#: it was made when five photos were taken).
 _MAX_COMPARE_REFERENCES = 8
 _NO_FACE_CODE = 28
 _NO_FACE_MESSAGE = "no face is found"

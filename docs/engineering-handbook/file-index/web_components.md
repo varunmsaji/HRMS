@@ -15,7 +15,7 @@ _Generated from source by AST/regex extraction. 'Purpose' is the first sentence 
 | `employee-insights.test.tsx` | 112 | — | — |
 | `employee-insights.tsx` | 620 | Today strip, month tiles and the month calendar for one employee, read from the attendance days and punches the API already serves (so the figures match the attendance pages). | `EmployeeInsights` |
 | `face-enrollment-card.test.tsx` | 223 | — | — |
-| `face-enrollment-card.tsx` | 348 | The five captures the employee submits, in the order they take them. | `FaceEnrollmentCard` |
+| `face-enrollment-card.tsx` | 348 | The three captures the employee submits, in the order they take them. | `FaceEnrollmentCard` |
 | `face-enrollment-policy-card.test.tsx` | 52 | — | — |
 | `face-enrollment-policy-card.tsx` | 83 | Company setting: is face enrollment a required onboarding step? Policy only: | `FaceEnrollmentPolicyCard` |
 | `keep-leave-dialog.tsx` | 103 | `POST /v1/attendance/days/{id}/work-on-leave/keep-leave` (`ATTENDANCE.RECOMPUTE`, BUS-012) — HR confirms an approved full-day leave stands over punches on the same day. | `KeepLeaveDialog` |

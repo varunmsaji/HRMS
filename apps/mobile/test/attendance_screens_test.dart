@@ -407,11 +407,11 @@ class _FakeFaceRepo implements AttendanceRepository {
 }
 
 void faceAdminTests() {
-  Future<_FakeFaceRepo> pumpFace(WidgetTester tester, Map<String, dynamic> status) async {
+  Future<_FakeFaceRepo> pumpFace(WidgetTester tester, Map<String, dynamic> status, {Set<String> missingAngles = const {}}) async {
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final repo = _FakeFaceRepo(status);
+    final repo = _FakeFaceRepo(status)..missingAngles = missingAngles;
     await tester.pumpWidget(ProviderScope(
       overrides: [attendanceRepositoryProvider.overrideWithValue(repo), fakeAuth(const [])],
       child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: FaceEnrollmentAdminCard(employeeId: 'emp-1', employeeLabel: 'Asha Rao')))),
@@ -497,16 +497,15 @@ void faceAdminTests() {
       expect(repo.calls, ['revoke']);
     });
 
-    testWidgets('a pending submission shows all five photos', (tester) async {
-      final repo = await pumpFace(tester, {
+    testWidgets('a pending submission shows all three photos', (tester) async {
+      await pumpFace(tester, {
         'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': true},
         'open_window': null,
-      });
-      expect(repo.photoAngles, ['front', 'left', 'right', 'up', 'down']);
-      for (final label in ['Straight on', 'Turned left', 'Turned right', 'Looking up', 'Looking down']) {
+      }, missingAngles: {'up', 'down'});
+      for (final label in ['Straight on', 'Turned left', 'Turned right']) {
         expect(find.text(label), findsOneWidget);
       }
-      expect(find.byType(Image), findsNWidgets(5));
+      expect(find.byType(Image), findsNWidgets(3));
 
       await tester.tap(find.text('Turned left'));
       await tester.pumpAndSettle();
@@ -514,6 +513,17 @@ void faceAdminTests() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsNothing);
+    });
+
+    testWidgets('an older five-photo submission still shows all five', (tester) async {
+      await pumpFace(tester, {
+        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': true},
+        'open_window': null,
+      });
+      for (final label in ['Straight on', 'Turned left', 'Turned right', 'Looking up', 'Looking down']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.byType(Image), findsNWidgets(5));
     });
 
     testWidgets('an older front-only submission shows just the front photo', (tester) async {

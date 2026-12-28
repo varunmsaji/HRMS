@@ -8,7 +8,7 @@ import '../data/attendance_repository.dart';
 
 /// "Face Attendance Setup" as its own screen - the destination of the "Face Enrollment Requested"
 /// notification. It never trusts the notification: it reads the canonical enrollment status from
-/// the server, then offers Start / Continue Enrollment through the same [FaceSetupCard] Home uses.
+/// the server, then offers Start Enrollment (or says to ask HR) through the same [FaceSetupCard] Home uses.
 class FaceSetupScreen extends ConsumerStatefulWidget {
   const FaceSetupScreen({super.key});
 

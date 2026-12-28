@@ -2730,20 +2730,24 @@ def leave_day_projection_to_audit_dict(read: LeaveDayProjectionRead) -> dict[str
 
 FACE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 #: Self-enrollment captures, in order. "front" is the anchor: every other angle must match it.
-FACE_ENROLLMENT_ANGLES = ("front", "left", "right", "up", "down")
+FACE_ENROLLMENT_ANGLES = ("front", "left", "right")
+#: Every angle a stored review photo set may hold. Enrollments used to capture "up" and "down" as
+#: well, so viewing and, above all, deleting a photo set must still cover them.
+FACE_REVIEW_PHOTO_ANGLES = (*FACE_ENROLLMENT_ANGLES, "up", "down")
 FaceEnrollmentAngle = Literal["front", "left", "right", "up", "down"]
 
 
 def review_photo_key_for(base_key: str, angle: str) -> str:
     """Storage key of one angle's review photo. The front keeps the profile's own
     `review_photo_key` (so profiles stored before every angle was kept still work); the turned
-    angles sit beside it as `<key>.<angle>`, so one key on the profile locates all five."""
+    angles sit beside it as `<key>.<angle>`, so one key on the profile locates them all."""
     return base_key if angle == "front" else f"{base_key}.{angle}"
 
 
 def review_photo_keys(base_key: str) -> list[str]:
-    """Every angle's key for one review photo set — what approval, rejection and clean-up delete."""
-    return [review_photo_key_for(base_key, angle) for angle in FACE_ENROLLMENT_ANGLES]
+    """Every key one review photo set may use — what approval, rejection and clean-up delete.
+    Includes the angles only older enrollments have; deleting a missing photo is harmless."""
+    return [review_photo_key_for(base_key, angle) for angle in FACE_REVIEW_PHOTO_ANGLES]
 
 
 #: Face-punch liveness frames: per-frame byte cap and the most frames one punch may carry

@@ -65,6 +65,21 @@ describe("FaceEnrollmentCard", () => {
     vi.clearAllMocks();
   });
 
+  it("says when a window opened by itself, not that HR did it", async () => {
+    statusSequence({ profile: null, open_window: { ...WINDOW, opened_by_user_id: null }, attempts_remaining: 5 });
+    renderCard();
+    expect(await screen.findByText(/Opened automatically/)).toBeInTheDocument();
+    expect(screen.queryByText(/by HR/)).not.toBeInTheDocument();
+  });
+
+  it("offers a new enrollment once every try is used, though the old window has not expired", async () => {
+    statusSequence({ profile: null, open_window: WINDOW, attempts_remaining: 0, max_attempts: 5 });
+    renderCard();
+    expect(await screen.findByText("No tries left")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Initiate face enrollment" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Cancel enrollment" })).not.toBeInTheDocument();
+  });
+
   it("opens a one-time enrollment window for an employee with no profile", async () => {
     statusSequence({ profile: null, open_window: null }, { profile: null, open_window: WINDOW });
     mockedPost.mockResolvedValue(WINDOW);
@@ -140,20 +155,23 @@ describe("FaceEnrollmentCard", () => {
       { profile: PROFILE, open_window: null },
       { profile: { ...PROFILE, status: "ENROLLED", has_review_photo: false, reviewed_at: "2026-10-01T03:00:00Z" }, open_window: null },
     );
-    mockedDownload.mockResolvedValue({ blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null });
+    const jpeg = { blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null };
+    mockedDownload.mockImplementation((path: string) =>
+      /angle=(up|down)$/.test(path) ? Promise.reject(new Error("not found")) : Promise.resolve(jpeg),
+    );
     mockedPost.mockResolvedValue({ ...PROFILE, status: "ENROLLED" });
     const user = userEvent.setup();
     renderCard();
 
     expect(await screen.findByText("Awaiting approval")).toBeInTheDocument();
     const photos = await screen.findAllByAltText(/^Face submitted for Priya Sharma/);
-    expect(photos).toHaveLength(5);
+    expect(photos).toHaveLength(3);
     for (const photo of photos) expect(photo.getAttribute("src")).toMatch(/^data:image\/jpeg;base64,/);
-    for (const label of ["Straight on", "Turned left", "Turned right", "Looking up", "Looking down"]) {
+    for (const label of ["Straight on", "Turned left", "Turned right"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(mockedDownload).toHaveBeenCalledWith(`${BASE}/review-photo`);
-    for (const angle of ["left", "right", "up", "down"]) {
+    for (const angle of ["left", "right"]) {
       expect(mockedDownload).toHaveBeenCalledWith(`${BASE}/review-photo?angle=${angle}`);
     }
 
@@ -162,6 +180,16 @@ describe("FaceEnrollmentCard", () => {
     expect(mockedPost).toHaveBeenCalledWith(`${BASE}/approve`);
     expect(await screen.findByText("Enrolled")).toBeInTheDocument();
     expect(screen.queryAllByAltText(/^Face submitted for Priya Sharma/)).toHaveLength(0);
+  });
+
+  it("still shows all five photos of an enrollment submitted when five were taken", async () => {
+    statusSequence({ profile: PROFILE, open_window: null });
+    mockedDownload.mockResolvedValue({ blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null });
+    renderCard();
+
+    expect(await screen.findAllByAltText(/^Face submitted for Priya Sharma/)).toHaveLength(5);
+    expect(screen.getByText("Looking up")).toBeInTheDocument();
+    expect(screen.getByText("Looking down")).toBeInTheDocument();
   });
 
   it("shows only the front photo for an enrollment that kept no other angles", async () => {

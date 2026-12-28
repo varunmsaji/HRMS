@@ -70,8 +70,10 @@ export function FaceEnrollmentPolicyCard() {
             <span>
               <span className="font-medium text-foreground">Require face enrollment</span>
               <span className="block text-foreground-muted">
-                When on, onboarding is not complete until the employee enrolls and HR approves.
-                When off, employees can be onboarded without it and enroll later from the app.
+                When on, face enrollment opens by itself as soon as a new employee sets up their
+                login, and onboarding is not complete until they enroll and HR approves. When off,
+                HR opens it for each person. Either way it closes after a few days, and only HR can
+                open it again.
               </span>
             </span>
           </label>

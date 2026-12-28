@@ -529,6 +529,35 @@ def run_incomplete_reminders() -> int:
 
 
 # ---------------------------------------------------------------------------
+# Reminder before a face enrollment window closes (`face_enrollment_admin.py`)
+# ---------------------------------------------------------------------------
+
+
+async def _send_face_enrollment_reminders(company_id: UUID) -> int:
+    from hrms.core.config.settings import get_settings
+    from hrms.modules.attendance.face_enrollment_admin import remind_company
+
+    async with session_scope(company_id=str(company_id)) as session:
+        return await remind_company(session, get_settings(), company_id)
+
+
+@celery_app.task(  # type: ignore[untyped-decorator]
+    name="attendance.send_face_enrollment_reminders_company",
+    **IDEMPOTENT_TASK_OPTIONS,
+    **COMPANY_TASK_LIMITS,
+)
+def send_face_enrollment_reminders_company(company_id: str) -> int:
+    return run_task(_send_face_enrollment_reminders(UUID(company_id)))
+
+
+@celery_app.task(name="attendance.run_face_enrollment_reminders", **FANOUT_TASK_LIMITS)  # type: ignore[untyped-decorator]
+def run_face_enrollment_reminders() -> int:
+    """Beat-scheduled entrypoint, 10:15 IST every day. Each window is reminded about once."""
+    company_ids = run_task(_list_active_company_ids())
+    return dispatch_per_company(send_face_enrollment_reminders_company, company_ids)
+
+
+# ---------------------------------------------------------------------------
 # Attendance digest emails (`digests.py`)
 # ---------------------------------------------------------------------------
 

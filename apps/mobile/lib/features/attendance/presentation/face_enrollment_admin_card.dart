@@ -14,7 +14,8 @@ import '../domain/face_reject_reasons.dart';
 /// open a one-time self-enrollment window (the employee captures their face in the app), then
 /// approve or reject what they submitted, or revoke an enrolled profile. Shown only to callers
 /// holding `ATTENDANCE.FACE_ENROLLMENT_MANAGE`; the server still enforces scope.
-/// The five captures the employee submits, in the order they take them.
+/// The captures HR reviews, in the order they are taken. Only enrollments submitted when five
+/// photos were taken have the last two; for the rest the API answers 404 and they are skipped.
 const _reviewAngles = [
   (angle: 'front', label: 'Straight on'),
   (angle: 'left', label: 'Turned left'),
@@ -41,6 +42,9 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
   String? _loadError;
   Map<String, dynamic>? _profile;
   Map<String, dynamic>? _window;
+
+  /// The employee used every try: their window is no use to them, so HR is offered a new one.
+  bool _outOfTries = false;
   /// Null while loading; an angle that could not be fetched is left out.
   List<_ReviewPhoto>? _reviewPhotos;
 
@@ -66,7 +70,8 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
       if (mounted) {
         setState(() {
           _profile = profile;
-          _window = window;
+          _outOfTries = window != null && status['attempts_remaining'] == 0;
+          _window = _outOfTries ? null : window;
         });
       }
       if (profile?['status'] == 'PENDING_APPROVAL' && profile?['has_review_photo'] == true) {
@@ -242,7 +247,11 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
       description = '${widget.employeeLabel} can set up face attendance in the mobile app until ${formatDateTime(_window!['expires_at'] as String?, _tz)}. The link closes once they finish.';
       actions = [OutlinedButton(onPressed: _busy ? null : () => _act(() => _repo.cancelFaceEnrollmentWindow(widget.employeeId), 'Face enrollment cancelled.', 'Could not cancel.'), child: const Text('Cancel enrollment'))];
     } else {
-      if (profile?['status'] == 'REJECTED') {
+      if (_outOfTries) {
+        badge = 'No tries left';
+        badgeColor = Colors.orange;
+        description = '${widget.employeeLabel} has used every try for this enrollment. Open it again to give them more.';
+      } else if (profile?['status'] == 'REJECTED') {
         badge = 'Rejected';
         badgeColor = scheme.error;
         final reasonLabel = faceRejectReasonFor(at('review_reason_code'))?.label;

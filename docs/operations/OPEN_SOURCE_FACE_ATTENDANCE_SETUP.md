@@ -98,7 +98,7 @@ Never automatic. Nothing in the code revokes or re-enrolls anyone on a switch.
    FaceSet, and profiles cannot be converted between engines.** Revoking twice does not queue a
    second deletion.
 5. **New enrollment.** HR opens a window (`POST .../enrollment-window`); the employee self-enrolls
-   (consent, 5 captures, liveness on each); HR approves. Verify one punch.
+   (consent, 3 captures, liveness on each); HR approves. Verify one punch.
 6. **Failed or interrupted enrollment.** A rejected/aborted submission leaves no profile and no
    embeddings (compensated at once; tested); the window stays usable until it expires or is cancelled.
    If the process dies mid-enrollment, the crash-reaper queues the orphan after the lease
@@ -146,7 +146,7 @@ Host: 24 logical cores, Python 3.12, OpenCV 4.14, one 512 px portrait, synthetic
   2 model copies -> roughly **+0.3-0.4 GB RAM** for the engine on top of the API, plus the existing
   liveness model per worker. The Celery worker and Beat load **no** model (deletion needs none).
   `docker-compose.prod.yml` sets no memory limits - set them from a staging measurement.
-- A face punch embeds each of 3 frames (verify) and an enrollment 5 captures; divide the rates above
+- A face punch embeds each of 3 frames (verify) and an enrollment 3 captures; divide the rates above
   accordingly. Real 1280 px phone photos, the target VPS CPU, HTTP/TLS and database time are **not
   measured** - no employee-count capacity claim is made.
 

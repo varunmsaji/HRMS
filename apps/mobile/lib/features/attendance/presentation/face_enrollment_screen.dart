@@ -32,7 +32,7 @@ enum _Stage { consent, capturing, review, submitting, confirming }
 /// if the camera plugin or its preview mirroring changes.
 const _screenDxForPositiveYaw = -1;
 
-/// One-time guided face enrollment inside an HR-opened window: tips + consent -> five auto-captured
+/// One-time guided face enrollment inside an HR-opened window: tips + consent -> three auto-captured
 /// photos (live camera + on-device face detection) -> review (any photo can be retaken on its own)
 /// -> submit for HR approval. Pops with `true` once submitted.
 class FaceEnrollmentScreen extends ConsumerStatefulWidget {
@@ -82,7 +82,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   CameraDescription? _cameraDescription;
 
   /// Pose only (cheapest). The front photo uses [_eyesDetector], which also reports whether the
-  /// eyes are open; the turned and tilted photos never need that.
+  /// eyes are open; the turned photos never need that.
   FaceDetector? _detector;
   FaceDetector? _eyesDetector;
 
@@ -248,7 +248,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
   /// app tries the camera again (and only then: a permission prompt also pauses the app).
   bool _openedSettings = false;
 
-  /// Starts the full five-step run, or retakes just [retake] (keeping the other photos).
+  /// Starts the full three-step run, or retakes just [retake] (keeping the other photos).
   Future<void> _beginCapture({String? retake}) async {
     _cancelHold();
     _endCaptureMoment();
@@ -512,7 +512,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
 
   void _startHold() {
     if (_hold.isAnimating || _capturing) return;
-    // Short for the turned/tilted poses (they are hard to hold), a bit longer for the front shot.
+    // Short for the turned poses (they are hard to hold), a bit longer for the front shot.
     _hold.duration = Duration(seconds: _tracker.current.angle == 'front' ? 3 : 2);
     _hold.forward(from: 0);
   }
@@ -861,7 +861,7 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
         Text('Register your face', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Text(
-          'It takes about 30 seconds. Five photos are taken for you, one after another — you only need to follow the on-screen steps.',
+          'It takes about 30 seconds. Three photos are taken for you, one after another — you only need to follow the on-screen steps.',
           style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         ),
         if (expires != null && expires.isAfter(DateTime.now())) ...[
@@ -938,13 +938,8 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
     final angle = _tracker.current.angle;
     final sign = _tracker.requiredSign;
     if (angle == 'left' || angle == 'right') {
-      if (sign == null) return const FaceDirectionCue(either: Axis.horizontal);
+      if (sign == null) return const FaceDirectionCue();
       return FaceDirectionCue(dx: (sign * _screenDxForPositiveYaw).round());
-    }
-    if (angle == 'up' || angle == 'down') {
-      if (sign == null) return const FaceDirectionCue(either: Axis.vertical);
-      // Positive pitch = looking up = up on screen.
-      return FaceDirectionCue(dy: sign > 0 ? -1 : 1);
     }
     return null;
   }
@@ -1145,12 +1140,10 @@ class _FaceEnrollmentScreenState extends ConsumerState<FaceEnrollmentScreen> wit
                             child: cue == null || !_previewReady
                                 ? const SizedBox.shrink(key: ValueKey('no-cue'))
                                 : Align(
-                                    key: ValueKey('cue ${cue.dx} ${cue.dy} ${cue.either}'),
+                                    key: ValueKey('cue ${cue.dx}'),
                                     alignment: switch (cue) {
                                       FaceDirectionCue(dx: < 0) => const Alignment(-0.92, -0.08),
                                       FaceDirectionCue(dx: > 0) => const Alignment(0.92, -0.08),
-                                      FaceDirectionCue(dy: < 0) => const Alignment(0, -0.82),
-                                      FaceDirectionCue(dy: > 0) => const Alignment(0, 0.62),
                                       _ => const Alignment(0, -0.82),
                                     },
                                     child: cue,

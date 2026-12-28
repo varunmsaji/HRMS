@@ -9,7 +9,7 @@ const faceGuideCenterX = 0.5;
 const faceGuideCenterY = 0.46;
 
 /// [heightFraction] is the detected face box's height over the frame's height; [centerX] and
-/// [centerY] are the box centre. Turned and tilted poses shift and shrink the box, so they get
+/// [centerY] are the box centre. Turned poses shift and shrink the box, so they get
 /// more room than the straight-ahead photo ([strict] = true).
 FaceFraming judgeFraming({
   required double centerX,

@@ -26,7 +26,8 @@ interface FaceEnrollmentCardProps {
   employeeLabel: string;
 }
 
-/** The five captures the employee submits, in the order they take them. */
+/** The captures HR reviews, in the order they are taken. Only enrollments submitted when five
+ * photos were taken have the last two; for the rest the API answers 404 and they are skipped. */
 const REVIEW_ANGLES = [
   { angle: "front", label: "Straight on" },
   { angle: "left", label: "Turned left" },
@@ -83,7 +84,9 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
   }, [load]);
 
   const profile = status?.profile ?? null;
-  const openWindowRow = status?.open_window ?? null;
+  // A window with no tries left is no use to the employee; HR opens a new one in its place.
+  const outOfTries = status?.open_window != null && status.attempts_remaining === 0;
+  const openWindowRow = outOfTries ? null : (status?.open_window ?? null);
   const pending = profile?.status === "PENDING_APPROVAL";
 
   useEffect(() => {
@@ -202,18 +205,22 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
     );
   } else if (openWindowRow) {
     badge = <Badge variant="info">Enrollment open</Badge>;
-    const initiatedBy =
-      openWindowRow.opened_by_user_id && openWindowRow.opened_by_user_id === user?.id
-        ? "you"
-        : "HR";
-    description = `Enrollment is currently available for ${employeeLabel} in the mobile app. Initiated ${formatDateTime(openWindowRow.opened_at, tz)} by ${initiatedBy} · expires ${formatDateTime(openWindowRow.expires_at, tz)}. It closes once they finish.`;
+    const initiated = !openWindowRow.opened_by_user_id
+      ? "Opened automatically"
+      : openWindowRow.opened_by_user_id === user?.id
+        ? "Initiated by you"
+        : "Initiated by HR";
+    description = `Enrollment is currently available for ${employeeLabel} in the mobile app. ${initiated} ${formatDateTime(openWindowRow.opened_at, tz)} · expires ${formatDateTime(openWindowRow.expires_at, tz)}. It closes once they finish.`;
     actions = (
       <Button type="button" variant="outline" disabled={busy} onClick={() => void cancelWindow()}>
         Cancel enrollment
       </Button>
     );
   } else {
-    if (profile?.status === "REJECTED") {
+    if (outOfTries) {
+      badge = <Badge variant="warning">No tries left</Badge>;
+      description = `${employeeLabel} has used every try for this enrollment. Initiate enrollment again to give them more.`;
+    } else if (profile?.status === "REJECTED") {
       badge = <Badge variant="danger">Rejected</Badge>;
       const reasonLabel = faceRejectReason(profile.review_reason_code)?.label;
       const note = profile.review_note ? ` ${reasonLabel ? "Note" : "Reason"}: ${profile.review_note}` : "";
