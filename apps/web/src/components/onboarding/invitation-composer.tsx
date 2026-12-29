@@ -53,6 +53,8 @@ function ComposerSession({
   const [templateKey, setTemplateKey] = useState("");
   const [step, setStep] = useState<"template" | "edit">("template");
   const [rendering, setRendering] = useState(false);
+  const [preview, setPreview] = useState<InvitationPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -122,6 +124,24 @@ function ComposerSession({
       );
     } finally {
       setRendering(false);
+    }
+  }
+
+  /** The finished email for the text as it stands now, built by the server exactly as when sending. */
+  async function showPreview() {
+    setPreviewing(true);
+    setFieldError(null);
+    try {
+      setPreview(
+        await apiClient.post<InvitationPreview>(`/onboarding-cases/${caseId}/invitation/preview`, {
+          subject,
+          body,
+        }),
+      );
+    } catch (err) {
+      setFieldError(describeApiError(err));
+    } finally {
+      setPreviewing(false);
     }
   }
 
@@ -241,6 +261,26 @@ function ComposerSession({
                   </p>
                 ) : null}
 
+                {preview ? (
+                  <div className="space-y-2">
+                    <p className="text-sm">
+                      <span className="text-foreground-muted">Subject: </span>
+                      {preview.subject}
+                    </p>
+                    {/* sandbox="" - no scripts, forms or navigation; the link in it is inert anyway */}
+                    <iframe
+                      title="Email preview"
+                      sandbox=""
+                      srcDoc={preview.html_body}
+                      className="h-[60vh] w-full rounded-md border border-border bg-white"
+                    />
+                    <p className="text-xs text-foreground-muted">
+                      This is the email the candidate will receive. The link here is not active; their
+                      personal link is created when you send.
+                    </p>
+                  </div>
+                ) : (
+                <>
                 <FormField id="invitationSubject" label="Subject" required>
                   <Input
                     value={subject}
@@ -251,7 +291,7 @@ function ComposerSession({
                 <div className="space-y-1.5">
                   <label htmlFor="invitationBody" className="text-sm font-medium">Message</label>
                   <div className="overflow-hidden rounded-md border border-border bg-surface focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/20">
-                    {/* The sent email opens with this logo above the greeting (added by the server). */}
+                    {/* The server adds this logo and the employer details around the message. */}
                     <div className="border-b border-border bg-white px-3 py-2.5">
                       {/* eslint-disable-next-line @next/next/no-img-element -- mirrors the email's own <img> */}
                       <img
@@ -272,11 +312,13 @@ function ComposerSession({
                     />
                   </div>
                   <p className="text-xs text-foreground-muted">
-                    This is the email as the candidate will see it, with the Krewoxa logo above the
-                    greeting. Keep {"{{onboarding_url}}"} where the secure link should go; it is replaced
+                    Krewoxa adds its logo, the joining details and your company details around this
+                    message. Use Preview to see the finished email. Keep {"{{onboarding_url}}"} where the secure link should go; it is replaced
                     with their personal link when you send.
                   </p>
                 </div>
+                </>
+                )}
                 {fieldError ? <p role="alert" className="text-sm text-destructive">{fieldError}</p> : null}
                 {sendError ? <p role="alert" className="text-sm text-destructive">{sendError}</p> : null}
               </>
@@ -294,12 +336,21 @@ function ComposerSession({
             </Button>
           ) : (
             <>
-              {templates.length > 1 ? (
+              {preview ? (
+                <Button type="button" variant="outline" onClick={() => setPreview(null)} disabled={sending}>
+                  Edit message
+                </Button>
+              ) : (
+                <Button type="button" variant="outline" onClick={() => void showPreview()} disabled={sending || previewing || rendering || !compose}>
+                  {previewing ? "Preparing…" : "Preview"}
+                </Button>
+              )}
+              {templates.length > 1 && !preview ? (
                 <Button type="button" variant="outline" onClick={() => setStep("template")} disabled={sending}>
                   Back
                 </Button>
               ) : null}
-              <Button type="button" onClick={() => void handleSend()} disabled={sending || rendering || !compose?.invitable}>
+              <Button type="button" onClick={() => void handleSend()} disabled={sending || rendering || previewing || !compose?.invitable}>
                 {sending ? "Queuing…" : "Send invitation"}
               </Button>
             </>
