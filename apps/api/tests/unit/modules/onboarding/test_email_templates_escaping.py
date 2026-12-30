@@ -109,6 +109,18 @@ def test_activated_without_invite_points_at_sign_in() -> None:
     assert "accept-invite" not in text_body
 
 
+def test_activated_without_login_promises_a_link_instead_of_a_sign_in() -> None:
+    _, html_body, text_body = build_activated_email(
+        candidate_first_name="Asha",
+        company_name="Acme",
+        employee_code="EMP-0007",
+        login=LoginDetails(email="asha@example.com", company_code="ACME", employee_code="EMP-0007"),
+    )
+    for body in (html_body, text_body):
+        assert "HR will send you a link to set your password" in body
+        assert "existing password" not in body and "asha@example.com" not in body
+
+
 def test_account_invite_login_details_are_escaped() -> None:
     _, html_body, text_body = build_account_invite_email(
         first_name="Asha",

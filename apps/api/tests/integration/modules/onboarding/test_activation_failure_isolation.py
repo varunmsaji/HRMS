@@ -49,6 +49,13 @@ async def test_db_failure_in_invite_auto_issue_does_not_undo_activation(
         # with the fix, only the savepoint).
         await self._session.execute(text("SELECT * FROM no_such_table_auto_issue"))
 
+    sent: list[dict[str, Any]] = []
+
+    class _Recorder:
+        async def send(self, **kwargs: Any) -> None:
+            sent.append(kwargs)
+
+    monkeypatch.setattr(onboarding_service, "get_email_sender", lambda _settings: _Recorder())
     monkeypatch.setattr(AccountInviteService, "issue_for_employee", _aborting_issue)
     headers, company_id, user_id = await _register_tenant(client)
     try:
@@ -68,6 +75,10 @@ async def test_db_failure_in_invite_auto_issue_does_not_undo_activation(
         assert failed["employee_id"] == response.json()["data"]["employee_id"]
         assert failed["error_category"] == "db_error"
         assert "Traceback" in failed["exception"]
+        # There is no account to sign in to, so the welcome email must not suggest there is.
+        (welcome,) = [m for m in sent if m["subject"].startswith("Welcome to")]
+        assert "HR will send you a link to set your password" in welcome["text_body"]
+        assert "existing password" not in welcome["text_body"]
     finally:
         await _full_teardown(company_id=company_id, user_id=user_id)
 
