@@ -2507,11 +2507,13 @@ class AttendancePeriodSummaryRepository:
         period_start: date,
         period_end: date,
         employee_ids: frozenset[UUID],
-    ) -> list[AttendancePeriodSummary]:
+    ) -> list[tuple[AttendancePeriodSummary, UUID]]:
         """The frozen summaries of the employees whose `CLOSED` period covers exactly
-        `[period_start, period_end]` (R-B03): the figures Payroll will read, never recomputed."""
+        `[period_start, period_end]` (R-B03), each with its period's legal entity: the figures
+        Payroll will read, never recomputed. An employee who moved between legal entities in the
+        month has one per closed entity."""
         stmt = (
-            select(AttendancePeriodSummary)
+            select(AttendancePeriodSummary, AttendancePeriod.legal_entity_id)
             .join(
                 AttendancePeriod,
                 AttendancePeriod.id == AttendancePeriodSummary.attendance_period_id,
@@ -2525,7 +2527,7 @@ class AttendancePeriodSummaryRepository:
                 AttendancePeriod.period_end == period_end,
             )
         )
-        return list((await session.execute(stmt)).scalars().all())
+        return [(row, entity) for row, entity in (await session.execute(stmt)).all()]
 
     async def list_for_period(
         self, session: AsyncSession, *, company_id: UUID, attendance_period_id: UUID

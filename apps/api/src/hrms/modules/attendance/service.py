@@ -7707,6 +7707,35 @@ def _aggregate_to_read(
     )
 
 
+def _combine_summaries(
+    parts: list[AttendancePeriodSummaryRead], *, not_employed_days: Decimal, frozen: bool
+) -> AttendancePeriodSummaryRead:
+    """One employee's month from the summaries of each legal entity that owned part of it. Every
+    figure is a count over that entity's own dates, so they add up - except `not_employed_days`,
+    where each entity counts the other's dates too. A figure missing from any part stays missing."""
+
+    def total(values: list[Any]) -> Any:
+        if any(v is None for v in values):
+            return None
+        if isinstance(values[0], str):
+            return str(sum((Decimal(v) for v in values), Decimal("0.00")))
+        return sum(values)
+
+    kept = {"employee_id", "not_employed_days", "generated_at", "frozen"}
+    return parts[0].model_copy(
+        update={
+            **{
+                name: total([getattr(p, name) for p in parts])
+                for name in AttendancePeriodSummaryRead.model_fields
+                if name not in kept
+            },
+            "not_employed_days": str(not_employed_days),
+            "generated_at": max(p.generated_at for p in parts),
+            "frozen": frozen,
+        }
+    )
+
+
 class AttendancePeriodService:
     """Period lifecycle (`OPEN` -> `CLOSED`), finalization validation, and the payroll-facing
     `AttendancePeriodSummary` snapshot. `CLOSED` *is* locked — closing a period is what actually
@@ -8612,8 +8641,11 @@ class AttendancePeriodService:
         For an employee whose `CLOSED` period covers exactly this month the frozen
         `AttendancePeriodSummary` is returned unchanged (what Payroll reads). For everyone else the
         same `_aggregate_day_rows` that `get_summary` and `finalize` use runs on their stored day
-        rows, so a screen never keeps a second month calculation. Only the employees the caller's
-        data scope allows are returned; the rest are dropped without comment."""
+        rows, so a screen never keeps a second month calculation. An employee who moved between
+        legal entities in the month gets one row covering all of it: the frozen figures of each
+        closed entity plus the live figures of the dates an open one owns (`frozen` is then
+        false). Only the employees the caller's data scope allows are returned; the rest are
+        dropped without comment."""
         visible_ids = await _resolve_visible_employee_ids(
             self._session, company_id, scope, caller_employee_id
         )
@@ -8631,8 +8663,39 @@ class AttendancePeriodService:
             period_end=month_end,
             employee_ids=wanted,
         )
-        summaries = [attendance_period_summary_to_read(r, frozen=True) for r in frozen_rows]
-        remaining = wanted - {r.employee_id for r in frozen_rows}
+        frozen_by_employee: dict[UUID, dict[UUID, AttendancePeriodSummaryRead]] = {}
+        for row, entity_id in frozen_rows:
+            frozen_by_employee.setdefault(row.employee_id, {})[entity_id] = (
+                attendance_period_summary_to_read(row, frozen=True)
+            )
+        # Which entity owns each date, for the employees whose month belongs to several.
+        owners: dict[UUID, dict[date, UUID | None]] = {}
+        if frozen_by_employee:
+            from hrms.modules.employee.service import EmploymentService
+
+            spans_by_employee: dict[UUID, list[_EntitySpan]] = {}
+            for employee_id, entity_id, joined, left in await EmploymentService(
+                self._session
+            ).list_legal_entity_spans(company_id):
+                if employee_id in frozen_by_employee:
+                    spans_by_employee.setdefault(employee_id, []).append((entity_id, joined, left))
+            dates = [month_start + timedelta(days=i) for i in range(month_end.day)]
+            for employee_id, spans in spans_by_employee.items():
+                by_date = {d: _owning_legal_entity(spans, d) for d in dates}
+                closed = frozen_by_employee[employee_id]
+                if not set(closed) <= set(by_date.values()):
+                    # The employment's legal entity was corrected after the close: a closed entity
+                    # no longer owns any date here, so nothing says which days its figures cover.
+                    # They stand alone, because adding live days could count some twice.
+                    by_date = dict.fromkeys(dates, next(iter(closed)))
+                if len({*by_date.values(), *closed}) > 1:
+                    owners[employee_id] = by_date
+        summaries = [
+            next(iter(by_entity.values()))
+            for employee_id, by_entity in frozen_by_employee.items()
+            if employee_id not in owners
+        ]
+        remaining = (wanted - set(frozen_by_employee)) | set(owners)
         if remaining:
             day_rows = await self._day_repo.list_filtered(
                 self._session,
@@ -8644,10 +8707,37 @@ class AttendancePeriodService:
                 status=None,
             )
             now_str = _format_timestamp(datetime.now(UTC)) or ""
-            summaries.extend(
-                _aggregate_to_read(employee_id, agg, now_str)
-                for employee_id, agg in self._aggregate_day_rows(day_rows).items()
-            )
+            live = {
+                employee_id: _aggregate_to_read(employee_id, agg, now_str)
+                for employee_id, agg in self._aggregate_day_rows(
+                    [
+                        r
+                        for r in day_rows
+                        if r.employee_id not in owners
+                        or owners[r.employee_id].get(r.attendance_date)
+                        not in frozen_by_employee[r.employee_id]
+                    ]
+                ).items()
+            }
+            for employee_id, by_date in owners.items():
+                closed = frozen_by_employee[employee_id]
+                open_part = live.pop(employee_id, None)
+                closed_dates = sum(entity in closed for entity in by_date.values())
+                payable = [p.payable_days for p in closed.values()]
+                not_employed = max(
+                    Decimal(closed_dates) - sum((Decimal(p or 0) for p in payable), Decimal(0)),
+                    Decimal("0.00"),
+                )
+                if open_part is not None:
+                    not_employed += Decimal(open_part.not_employed_days or 0)
+                summaries.append(
+                    _combine_summaries(
+                        [*closed.values(), *([open_part] if open_part else [])],
+                        not_employed_days=not_employed.quantize(Decimal("0.01")),
+                        frozen=closed_dates == len(by_date),
+                    )
+                )
+            summaries.extend(live.values())
         return AttendanceMonthSummaryRead(month=month, summaries=summaries)
 
     # -- payroll seams (payroll plan Phase 5.2) ---------------------------------------

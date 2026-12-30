@@ -71,6 +71,60 @@ async def _seed_two(ctx: dict[str, Any], a: str, b: str) -> None:
     )  # fmt: skip
 
 
+async def _close_month(
+    company_id: UUID, legal_entity_id: str, employee_id: str, **days: int
+) -> None:
+    """A CLOSED period for MONTH in one legal entity, with one employee's frozen summary."""
+    figures = dict.fromkeys(
+        (
+            "present_days", "absent_days", "leave_days", "holiday_days", "weekly_off_days",
+            "half_days", "lop_days", "on_duty_days", "incomplete_days", "not_employed_days",
+            "unpaid_off_days", "paid_days", "payable_days", "ot_minutes_normal",
+            "ot_minutes_weekly_off", "ot_minutes_holiday", "ot_minutes_night",
+            "comp_off_minutes_earned", "late_count", "worked_minutes_total",
+        ),
+        0,
+    )  # fmt: skip
+    figures.update(days)
+    now, period_id = datetime.now(UTC), uuid4()
+    async with get_session_factory()() as session:
+        await set_rls_company_id(session, str(company_id))
+        await session.execute(
+            text(
+                "INSERT INTO attendance_period (id, company_id, legal_entity_id, period_start, "
+                "period_end, label, status, opened_at, closed_at, version, created_at, "
+                "updated_at) VALUES (:id, :cid, :le, :s, :e, 'closed', 'CLOSED', :now, :now, "
+                "1, :now, :now)"
+            ),
+            {
+                "id": period_id,
+                "cid": str(company_id),
+                "le": legal_entity_id,
+                "s": START,
+                "e": END,
+                "now": now,
+            },
+        )
+        columns = ", ".join(figures)
+        values = ", ".join(f":{name}" for name in figures)
+        await session.execute(
+            text(
+                "INSERT INTO attendance_period_summary (id, company_id, attendance_period_id, "
+                f"employee_id, {columns}, generated_at, created_at, updated_at) "
+                f"VALUES (:id, :cid, :pid, :eid, {values}, :now, :now, :now)"
+            ),
+            {
+                **figures,
+                "id": uuid4(),
+                "cid": str(company_id),
+                "pid": period_id,
+                "eid": UUID(employee_id),
+                "now": now,
+            },
+        )
+        await session.commit()
+
+
 async def test_live_month_matches_the_open_period_summary(
     client: AsyncClient, seeded_plan_catalogue: None
 ) -> None:
@@ -126,48 +180,12 @@ async def test_closed_month_returns_the_frozen_summary(
     try:
         a = await _emp(client, ctx, "A")
         await _seed_two(ctx, a, await _emp(client, ctx, "B"))
-        factory = get_session_factory()
-        async with factory() as session:
-            await set_rls_company_id(session, str(company_id))
-            period_id = uuid4()
-            now = datetime.now(UTC)
-            await session.execute(
-                text(
-                    "INSERT INTO attendance_period (id, company_id, legal_entity_id, period_start, "
-                    "period_end, label, status, opened_at, closed_at, version, created_at, "
-                    "updated_at) VALUES (:id, :cid, :le, :s, :e, 'closed', 'CLOSED', :now, :now, "
-                    "1, :now, :now)"
-                ),
-                {
-                    "id": period_id,
-                    "cid": str(company_id),
-                    "le": ctx["le"],
-                    "s": START,
-                    "e": END,
-                    "now": now,
-                },
-            )
-            # Deliberately unlike what the day rows add up to: the frozen row must win.
-            await session.execute(
-                text(
-                    "INSERT INTO attendance_period_summary (id, company_id, attendance_period_id, "
-                    "employee_id, present_days, absent_days, leave_days, holiday_days, "
-                    "weekly_off_days, half_days, lop_days, on_duty_days, incomplete_days, "
-                    "not_employed_days, unpaid_off_days, paid_days, payable_days, "
-                    "ot_minutes_normal, ot_minutes_weekly_off, ot_minutes_holiday, "
-                    "ot_minutes_night, comp_off_minutes_earned, late_count, worked_minutes_total, "
-                    "generated_at, created_at, updated_at) VALUES (:id, :cid, :pid, :eid, 21, 1, "
-                    "2, 4, 2, 0, 1, 0, 0, 0, 0, 26, 27, 0, 0, 0, 0, 0, 0, 0, :now, :now, :now)"
-                ),
-                {
-                    "id": uuid4(),
-                    "cid": str(company_id),
-                    "pid": period_id,
-                    "eid": UUID(a),
-                    "now": now,
-                },
-            )
-            await session.commit()
+        # Deliberately unlike what the day rows add up to: the frozen row must win.
+        await _close_month(
+            company_id, ctx["le"], a,
+            present_days=21, absent_days=1, leave_days=2, holiday_days=4, weekly_off_days=2,
+            lop_days=1, paid_days=26, payable_days=27,
+        )  # fmt: skip
 
         r = await client.get(URL, headers=headers, params={"month": MONTH, "employee_id": a})
         assert r.status_code == 200, r.text
@@ -175,6 +193,103 @@ async def test_closed_month_returns_the_frozen_summary(
         assert row["frozen"] is True
         assert Decimal(row["present_days"]) == Decimal("21")
         assert Decimal(row["paid_days"]) == Decimal("26")
+    finally:
+        await _cleanup_attendance_period(company_id=company_id)
+        await _cleanup_attendance_day(company_id=company_id)
+
+
+async def test_a_move_between_legal_entities_shows_the_whole_month(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """Entity 1 employs A until the 10th, entity 2 from the 11th; each closes its own period."""
+    ctx = await _setup(client)
+    headers, company_id = ctx["headers"], ctx["company_id"]
+    try:
+        a = await _emp(client, ctx, "A")
+        second = await client.post("/v1/legal-entities", headers=headers, json={"name": "Second"})
+        async with get_session_factory()() as session:
+            await set_rls_company_id(session, str(company_id))
+            await session.execute(
+                text(
+                    "UPDATE employment SET last_working_day = '2026-09-10', status = 'TERMINATED' "
+                    "WHERE employee_id = :eid"
+                ),
+                {"eid": UUID(a)},
+            )
+            await session.commit()
+        entity_2 = second.json()["data"]["id"]
+        moved = await client.post(
+            f"/v1/employees/{a}/employments",
+            headers=headers,
+            json={"legal_entity_id": entity_2, "joining_date": "2026-09-11"},
+        )
+        assert moved.status_code == 201, moved.text
+        full = {"paid_day_fraction": Decimal("1"), "lop_fraction": Decimal("0")}
+        # The first day belongs to the closed entity and must not be counted twice.
+        for day in (10, 11, 12):
+            await _add_day(company_id, a, date(2026, 9, day), "PRESENT", **full)
+
+        async def month() -> dict[str, Any]:
+            r = await client.get(URL, headers=headers, params={"month": MONTH, "employee_id": a})
+            assert r.status_code == 200, r.text
+            (row,) = r.json()["data"]["summaries"]
+            return dict(row)
+
+        await _close_month(
+            company_id, ctx["le"], a,
+            present_days=9, absent_days=1, lop_days=1, paid_days=9, payable_days=10,
+            not_employed_days=20, late_count=2,
+        )  # fmt: skip
+        row = await month()
+        assert row["frozen"] is False  # entity 2 is still open
+        assert Decimal(row["present_days"]) == 11
+        assert Decimal(row["paid_days"]) == 11
+        assert Decimal(row["payable_days"]) == 12
+        assert Decimal(row["lop_days"]) == 1
+        assert Decimal(row["not_employed_days"]) == 0
+        assert row["late_count"] == 2
+
+        await _close_month(
+            company_id, entity_2, a,
+            present_days=18, leave_days=2, paid_days=20, payable_days=20, not_employed_days=10,
+            late_count=1,
+        )  # fmt: skip
+        row = await month()
+        assert row["frozen"] is True
+        assert Decimal(row["present_days"]) == 27
+        assert Decimal(row["payable_days"]) == 30
+        assert Decimal(row["not_employed_days"]) == 0
+        assert row["late_count"] == 3
+    finally:
+        await _cleanup_attendance_period(company_id=company_id)
+        await _cleanup_attendance_day(company_id=company_id)
+
+
+async def test_correcting_the_legal_entity_after_the_close_counts_no_day_twice(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    ctx = await _setup(client)
+    headers, company_id = ctx["headers"], ctx["company_id"]
+    try:
+        a = await _emp(client, ctx, "A")
+        await _add_day(
+            company_id, a, date(2026, 9, 10), "PRESENT",
+            paid_day_fraction=Decimal("1"), lop_fraction=Decimal("0"),
+        )  # fmt: skip
+        await _close_month(company_id, ctx["le"], a, present_days=22, paid_days=30, payable_days=30)
+        second = await client.post("/v1/legal-entities", headers=headers, json={"name": "Second"})
+        async with get_session_factory()() as session:
+            await set_rls_company_id(session, str(company_id))
+            await session.execute(
+                text("UPDATE employment SET legal_entity_id = :le WHERE employee_id = :eid"),
+                {"le": UUID(second.json()["data"]["id"]), "eid": UUID(a)},
+            )
+            await session.commit()
+        r = await client.get(URL, headers=headers, params={"month": MONTH, "employee_id": a})
+        (row,) = r.json()["data"]["summaries"]
+        assert row["frozen"] is True
+        assert Decimal(row["present_days"]) == 22
+        assert Decimal(row["payable_days"]) == 30
     finally:
         await _cleanup_attendance_period(company_id=company_id)
         await _cleanup_attendance_day(company_id=company_id)
