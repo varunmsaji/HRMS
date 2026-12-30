@@ -97,7 +97,8 @@ describe("FaceEnrollmentRoster", () => {
     serve([entry("1", { enrollment_state: "PENDING_APPROVAL", submitted_at: "2026-12-27T06:30:00Z" })]);
     render(<FaceEnrollmentRoster view="PENDING_APPROVAL" timezone="Asia/Kolkata" />);
     expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
-    expect(screen.getByText(/^Photos sent 27 Dec 2026/)).toBeInTheDocument();
+    // The day and month follow the viewer's locale.
+    expect(screen.getByText(/^Photos sent (27 Dec|Dec 27,) 2026, 12:00 pm IST$/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review photos of Person 1" })).toHaveAttribute(
       "href",
       "/app/employees/1?tab=attendance",
