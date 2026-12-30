@@ -167,8 +167,9 @@ async def confirmers_by_employee(
 
 async def pending_reviewers(
     session: AsyncSession, company_id: UUID, flow: Any, rows: list[Any]
-) -> dict[UUID, list[UUID]]:
-    """request id -> the people who can act on it now, for a whole batch of requests.
+) -> tuple[dict[UUID, list[UUID]], dict[UUID, UUID]]:
+    """request id -> the people who can act on it now, for a whole batch of requests; and, for
+    each request stuck because its approver has no login, that approver.
 
     The same answer `notification.approvals._stage_reviewers` gives one request at a time, in a
     fixed number of queries however many requests there are (that function costs several queries
@@ -176,35 +177,39 @@ async def pending_reviewers(
 
     * the MANAGER stage's resolved approver, or the HOD stage's resolved department head, when that
       person has a login;
-    * otherwise (the HR stage, or a reviewer with no login) the holders of the flow's approve
-      permission who can act on that employee: a company-wide grant, or HR whose grant was narrowed
-      to assigned branches and who covers the employee's current branch.
+    * otherwise the holders of the flow's approve permission (the HR stage) or of its unblock
+      permission (a reviewer with no login) who can act on that employee - or on the reviewer,
+      when the way forward is to invite them: a company-wide grant, or HR whose grant was narrowed
+      to assigned branches and who covers that person's current branch.
 
     `test_pending_reviewers_match_the_per_request_helper` proves the two agree."""
-    snapshot_of: dict[UUID, UUID | None] = {}
-    for row in rows:
-        snapshot: UUID | None = None
-        if row.approval_stage == "MANAGER":
-            snapshot = row.resolved_approver_manager_id
-        elif row.approval_stage == "HOD" and flow.has_hod:
-            snapshot = row.resolved_department_head_id
-        snapshot_of[row.id] = snapshot
+    from hrms.modules.notification.approvals import named_approver
+
+    snapshot_of = {row.id: named_approver(flow, row) for row in rows}
     logins = await login_ids(session, company_id, {s for s in snapshot_of.values() if s})
     out: dict[UUID, list[UUID]] = {}
-    fallback: dict[UUID, UUID] = {}  # request id -> employee id
+    fallback: dict[
+        str, dict[UUID, UUID]
+    ] = {}  # permission -> request id -> whom it takes access to
+    blocked: dict[UUID, UUID] = {}
     for row in rows:
         snapshot = snapshot_of[row.id]
         if snapshot is not None and snapshot in logins:
             out[row.id] = [logins[snapshot]]
-        else:
-            fallback[row.id] = row.employee_id
-    if fallback:
+            continue
+        if snapshot is not None:
+            blocked[row.id] = snapshot
+        permission = flow.approve_permission if snapshot is None else flow.unblock_permission
+        fallback.setdefault(permission, {})[row.id] = (
+            snapshot if snapshot is not None and flow.unblock_is_invite else row.employee_id
+        )
+    for permission, requests in fallback.items():
         from hrms.modules.notification.producer import permission_holder_user_ids
 
-        holders = await permission_holder_user_ids(session, company_id, flow.approve_permission)
+        holders = await permission_holder_user_ids(session, company_id, permission)
         covered = await confirmers_by_employee(
-            session, company_id, set(fallback.values()), holders, flow.approve_permission
+            session, company_id, set(requests.values()), holders, permission
         )
-        for request_id, employee_id in fallback.items():
+        for request_id, employee_id in requests.items():
             out[request_id] = [u for u in holders if u in covered[employee_id]]
-    return out
+    return out, blocked

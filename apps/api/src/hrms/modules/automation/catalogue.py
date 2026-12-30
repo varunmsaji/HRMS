@@ -480,7 +480,7 @@ class PendingApprovalTemplate(AutomationTemplate):
         employee_ids = {row.employee_id for row in rows}
         requesters = await login_ids(session, company_id, employee_ids)
         names = await display_names(session, company_id, employee_ids)
-        reviewers_of = await pending_reviewers(session, company_id, flow, list(rows))
+        reviewers_of, blocked = await pending_reviewers(session, company_id, flow, list(rows))
         period = _week(business_date)
         subjects: list[Subject] = []
         for row in rows:
@@ -491,6 +491,8 @@ class PendingApprovalTemplate(AutomationTemplate):
                 "flow": key,
                 "summary": f"{name}: {flow.describe(row)}",
                 "waiting_days": max(waiting_days, params.min_age_days),
+                "blocked": row.id in blocked,
+                "link": flow.link(row.id, blocked.get(row.id)),
             }
             # One subject per reviewer, so each person is reminded at most once a week for a
             # request and a reviewer who is reassigned part-way through the week is still
@@ -518,11 +520,18 @@ class PendingApprovalTemplate(AutomationTemplate):
     def build_message(self, subject: Subject, params: TemplateParams) -> Message:
         flow = _FLOWS[subject.facts["flow"]][0]
         days = subject.facts["waiting_days"]
+        blocked = subject.facts["blocked"]
+        action_url, action_label = subject.facts["link"]
         return Message(
-            title=f"{flow.noun[0].upper()}{flow.noun[1:]} still awaiting your approval",
-            body=f"{subject.facts['summary']}. Waiting {days} day{'s' if days != 1 else ''}.",
-            action_url=f"{flow.path}/{subject.subject_id}",
-            action_label="Review",
+            title=(
+                flow.blocked_title
+                if blocked
+                else f"{flow.noun[0].upper()}{flow.noun[1:]} still awaiting your approval"
+            ),
+            body=f"{subject.facts['summary']}. Waiting {days} day{'s' if days != 1 else ''}."
+            + (f" {flow.unblock_hint}" if blocked else ""),
+            action_url=action_url,
+            action_label=action_label,
             entity_type=flow.entity_type,
             entity_id=subject.subject_id,
         )

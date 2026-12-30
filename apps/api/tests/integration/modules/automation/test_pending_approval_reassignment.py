@@ -169,6 +169,19 @@ async def test_an_approver_without_a_login_falls_back_to_hr_and_a_lapsed_one_is_
     await _tick(world, app_as_runtime_role)
     # The company administrator holds the approve permission company-wide: the HR fallback.
     assert await _told(admin_engine, world, request) == {world.admin_user_id: 1}
+    # They cannot approve it themselves, so the reminder leads to the person to invite.
+    async with admin_engine.connect() as conn:
+        sent = (
+            await conn.execute(
+                text(
+                    "SELECT title, action_url FROM notification "
+                    "WHERE entity_id = :r AND recipient_user_id = :u"
+                ),
+                {"r": request, "u": world.admin_user_id},
+            )
+        ).one()
+    assert sent.title.endswith("can't be approved yet")
+    assert sent.action_url == f"/app/employees/{nologin_emp}"
     # An approver whose membership lapsed is no longer an active member: nothing is sent to them.
     await _reassign(admin_engine, request, lapsed_emp)
     async with admin_engine.begin() as conn:
@@ -227,6 +240,9 @@ async def test_pending_reviewers_match_the_per_request_helper(
     await s.scoped_user(world, ["ATTENDANCE.REGULARIZATION_APPROVE"])  # company-wide approver
     a_emp, _ = await _approver(admin_engine, world, "Ann Approver")
     nologin, _ = await _approver(admin_engine, world, "Nina Nologin", login=False)
+    # The stuck requests need someone who can invite Nina, who sits at another branch than most.
+    ninas_branch = await place_at_one_branch(world.company_id, [nologin])
+    await s.hr_admin_user(admin_engine, world, branch_ids=(ninas_branch,))
     for i, employee in enumerate(people):  # manager stage (login / no login), and HR stage
         kind = i % 3
         await s.add_regularization(
@@ -241,8 +257,14 @@ async def test_pending_reviewers_match_the_per_request_helper(
                 REGULARIZATION_FLOW.table, "submitted_at",
             )  # fmt: skip
             assert len(rows) == 18
-            batched = await pending_reviewers(session, world.company_id, REGULARIZATION_FLOW, rows)
+            batched, blocked = await pending_reviewers(
+                session, world.company_id, REGULARIZATION_FLOW, rows
+            )
             for row in rows:
+                stuck = (
+                    row.approval_stage == "MANAGER" and row.resolved_approver_manager_id == nologin
+                )
+                assert blocked.get(row.id) == (nologin if stuck else None)
                 single = await _stage_reviewers(session, REGULARIZATION_FLOW, world.company_id, row)
                 assert set(batched[row.id]) == set(single), (row.id, row.approval_stage)
             assert any(len(v) > 1 for v in batched.values())  # the HR fallback really was exercised

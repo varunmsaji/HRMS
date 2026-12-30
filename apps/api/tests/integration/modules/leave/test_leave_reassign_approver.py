@@ -76,7 +76,7 @@ async def _scene(client: AsyncClient) -> dict[str, Any]:
     manager, manager_headers, manager_user = await _approver(
         client, headers, company_id, legal_entity_id, "Manoj"
     )
-    replacement, replacement_headers, _ = await _approver(
+    replacement, replacement_headers, replacement_user = await _approver(
         client, headers, company_id, legal_entity_id, "Rita"
     )
     await _give_employee_a_manager(
@@ -86,7 +86,7 @@ async def _scene(client: AsyncClient) -> dict[str, Any]:
         manager_employee_id=manager["id"],
         legal_entity_id=legal_entity_id,
     )
-    hr_headers, _ = await _create_permission_scoped_user(
+    hr_headers, hr_user = await _create_permission_scoped_user(
         company_id=company_id, permission_codes=[LEAVE_APPLICATION_REASSIGN], data_scope="COMPANY"
     )
     submitted = await _submit(
@@ -110,7 +110,9 @@ async def _scene(client: AsyncClient) -> dict[str, Any]:
         "manager_user": manager_user,
         "replacement": replacement,
         "replacement_headers": replacement_headers,
+        "replacement_user": replacement_user,
         "hr_headers": hr_headers,
+        "hr_user": hr_user,
         "application": application,
     }
 
@@ -420,5 +422,95 @@ async def test_reassignment_writes_a_structured_audit_entry_without_free_text(
         dumped = f"{before} {after}"
         assert "Manager exited" not in dumped
         assert _SECRET not in dumped
+    finally:
+        await _finish(scene)
+
+
+async def _set_membership(company_id: UUID, user_id: UUID, status: str) -> None:
+    async with get_session_factory()() as session:
+        await set_rls_company_id(session, str(company_id))
+        await session.execute(
+            text("UPDATE user_company SET status = :s WHERE user_id = :u"),
+            {"s": status, "u": user_id},
+        )
+        await session.commit()
+
+
+async def _alerts(company_id: UUID, user_id: UUID, *, unread_only: bool = False) -> list[Any]:
+    async with get_session_factory()() as session:
+        await set_rls_company_id(session, str(company_id))
+        rows = await session.execute(
+            text(
+                "SELECT title, body FROM notification WHERE company_id = :c "
+                "AND recipient_user_id = :u AND (NOT :unread OR read_at IS NULL) "
+                "ORDER BY created_at"
+            ),
+            {"c": company_id, "u": user_id, "unread": unread_only},
+        )
+        return list(rows.all())
+
+
+async def test_a_request_handed_back_alerts_the_first_approver_again(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    scene = await _scene(client)
+    try:
+        company_id, manager_user = scene["company_id"], scene["manager_user"]
+        replacement_user = scene["replacement_user"]
+        assert len(await _alerts(company_id, manager_user)) == 1
+
+        await _set_membership(company_id, manager_user, "INACTIVE")
+        first = await _reassign(
+            client, scene["hr_headers"], scene["application"], scene["replacement"]["id"]
+        )
+        assert first.status_code == 200, first.text
+        assert len(await _alerts(company_id, replacement_user, unread_only=True)) == 1
+        assert await _alerts(company_id, manager_user, unread_only=True) == []
+
+        await _set_membership(company_id, manager_user, "ACTIVE")
+        await _set_membership(company_id, replacement_user, "INACTIVE")
+        back = await _reassign(
+            client, scene["hr_headers"], first.json()["data"], scene["manager"]["id"]
+        )
+        assert back.status_code == 200, back.text
+        assert len(await _alerts(company_id, manager_user, unread_only=True)) == 1
+    finally:
+        await _finish(scene)
+
+
+async def test_a_manager_without_a_login_sends_hr_to_reassign_not_to_approve(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    scene = await _scene(client)
+    try:
+        company_id = scene["company_id"]
+        _, approver_hr_user = await _create_permission_scoped_user(
+            company_id=company_id,
+            permission_codes=[LEAVE_APPLICATION_APPROVE],
+            data_scope="COMPANY",
+        )
+        async with get_session_factory()() as session:
+            await set_rls_company_id(session, str(company_id))
+            await session.execute(
+                text("UPDATE employee SET user_id = NULL WHERE id = CAST(:e AS uuid)"),
+                {"e": scene["manager"]["id"]},
+            )
+            await session.commit()
+        ctx = scene["ctx"]
+        submitted = await _submit(
+            client,
+            scene["headers"],
+            employee_id=ctx["employee"]["id"],
+            leave_type_id=ctx["leave_type"]["id"],
+            start_date="2026-09-15",
+            end_date="2026-09-15",
+        )
+        assert submitted.status_code == 201, submitted.text
+
+        (alert,) = await _alerts(company_id, scene["hr_user"])
+        assert alert.title == "Leave request can't be approved yet"
+        assert alert.body.endswith("The approver has no login. Assign another approver.")
+        # Someone who may only approve would be refused at this stage, so is not asked to.
+        assert await _alerts(company_id, approver_hr_user) == []
     finally:
         await _finish(scene)
