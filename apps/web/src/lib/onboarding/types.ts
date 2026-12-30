@@ -179,6 +179,8 @@ export const ONBOARDING_SECTION_LABELS: Record<OnboardingSectionName, string> = 
 /** Offer details HR entered, as names. Any part HR left blank is null (and older servers omit it). */
 export interface PublicRoleSummary {
   company_name: string | null;
+  /** Uploaded logo as a `data:` URI. */
+  company_logo?: string | null;
   designation: string | null;
   department: string | null;
   branch: string | null;

@@ -450,6 +450,9 @@ class PublicRoleSummary(BaseModel):
     told, shown back so they can confirm it. Any part HR left blank is `None`."""
 
     company_name: str | None = None
+    #: The uploaded logo as a `data:` URI; `None` when the company has none, or only a web address
+    #: (which the candidate's page could not load).
+    company_logo: str | None = None
     designation: str | None = None
     department: str | None = None
     branch: str | None = None

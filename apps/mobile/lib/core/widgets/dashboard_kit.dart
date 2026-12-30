@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
@@ -61,7 +63,8 @@ class DashHeader extends StatelessWidget {
 }
 
 /// The company's logo in a white rounded tile, for use on the dark [DashHeader]. Falls back to the
-/// company's initials when there is no logo URL, or it is not http(s), or the image fails to load.
+/// company's initials when there is no logo, or it is neither an uploaded image (`data:` URI) nor
+/// http(s), or the image fails to load.
 class CompanyBadge extends StatelessWidget {
   const CompanyBadge({super.key, required this.name, this.logoUrl, this.size = 52});
 
@@ -76,10 +79,22 @@ class CompanyBadge extends StatelessWidget {
     return (words.first[0] + words[1][0]).toUpperCase();
   }
 
+  /// The image inside an uploaded logo, or null when the logo is absent, an address or damaged.
+  static Uint8List? uploadedLogoBytes(String? url) {
+    if (url == null || !url.startsWith('data:image/')) return null;
+    try {
+      return base64Decode(url.substring(url.indexOf(',') + 1));
+    } on FormatException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final url = logoUrl;
-    final usable = url != null && (url.startsWith('https://') || url.startsWith('http://'));
+    final uploaded = uploadedLogoBytes(url);
+    final remote = url != null && (url.startsWith('https://') || url.startsWith('http://'));
+    final usable = uploaded != null || remote;
     final fallback = Center(
       child: Text(_initials, style: TextStyle(color: dashNavy, fontWeight: FontWeight.w800, fontSize: size * 0.36, letterSpacing: 0.5)),
     );
@@ -96,7 +111,9 @@ class CompanyBadge extends StatelessWidget {
           border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 1.5),
         ),
         padding: usable ? EdgeInsets.all(size * 0.12) : EdgeInsets.zero,
-        child: usable
+        child: uploaded != null
+            ? Image.memory(uploaded, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, __, ___) => fallback)
+            : remote
             ? Image.network(
                 url,
                 fit: BoxFit.contain,

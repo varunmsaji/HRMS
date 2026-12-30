@@ -11,7 +11,8 @@ const weekDayLabels = {'MON': 'Monday', 'TUE': 'Tuesday', 'WED': 'Wednesday', 'T
 const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /// Currency can only change while the company is on trial (the web disables it otherwise).
-FormSpec companyProfileSpec({required bool currencyLocked}) => FormSpec(
+/// A logo uploaded on the web is an image, not an address, so it is not offered as a text field here.
+FormSpec companyProfileSpec({required bool currencyLocked, bool logoUploaded = false}) => FormSpec(
       name: 'company_profile',
       label: 'Company profile',
       extraValidate: (v) => {
@@ -43,12 +44,15 @@ FormSpec companyProfileSpec({required bool currencyLocked}) => FormSpec(
         for (final d in weekDays) FieldSpec('wd_$d', weekDayLabels[d]!, kind: FieldKind.toggle),
         const FieldSpec('bh_start', 'Business hours start', kind: FieldKind.time),
         const FieldSpec('bh_end', 'Business hours end', kind: FieldKind.time),
-        const FieldSpec('logo_url', 'Logo URL'),
+        if (!logoUploaded) const FieldSpec('logo_url', 'Logo URL'),
         const FieldSpec('primary_color', 'Primary color', hint: 'e.g. #4F46E5'),
       ],
     );
 
 Map<String, dynamic> _m(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
+/// True when the logo is an uploaded image (`data:` URI) rather than a web address.
+bool isUploadedLogo(Object? logo) => logo is String && logo.startsWith('data:image/');
 
 /// `CompanyProfileRead` -> the flat wire values the form edits.
 Map<String, dynamic> profileToForm(Map<String, dynamic> p) {

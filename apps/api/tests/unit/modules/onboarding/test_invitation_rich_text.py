@@ -16,6 +16,7 @@ from hrms.modules.onboarding.invitation_compose import (
     DEFAULT_SUBJECT,
     PREVIEW_LINK,
     InvitationValues,
+    call_to_action_html,
     render_invitation,
 )
 from hrms.modules.onboarding.invitation_rich_text import render_invitation_document
@@ -87,9 +88,7 @@ class _Audit(HTMLParser):
             self.problems.append(f"tag {tag}")
         for name, value in attrs:
             ok = (tag == "a" and name in {"href", "rel"}) or (
-                tag == "p"
-                and name == "style"
-                and value in {"margin:24px 0", "font-size:12px;color:#555"}
+                tag == "p" and name == "style" and value == "font-size:12px;color:#555"
             )
             if not ok:
                 self.problems.append(f"attr {tag}.{name}")
@@ -102,7 +101,9 @@ class _Audit(HTMLParser):
 def assert_output_is_allowlisted(html_body: str) -> None:
     """Parses the *output* the way a mail client would: only allowlisted tags/attributes exist."""
     audit = _Audit()
-    audit.feed(html_body)
+    button = call_to_action_html(URL)  # server-built, not authored: must be exactly this, once
+    assert html_body.count(button) == 1
+    audit.feed(html_body.replace(button, ""))
     audit.close()
     assert audit.problems == []
 

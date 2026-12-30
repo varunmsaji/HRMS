@@ -984,7 +984,7 @@ class OrganisationService:
             current_profile = company_to_profile_read(current)
             raise StaleResourceError(
                 "The company profile has been modified by another request",
-                current=profile_to_audit_dict(current_profile),
+                current=current_profile.model_dump(mode="json"),
             )
 
         after_profile = company_to_profile_read(updated)

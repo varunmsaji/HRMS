@@ -1,10 +1,12 @@
 """Mandatory face verification for self-service punches by ENROLLED employees.
 
 Rule under test: `POST /attendance/punches/me` answers 403 `FACE_VERIFICATION_REQUIRED` for an
-employee whose face profile is ENROLLED; employees with no profile, a PENDING_APPROVAL or a
-revoked profile keep the plain punch; the HR on-behalf correction (`POST /attendance/punches`) is
-the recovery path and stays available. Challenge replay / expiry / cross-employee semantics are
-covered in `test_face_liveness_session.py` and `test_face_punch.py`."""
+employee whose face profile is ENROLLED; employees with no profile, a PENDING_APPROVAL or a revoked
+profile keep the plain punch, and so does everyone while no face check is possible (engine switched
+off or changed); a failure on our side allows one check-in marked for HR; the HR on-behalf
+correction (`POST /attendance/punches`) is the recovery path and stays available. Challenge replay
+/ expiry / cross-employee semantics are covered in `test_face_liveness_session.py` and
+`test_face_punch.py`."""
 
 from decimal import Decimal
 from uuid import UUID
@@ -12,7 +14,12 @@ from uuid import UUID
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
-from tests.integration.modules.attendance.conftest import FakeFaceProvider, FakePhotoStorage
+from tests.integration.modules.attendance.conftest import (
+    SPOOF_PROBS,
+    FakeFaceProvider,
+    FakeLivenessEngine,
+    FakePhotoStorage,
+)
 from tests.integration.modules.attendance.test_face_enrollment import (
     _employee,
     _open,
@@ -29,6 +36,11 @@ from tests.integration.modules.attendance.test_face_punch import (
 
 from hrms.core.db.session import get_session_factory, set_rls_company_id
 from hrms.modules.attendance.face_verification import FaceMatchResult, FaceProviderError
+from hrms.modules.attendance.liveness import (
+    LivenessImageError,
+    LivenessTimeoutError,
+    LivenessUnavailableError,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -415,21 +427,124 @@ async def test_hr_on_behalf_correction_remains_the_recovery_path(
     assert audited == 1
 
 
-async def test_disabled_face_service_blocks_enrolled_employee_without_fallback(
-    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+# --- a face check that is not possible, or that fails on our side ------------------------------
+
+
+async def _required(client: AsyncClient, me: dict[str, str]) -> bool:
+    status = (await client.get("/v1/attendance/face-enrollment/me", headers=me)).json()["data"]
+    assert status["profile"]["status"] == "ENROLLED"
+    return bool(status["face_verification_required"])
+
+
+@pytest.mark.parametrize("off", ["get_face_provider", "get_face_liveness_engine"])
+async def test_an_engine_switched_off_returns_enrolled_staff_to_the_plain_check_in(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider, off: str
 ) -> None:
-    """Face engine switched off after enrolment: the employee is neither verified nor allowed a
-    plain punch (the HR correction is the way through)."""
+    """No face check is possible, so asking for one would leave them no way to check in. As soon
+    as the engine is back the face is required again, with nobody enrolling again."""
     from entrypoints.api import app
 
-    from hrms.modules.attendance.dependencies import get_face_provider
+    from hrms.modules.attendance import dependencies
 
     me, _ = await _enrolled_self(client, face_tenant)
-    app.dependency_overrides[get_face_provider] = lambda: None
+    assert await _required(client, me) is True
+
+    engine = getattr(dependencies, off)
+    working = app.dependency_overrides[engine]
+    app.dependency_overrides[engine] = lambda: None
     try:
         issued = await challenge(client, me, "IN")
+        required = await _required(client, me)
         plain = await client.post(PLAIN, headers=me, json={"direction": "IN"})
     finally:
-        app.dependency_overrides[get_face_provider] = lambda: fake_face_provider
+        app.dependency_overrides[engine] = working
+
     assert issued.status_code == 503
-    assert plain.status_code == 403
+    assert required is False
+    assert plain.status_code == 201, plain.text
+    assert plain.json()["data"]["face_check_skipped"] is False
+    assert await _required(client, me) is True
+    assert (await client.post(PLAIN, headers=me, json={"direction": "IN"})).status_code == 403
+
+
+async def test_a_profile_from_another_engine_does_not_block_the_plain_check_in(
+    client: AsyncClient, face_tenant: Tenant, fake_face_provider: FakeFaceProvider
+) -> None:
+    me, _ = await _enrolled_self(client, face_tenant)
+    fake_face_provider.provider_name = "OPENSOURCE"
+
+    assert await _required(client, me) is False
+    plain = await client.post(PLAIN, headers=me, json={"direction": "IN"})
+
+    assert plain.status_code == 201, plain.text
+
+
+@pytest.mark.parametrize("failure", [LivenessTimeoutError("slow"), LivenessUnavailableError("x")])
+async def test_our_own_liveness_failure_allows_one_plain_check_in_marked_for_hr(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_liveness_engine: FakeLivenessEngine,
+    failure: Exception,
+) -> None:
+    admin, _ = face_tenant
+    me, employee_id = await _enrolled_self(client, face_tenant)
+    fake_liveness_engine.fail_with = failure
+
+    failed = await face_punch(client, me, "IN")
+    # The code every released app already answers by offering the plain check-in.
+    assert failed.status_code == 503
+    assert failed.json()["error"]["code"] == "FACE_PROVIDER_OUTAGE"
+    first = await client.post(PLAIN, headers=me, json={"direction": "IN"})
+    second = await client.post(PLAIN, headers=me, json={"direction": "IN"})
+
+    assert first.status_code == 201, first.text
+    assert first.json()["data"]["face_check_skipped"] is True
+    assert second.status_code == 403
+    changes = await client.get(
+        "/v1/attendance/punch-changes", headers=admin, params={"employee_id": employee_id}
+    )
+    assert [row["kind"] for row in changes.json()["data"]] == ["UNVERIFIED"]
+
+
+async def test_a_suspected_spoof_before_a_liveness_failure_is_still_refused(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_liveness_engine: FakeLivenessEngine,
+) -> None:
+    me, _ = await _enrolled_self(client, face_tenant)
+    fake_liveness_engine.probs = [SPOOF_PROBS]
+    assert (await face_punch(client, me, "IN")).status_code == 422
+
+    fake_liveness_engine.fail_with = LivenessUnavailableError("model missing")
+    failed = await face_punch(client, me, "IN")
+
+    assert failed.json()["error"]["code"] == "FACE_LIVENESS_UNAVAILABLE"
+    assert (await client.post(PLAIN, headers=me, json={"direction": "IN"})).status_code == 403
+
+
+async def test_a_picture_the_liveness_check_cannot_read_earns_no_plain_check_in(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_liveness_engine: FakeLivenessEngine,
+) -> None:
+    me, _ = await _enrolled_self(client, face_tenant)
+    fake_liveness_engine.fail_with = LivenessImageError("A frame could not be decoded.")
+
+    assert (await face_punch(client, me, "IN")).status_code == 422
+    assert (await client.post(PLAIN, headers=me, json={"direction": "IN"})).status_code == 403
+
+
+async def test_a_liveness_failure_on_check_out_does_not_allow_a_plain_check_in(
+    client: AsyncClient,
+    face_tenant: Tenant,
+    fake_face_provider: FakeFaceProvider,
+    fake_liveness_engine: FakeLivenessEngine,
+) -> None:
+    me, _ = await _enrolled_self(client, face_tenant)
+    fake_liveness_engine.fail_with = LivenessUnavailableError("model missing")
+
+    assert (await face_punch(client, me, "OUT")).status_code == 503
+    assert (await client.post(PLAIN, headers=me, json={"direction": "IN"})).status_code == 403

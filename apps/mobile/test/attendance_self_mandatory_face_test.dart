@@ -68,6 +68,17 @@ void main() {
     expect(find.text('Face punch out'), findsNothing);
   });
 
+  testWidgets('an enrolled employee punches normally while no face check is possible', (tester) async {
+    final repo = _Repo(FaceEnrollmentStatus(profileStatus: 'ENROLLED', faceVerificationRequired: false));
+    await _pump(tester, repo);
+
+    expect(find.text('Face punch in'), findsNothing);
+    expect(find.textContaining('Face check-in is not available right now'), findsOneWidget);
+    await tester.tap(find.text('Punch in'));
+    await tester.pumpAndSettle();
+    expect(repo.plainPunches, ['IN']);
+  });
+
   testWidgets('unenrolled employee keeps the plain Punch in/out', (tester) async {
     final repo = _Repo(FaceEnrollmentStatus());
     await _pump(tester, repo);

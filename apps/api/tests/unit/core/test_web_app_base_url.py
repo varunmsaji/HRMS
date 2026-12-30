@@ -22,6 +22,7 @@ from hrms.modules.account_invite.service import AccountInviteService
 from hrms.modules.attendance.reminders import IncompleteDayReminderService
 from hrms.modules.identity.service import IdentityService
 from hrms.modules.onboarding.service import OnboardingTokenService
+from hrms.modules.organisation.schemas import AddressSchema, ContactInfoSchema
 
 _STRONG_ACCESS_SECRET = "Zx7!qP9$mK2#vL5^rT8&nB1@wD4%yF6*hJ0"
 _STRONG_REFRESH_SECRET = "Qm3&zR8!kX1#pL6^bN9$vT2@yH5%wD0*jF4"
@@ -254,7 +255,13 @@ async def test_production_onboarding_invite_link_uses_the_configured_origin() ->
     )
     service._audit.record = AsyncMock()
     sent = _Sent()
-    company = SimpleNamespace(name="Acme")
+    company = SimpleNamespace(
+        name="Acme",
+        legal_name=None,
+        registration_number=None,
+        address=AddressSchema(),
+        contact=ContactInfoSchema(),
+    )
     with (
         patch("hrms.modules.onboarding.service.get_email_sender", return_value=sent),
         patch("hrms.modules.organisation.service.OrganisationService") as organisation,

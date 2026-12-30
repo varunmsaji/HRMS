@@ -56,6 +56,8 @@ FACE_ENROLLMENT_REQUESTED: Final = NotificationType(
 )
 
 FACE_PROFILE_DECIDED: Final = NotificationType("FACE_PROFILE_DECIDED", "ATTENDANCE")
+#: To HR: an employee's enrollment is waiting for a decision (and once more if it keeps waiting).
+FACE_APPROVAL_REQUESTED: Final = NotificationType("FACE_APPROVAL_REQUESTED", "ATTENDANCE", "HIGH")
 
 # Approval workflows: "waiting for you" goes to the reviewer of the current stage, "decided" goes
 # to the employee the request is about.
@@ -102,6 +104,7 @@ REGISTRY: Final[dict[str, NotificationType]] = {
     for t in (
         FACE_ENROLLMENT_REQUESTED,
         FACE_PROFILE_DECIDED,
+        FACE_APPROVAL_REQUESTED,
         LEAVE_APPROVAL_REQUESTED,
         LEAVE_DECIDED,
         LEAVE_BALANCE_RECONCILED,

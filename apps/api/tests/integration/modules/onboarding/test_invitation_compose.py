@@ -188,6 +188,55 @@ async def test_preview_omits_optional_paragraph_and_escapes_markup(client: Async
         await _teardown_with_tokens(company_id=company_id, user_id=user_id)
 
 
+async def test_preview_and_send_show_the_stored_employer_details_and_nothing_empty(
+    client: AsyncClient,
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        entity = await client.post(
+            "/v1/legal-entities",
+            headers=headers,
+            json={"name": "Acme <b>Foods</b> LLP", "registered_address": "1 Fort Road\nKochi"},
+        )
+        assert entity.status_code == 201, entity.text
+        entity_id = entity.json()["data"]["id"]
+        branch = await client.post(
+            "/v1/branches",
+            headers=headers,
+            json={"legal_entity_id": entity_id, "name": "Harbour Office", "city": "Kochi"},
+        )
+        assert branch.status_code == 201, branch.text
+        # the case takes its legal entity from the branch
+        case = await _create_case(client, headers, branch_id=branch.json()["data"]["id"])
+        r = await client.post(
+            _url(case["id"], "invitation/preview"),
+            headers=headers,
+            json={"subject": "S", "body": GOOD_BODY},
+        )
+        d = r.json()["data"]
+        assert "Sent by Krewoxa on behalf of" in d["html_body"]
+        assert "Acme &lt;b&gt;Foods&lt;/b&gt; LLP" in d["html_body"]
+        assert "Legal name: Acme <b>Foods</b> LLP" in d["text_body"]
+        assert "Registered address: 1 Fort Road, Kochi" in d["text_body"]
+        assert "Work location: Harbour Office, Kochi" in d["text_body"]
+        assert "CIN" not in d["text_body"] and "None" not in d["text_body"]  # not stored
+
+        assert (await _send(client, headers, case["id"], subject="S", body=GOOD_BODY)).is_success
+        (row,) = await _outbox_for(company_id)
+        assert "Harbour Office, Kochi" in row.html_body
+        msgs = (await client.get(_url(case["id"], "messages"), headers=headers)).json()["data"]
+        assert "Work location: Harbour Office, Kochi" in msgs[0]["body_text"]
+    finally:
+        async with get_session_factory()() as session:  # the shared teardown keeps branches
+            for sql in (
+                "UPDATE onboarding_case SET branch_id = NULL WHERE company_id = :cid",
+                "DELETE FROM branch WHERE company_id = :cid",
+            ):
+                await session.execute(text(sql), {"cid": str(company_id)})
+            await session.commit()
+        await _teardown_with_tokens(company_id=company_id, user_id=user_id)
+
+
 # --------------------------------------------------------------------------------- sending
 
 

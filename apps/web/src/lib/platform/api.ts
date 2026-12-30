@@ -363,7 +363,46 @@ export const platformApi = {
     before?: string;
     limit?: number;
   }) => (await call<LogEntries>("GET", "/logs/entries", { query })).data,
+  issues: async (query: { days: number; company_id?: string }) =>
+    (await call<Issues>("GET", "/issues", { query })).data,
+  health: async () => (await call<PlatformHealth>("GET", "/health")).data,
 };
+
+export type IssueKind = "server" | "job" | "app" | "email" | "slow";
+export interface Issue {
+  id: string;
+  kind: IssueKind;
+  severity: "error" | "warning";
+  service: string;
+  event: string;
+  error: string | null;
+  where: string | null;
+  count: number;
+  first_seen: string | null;
+  last_seen: string | null;
+  reference: string | null;
+  request_id: string | null;
+  companies: { id: string; name: string | null; count: number }[];
+  count_without_company: number;
+  users: number;
+}
+export interface Issues {
+  enabled: boolean;
+  since: string;
+  issues: Issue[];
+  truncated: boolean;
+}
+export interface HealthCheck {
+  key: string;
+  status: "ok" | "warning" | "problem" | "unknown";
+  value: number | null;
+  limit: number | null;
+  at: string | null;
+}
+export interface PlatformHealth {
+  checked_at: string;
+  checks: HealthCheck[];
+}
 
 export interface LogFileInfo {
   channel: string;

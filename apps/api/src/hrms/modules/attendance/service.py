@@ -104,6 +104,7 @@ from hrms.modules.attendance.exceptions import (
     WorkOnLeaveNotFlaggedError,
 )
 from hrms.modules.attendance.explanation import OvertimeFacts, PolicyBand, PolicyFacts, explain
+from hrms.modules.attendance.face_policy import FaceEngines, face_check_required
 from hrms.modules.attendance.geofence_service import (
     GEOFENCED_SOURCES,
     GeofenceEvaluation,
@@ -3008,8 +3009,11 @@ class PunchService:
     """Punch ingestion (architecture §19.1 step 9, WD-11 — punches are immutable, append-only
     once written; corrections are new punches, never an UPDATE/DELETE of this row)."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, face_engines: FaceEngines | None = None) -> None:
+        """`face_engines`: which face engines are switched on. Without it an enrolled employee's
+        plain check-in is refused, whatever the engines' state (see `face_check_required`)."""
         self._session = session
+        self._face_engines = face_engines
         self._repo = PunchRepository()
         self._roster_repo = ShiftRosterRepository()
         self._audit = AuditService()
@@ -3533,13 +3537,26 @@ class PunchService:
         is audited in its own transaction
         because the request transaction rolls back with the error.
 
-        One exception, decided only from what this server recorded itself: when the face
-        provider's own service failed on this employee's check-in moments ago, one plain check-in
-        is accepted and the failed attempt's id is returned so the punch can be marked for HR."""
+        Nor is it asked for when no face check is possible at all: face verification is switched
+        off, or the profile was made by an engine no longer in use (`face_check_required`).
+
+        One exception, decided only from what this server recorded itself: when our liveness check
+        or the face provider's service failed on this employee's check-in moments ago, one plain
+        check-in is accepted and the failed attempt's id is returned so the punch can be marked for
+        HR."""
         profile = await FaceProfileRepository().get_for_employee(
             self._session, company_id=company_id, employee_id=employee_id
         )
         if profile is None or profile.status != "ENROLLED":
+            return None
+        if not face_check_required(profile, self._face_engines):
+            security_event(
+                "punch.face_check_not_possible",
+                level="warning",
+                reason="FACE_ENGINE_OFF_OR_CHANGED",
+                company_id=str(company_id),
+                employee_id=str(employee_id),
+            )
             return None
         window = get_settings().face_outage_punch_window_minutes
         if window > 0:

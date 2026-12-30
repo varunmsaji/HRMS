@@ -70,6 +70,16 @@ def test_markup_typed_by_hr_is_shown_as_text() -> None:
     assert out.html_body.count("<a ") == 1 and f'href="{URL}"' in out.html_body
 
 
+def test_typed_lists_become_real_lists_but_values_cannot_start_one() -> None:
+    body = "Bring:\n- PAN <b>\n- Photo\n\n1. Open\n2. Submit\n\n3. Wait\n\n{{designation}}\n\n{{onboarding_url}}"
+    out = _render(body=body, designation="- Analyst")
+    assert "<p>Bring:</p><ul><li>PAN &lt;b&gt;</li><li>Photo</li></ul>" in out.html_body
+    assert "<ol><li>Open</li><li>Submit</li></ol>" in out.html_body
+    assert '<ol start="3"><li>Wait</li></ol>' in out.html_body
+    assert "<p>- Analyst</p>" in out.html_body
+    assert "- PAN <b>\n- Photo" in out.text_body
+
+
 def test_missing_optional_value_omits_its_paragraph() -> None:
     out = _render(designation=None)
     assert "position" not in out.text_body and "{{" not in out.text_body

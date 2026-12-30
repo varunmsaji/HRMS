@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hrms_mobile/core/api/api_client.dart';
+import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
@@ -393,12 +394,23 @@ class _FakeFaceRepo implements AttendanceRepository {
 
   /// Angles this fake has no photo for (an older, front-only enrollment) answer like a 404.
   Set<String> missingAngles = {};
+  Set<String> failingAngles = {};
   final photoAngles = <String>[];
+
+  /// The photo on the employee's record, when they have one.
+  bool hasRecordPhoto = false;
+
+  @override
+  Future<DownloadedFile> downloadEmployeePhoto(String employeeId) async {
+    if (!hasRecordPhoto) throw ApiError(status: 404, code: 'NOT_FOUND', message: 'Resource not found');
+    return DownloadedFile(bytes: base64Decode(_onePixelPng), filename: null);
+  }
 
   @override
   Future<DownloadedFile> downloadFaceReviewPhoto(String employeeId, {String angle = 'front'}) async {
     photoAngles.add(angle);
-    if (missingAngles.contains(angle)) throw Exception('not found');
+    if (missingAngles.contains(angle)) throw ApiError(status: 404, code: 'FACE_REVIEW_PHOTO_NOT_FOUND', message: 'There is no photo awaiting review');
+    if (failingAngles.contains(angle)) throw ApiError(status: 500, code: 'INTERNAL_ERROR', message: 'Something went wrong');
     return DownloadedFile(bytes: base64Decode(_onePixelPng), filename: null);
   }
 
@@ -407,11 +419,14 @@ class _FakeFaceRepo implements AttendanceRepository {
 }
 
 void faceAdminTests() {
-  Future<_FakeFaceRepo> pumpFace(WidgetTester tester, Map<String, dynamic> status, {Set<String> missingAngles = const {}}) async {
+  Future<_FakeFaceRepo> pumpFace(WidgetTester tester, Map<String, dynamic> status, {Set<String> missingAngles = const {}, Set<String> failingAngles = const {}, bool hasRecordPhoto = false}) async {
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final repo = _FakeFaceRepo(status)..missingAngles = missingAngles;
+    final repo = _FakeFaceRepo(status)
+      ..missingAngles = missingAngles
+      ..failingAngles = failingAngles
+      ..hasRecordPhoto = hasRecordPhoto;
     await tester.pumpWidget(ProviderScope(
       overrides: [attendanceRepositoryProvider.overrideWithValue(repo), fakeAuth(const [])],
       child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(child: FaceEnrollmentAdminCard(employeeId: 'emp-1', employeeLabel: 'Asha Rao')))),
@@ -440,13 +455,51 @@ void faceAdminTests() {
 
     testWidgets('a pending submission can be approved', (tester) async {
       final repo = await pumpFace(tester, {
-        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': false},
+        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': true},
         'open_window': null,
       });
       expect(find.text('Awaiting approval'), findsOneWidget);
       await tester.tap(find.text('Approve'));
       await tester.pumpAndSettle();
       expect(repo.calls, ['approve']);
+    });
+
+    testWidgets('it cannot be approved while a photo is missing, but can be tried again', (tester) async {
+      final repo = await pumpFace(tester, {
+        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': true},
+        'open_window': null,
+      }, missingAngles: {'up', 'down'}, failingAngles: {'left'});
+      bool canPress(String label) => tester.widget<ButtonStyleButton>(find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>())).enabled;
+      expect(find.textContaining('cannot be approved yet'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      expect(canPress('Approve'), isFalse);
+      expect(canPress('Reject'), isTrue);
+
+      repo.failingAngles = {};
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsNWidgets(3));
+      expect(canPress('Approve'), isTrue);
+    });
+
+    testWidgets('a submission without photos can only be rejected', (tester) async {
+      final repo = await pumpFace(tester, {
+        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': false},
+        'open_window': null,
+      });
+      expect(find.textContaining('no photos to check'), findsOneWidget);
+      await tester.tap(find.text('Approve'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, isEmpty);
+    });
+
+    testWidgets('the photo on their record is shown beside the submitted ones', (tester) async {
+      await pumpFace(tester, {
+        'profile': {'status': 'PENDING_APPROVAL', 'enrolled_at': '2026-10-01T03:30:00Z', 'has_review_photo': true},
+        'open_window': null,
+      }, missingAngles: {'up', 'down'}, hasRecordPhoto: true);
+      expect(find.text('On their record (compare)'), findsOneWidget);
+      expect(find.byType(Image), findsNWidgets(4));
     });
 
     testWidgets('a pending submission can be rejected with a reason', (tester) async {

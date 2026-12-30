@@ -1,4 +1,4 @@
-"""The Krewoxa logo sits above the greeting in the HTML part of every invitation (no database)."""
+"""The Krewoxa logo and sender line open every invitation (no database)."""
 
 from types import SimpleNamespace
 from typing import Any, cast
@@ -43,17 +43,11 @@ def test_header_escapes_the_logo_url_and_keeps_the_body() -> None:
     assert out.endswith("<p>Dear Asha,</p>")
 
 
-def test_logo_comes_before_the_greeting_in_plain_and_rich_bodies() -> None:
-    logo = f'<img src="https://app.krewoxa.com{BRAND_LOGO_PATH}"'
-    header = '<div style="margin:0 0 24px">' + logo
+def test_logo_and_sender_come_before_the_greeting_in_plain_and_rich_bodies() -> None:
+    logo = f'<img src="https://app.krewoxa.com{BRAND_LOGO_PATH}" alt="Krewoxa"'
     plain = _service().render(
         subject=None, body=DEFAULT_BODY, values=VALUES, onboarding_url=URL, mobile_url=None
     )
-    assert plain.html_body.startswith(header)
-    assert plain.html_body.index(logo) < plain.html_body.index("Dear Asha Rao,")
-    # the plain-text part stays free of markup
-    assert "<img" not in plain.text_body and plain.text_body.startswith("Dear Asha Rao,")
-
     rich = _service().render(
         subject=None,
         body=None,
@@ -65,7 +59,16 @@ def test_logo_comes_before_the_greeting_in_plain_and_rich_bodies() -> None:
         onboarding_url=URL,
         mobile_url=None,
     )
-    assert rich.html_body.count("<img") == 1 and rich.html_body.startswith(header)
+    for out in (plain, rich):
+        assert out.html_body.count("<img") == 1
+        sender = "Sent by Krewoxa on behalf of <strong"
+        assert (
+            out.html_body.index(logo)
+            < out.html_body.index(sender)
+            < out.html_body.index("Dear Asha Rao,")
+        )
+        assert out.text_body.startswith("Sent by Krewoxa on behalf of Acme\n\nDear Asha Rao,")
+        assert "<img" not in out.text_body
 
 
 def test_brand_logo_url_points_at_the_web_app_png() -> None:

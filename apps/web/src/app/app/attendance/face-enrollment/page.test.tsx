@@ -31,9 +31,12 @@ describe("FaceEnrollmentPage", () => {
     expect(getList).not.toHaveBeenCalled();
   });
 
-  it("starts with who is waiting for HR, and can show who can enroll now", async () => {
+  it("starts with whose photos wait for approval, and can show the other lists", async () => {
     auth.permissions = ["ATTENDANCE.FACE_ENROLLMENT_MANAGE"];
     render(<FaceEnrollmentPage />);
+    expect(await screen.findByText("No photos are waiting for approval.")).toBeInTheDocument();
+    expect(getList.mock.calls[0]?.[1]).toMatchObject({ view: "PENDING_APPROVAL" });
+    await userEvent.selectOptions(screen.getByLabelText("Show"), "NEEDS_OPENING");
     expect(await screen.findByText("Nobody is waiting for HR.")).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("Show"), "OPEN");
     await waitFor(() => expect(getList.mock.calls.at(-1)?.[1]).toMatchObject({ view: "OPEN" }));

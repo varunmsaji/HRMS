@@ -2841,8 +2841,10 @@ class FaceEnrollmentStatusRead(BaseModel):
     profile: FaceProfileRead | None
     open_window: FaceEnrollmentWindowRead | None
     face_verification_required: bool = False
-    """True when the employee's profile is ENROLLED: their own punches must go through the face
-    punch flow and `POST /attendance/punches/me` is refused (403 FACE_VERIFICATION_REQUIRED)."""
+    """True when the employee must check in with their face: `POST /attendance/punches/me` is then
+    refused for a check-in (403 FACE_VERIFICATION_REQUIRED). False for an ENROLLED employee while
+    face verification is switched off, or when their profile was made by an engine no longer in
+    use; they check in normally until that changes (`face_policy.face_check_required`)."""
     enrollment_state: str = "NOT_ENROLLED"
     """Derived (face_policy.derive_enrollment_state): NOT_ENROLLED, ENROLLMENT_AVAILABLE,
     PENDING_APPROVAL, ENROLLED, REJECTED or REVOKED."""

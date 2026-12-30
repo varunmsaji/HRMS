@@ -8,6 +8,7 @@ import '../data/public_onboarding_repository.dart';
 import '../../../core/forms/form_spec.dart';
 import '../../../core/forms/spec_form.dart';
 import '../domain/onboarding_form_spec.dart';
+import '../../../core/widgets/dashboard_kit.dart' show CompanyBadge;
 import '../../../core/widgets/ui.dart';
 
 final publicOnboardingRepositoryProvider = Provider<PublicOnboardingRepository>(
@@ -39,6 +40,9 @@ class _PublicOnboardingScreenState extends ConsumerState<PublicOnboardingScreen>
   bool _submitted = false;
   ApiError? _loadError;
   PublicOnboardingCase? _case;
+
+  /// Kept apart from [_case], which every save replaces with a response that has no company.
+  _Employer? _employer;
   List<OnboardingDocument> _documents = const [];
   final _rows = <String, List<_Row>>{};
   Map<String, Map<String, String>> _errors = {};
@@ -74,6 +78,8 @@ class _PublicOnboardingScreenState extends ConsumerState<PublicOnboardingScreen>
       if (!mounted) return;
       setState(() {
         _case = data;
+        final company = data.companyName;
+        _employer = company == null ? null : _Employer(name: company, logo: data.companyLogo);
         _documents = docs;
         _hydrate(data);
       });
@@ -188,6 +194,7 @@ class _PublicOnboardingScreenState extends ConsumerState<PublicOnboardingScreen>
       final activated = c.status == 'ACTIVATED';
       final submitted = _submitted || c.status == 'SUBMITTED';
       return _Terminal(
+        employer: _employer,
         icon: submitted || activated ? Icons.check_circle_outline : Icons.info_outline,
         title: activated
             ? "You're all set, ${c.candidateFirstName}!"
@@ -214,6 +221,7 @@ class _PublicOnboardingScreenState extends ConsumerState<PublicOnboardingScreen>
       body: SafeArea(
         child: Column(
           children: [
+            if (_employer != null) _employer!,
             LinearProgressIndicator(value: _step / _lastStep),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -360,6 +368,37 @@ class _PublicOnboardingScreenState extends ConsumerState<PublicOnboardingScreen>
   }
 }
 
+/// The company the candidate is joining: its logo (or initials) and name.
+class _Employer extends StatelessWidget {
+  const _Employer({required this.name, this.logo});
+  final String name;
+  final String? logo;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = CompanyBadge.uploadedLogoBytes(logo);
+    final initials = CompanyBadge(name: name, size: 40);
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(children: [
+        if (image == null)
+          initials
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120, maxHeight: 40),
+            child: Image.memory(image, fit: BoxFit.contain, gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, __, ___) => initials),
+          ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF0B1D4D), fontWeight: FontWeight.w700, fontSize: 16)),
+        ),
+      ]),
+    );
+  }
+}
+
 class _Banner extends StatelessWidget {
   const _Banner({required this.color, required this.icon, required this.text});
   final Color color;
@@ -380,7 +419,8 @@ class _Banner extends StatelessWidget {
 }
 
 class _Terminal extends StatelessWidget {
-  const _Terminal({required this.icon, required this.title, required this.message, this.onRetry});
+  const _Terminal({required this.icon, required this.title, required this.message, this.onRetry, this.employer});
+  final _Employer? employer;
   final IconData icon;
   final String title;
   final String message;
@@ -392,6 +432,7 @@ class _Terminal extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (employer != null) ...[employer!, const SizedBox(height: 32)],
               Icon(icon, size: 48),
               const SizedBox(height: 16),
               Text(title, style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),

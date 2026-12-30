@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hrms.core.config.settings import get_settings
 from hrms.core.db.session import get_session
 from hrms.core.storage import DocumentStorageService
-from hrms.modules.attendance.face_policy import FacePolicyService
+from hrms.modules.attendance.face_policy import FaceEngines, FacePolicyService
 from hrms.modules.attendance.face_punch_policy import FaceEmbedder
 from hrms.modules.attendance.face_service import (
     FaceEnrollmentService,
@@ -40,10 +40,29 @@ def get_attendance_service(
     return AttendanceService(session)
 
 
+def get_face_provider() -> FaceVerificationProvider | None:
+    return get_face_verification_provider(get_settings())
+
+
+def get_face_liveness_engine() -> LivenessEngine | None:
+    return get_liveness_engine(get_settings())
+
+
+def get_face_engines(
+    provider: Annotated[FaceVerificationProvider | None, Depends(get_face_provider)],
+    liveness: Annotated[LivenessEngine | None, Depends(get_face_liveness_engine)],
+) -> FaceEngines:
+    """Cheap: both engines are cached per process and load their models only when first used."""
+    return FaceEngines(
+        provider_name=provider.provider_name if provider else None, liveness=liveness is not None
+    )
+
+
 def get_punch_service(
     session: Annotated[AsyncSession, Depends(get_session, scope="function")],
+    engines: Annotated[FaceEngines, Depends(get_face_engines)],
 ) -> PunchService:
-    return PunchService(session)
+    return PunchService(session, face_engines=engines)
 
 
 def get_attendance_day_service(
@@ -82,16 +101,8 @@ def get_leave_projection_service(
     return LeaveProjectionService(session)
 
 
-def get_face_provider() -> FaceVerificationProvider | None:
-    return get_face_verification_provider(get_settings())
-
-
 def get_shadow_face_provider() -> FaceVerificationProvider | None:
     return get_shadow_face_verification_provider(get_settings())
-
-
-def get_face_liveness_engine() -> LivenessEngine | None:
-    return get_liveness_engine(get_settings())
 
 
 def get_face_embedder() -> FaceEmbedder | None:
@@ -113,8 +124,11 @@ def get_face_enrollment_service(
     provider: Annotated[FaceVerificationProvider | None, Depends(get_face_provider)],
     storage: Annotated[FacePhotoStorage, Depends(get_face_photo_storage)],
     shadow: Annotated[FaceVerificationProvider | None, Depends(get_shadow_face_provider)],
+    engines: Annotated[FaceEngines, Depends(get_face_engines)],
 ) -> FaceEnrollmentService:
-    return FaceEnrollmentService(session, provider, get_settings(), storage, shadow)
+    return FaceEnrollmentService(
+        session, provider, get_settings(), storage, shadow, face_engines=engines
+    )
 
 
 def get_face_punch_service(

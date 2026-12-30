@@ -55,13 +55,15 @@ class _CompanyProfileScreenState extends ConsumerState<CompanyProfileScreen> {
 
   Future<void> _edit() async {
     final profile = _profile!;
+    final form = profileToForm(profile);
+    final logo = form['logo_url'];
     final saved = await openSpecForm(
       context,
       title: 'Edit company profile',
-      spec: companyProfileSpec(currencyLocked: profile['status'] != 'TRIAL'),
-      initial: profileToForm(profile),
+      spec: companyProfileSpec(currencyLocked: profile['status'] != 'TRIAL', logoUploaded: isUploadedLogo(logo)),
+      initial: form,
       onSubmit: (payload, changed) async {
-        final patch = buildProfilePatch(payload, changed);
+        final patch = buildProfilePatch(isUploadedLogo(logo) ? {...payload, 'logo_url': logo} : payload, changed);
         if (patch.isEmpty) return;
         await _client.patch<Object?>('/companies/current', body: patch, ifMatch: '${profile['version']}', parse: (_) => null);
       },
@@ -142,7 +144,7 @@ class _CompanyProfileScreenState extends ConsumerState<CompanyProfileScreen> {
       _Section('Localization', [_Field('Language', s('locale_language_code')), _Field('Date format', s('locale_date_format')), _Field('Fiscal year start', month)]),
       _Section('Working schedule', [_Field('Working days', days.isEmpty ? null : days)]),
       _Section('Business hours', [_Field('Hours', hours)]),
-      _Section('Branding', [_Field('Logo URL', s('logo_url')), _Field('Primary color', s('primary_color'))]),
+      _Section('Branding', [isUploadedLogo(f['logo_url']) ? const _Field('Logo', 'Uploaded') : _Field('Logo URL', s('logo_url')), _Field('Primary color', s('primary_color'))]),
       _Section('Company metadata', [
         _Field('Status', p['status'] as String?),
         _Field('Version', '${p['version']}'),

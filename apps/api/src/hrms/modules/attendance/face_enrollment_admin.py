@@ -1,6 +1,6 @@
 """Face enrollment without HR clicking for each person: opening it when an employee sets up their
-login, the list of people HR still has to open it for, opening it for several at once, and the
-reminder before it closes.
+login, the list of people HR still has to open it for or decide on, opening it for several at
+once, and the reminders: to the employee before it closes, to HR when photos keep waiting.
 
 The rules for one window (who may have one, when it may be replaced, what the employee is told) stay
 in `FaceEnrollmentService`; everything here goes through it."""
@@ -42,23 +42,29 @@ REMINDER_LOOKAHEAD = timedelta(hours=48)
 #: A window opened this recently was only just announced; reminding about it again is noise.
 REMINDER_MIN_AGE = timedelta(hours=24)
 
-FaceRosterView = Literal["NEEDS_OPENING", "OPEN"]
+#: HR is told when photos arrive and reminded once if they are still waiting after this long.
+APPROVAL_REMINDER_AFTER = timedelta(hours=48)
+
+FaceRosterView = Literal["NEEDS_OPENING", "OPEN", "PENDING_APPROVAL"]
 
 
 class FaceRosterEntry(BaseModel):
-    """One employee who has not enrolled. Ids, names and dates only - nothing biometric."""
+    """One employee whose enrollment is not finished. Ids, names and dates, nothing biometric."""
 
     employee_id: UUID
     employee_code: str
     employee_name: str
     enrollment_state: str
-    """NOT_ENROLLED, REJECTED or REVOKED; ENROLLMENT_AVAILABLE while a window can still be used."""
+    """NOT_ENROLLED, REJECTED or REVOKED; ENROLLMENT_AVAILABLE while a window can still be used;
+    PENDING_APPROVAL once photos are submitted."""
     has_login: bool
     """False until the employee has set up their login; nobody can enroll without one."""
     window_expires_at: str | None
     """When the current window closes, or when the last one lapsed. Null if there is none."""
     tries_used_up: bool
     """The window is open but its tries are gone, so HR has to open it again."""
+    submitted_at: str | None = None
+    """When the photos waiting for approval were submitted. Null in the other lists."""
 
 
 class FaceBulkOpenRequest(BaseModel):
@@ -130,9 +136,10 @@ class FaceEnrollmentRosterService:
         page: PageParams,
         visible_employee_ids: frozenset[UUID] | None,
     ) -> tuple[list[FaceRosterEntry], int]:
-        """People who still have to enroll, by name. `NEEDS_OPENING`: they cannot start until HR
-        opens it. `OPEN`: they can enroll now and have not yet. Neither includes anyone enrolled or
-        waiting for approval. `visible_employee_ids=None` is COMPANY scope."""
+        """`NEEDS_OPENING`: people who cannot enroll until HR opens it. `OPEN`: they can enroll now
+        and have not yet. Both by name, and neither includes anyone enrolled or waiting for
+        approval. `PENDING_APPROVAL`: photos submitted, waiting for HR's decision, longest wait
+        first. `visible_employee_ids=None` is COMPANY scope."""
         if visible_employee_ids is not None and not visible_employee_ids:
             return [], 0
         now = datetime.now(UTC)
@@ -142,12 +149,17 @@ class FaceEnrollmentRosterService:
         where = [
             Employee.company_id == company_id,
             _still_employed(),
-            or_(
-                EmployeeFaceProfile.id.is_(None),
-                EmployeeFaceProfile.status.in_(("REJECTED", "REVOKED")),
-            ),
-            usable if view == "OPEN" else ~func.coalesce(usable, False),
         ]
+        if view == "PENDING_APPROVAL":
+            where.append(EmployeeFaceProfile.status == "PENDING_APPROVAL")
+        else:
+            where += [
+                or_(
+                    EmployeeFaceProfile.id.is_(None),
+                    EmployeeFaceProfile.status.in_(("REJECTED", "REVOKED")),
+                ),
+                usable if view == "OPEN" else ~func.coalesce(usable, False),
+            ]
         if visible_employee_ids is not None:
             where.append(Employee.id.in_(visible_employee_ids))
         joined = (
@@ -185,10 +197,16 @@ class FaceEnrollmentRosterService:
                 Employee.display_name,
                 Employee.user_id,
                 EmployeeFaceProfile.status,
+                EmployeeFaceProfile.enrolled_at,
                 FaceEnrollmentWindow.expires_at,
                 used_up,
             )
-            .order_by(func.lower(Employee.first_name), Employee.employee_code, Employee.id)
+            .order_by(
+                *([EmployeeFaceProfile.enrolled_at] if view == "PENDING_APPROVAL" else []),
+                func.lower(Employee.first_name),
+                Employee.employee_code,
+                Employee.id,
+            )
             .limit(page.limit)
             .offset(page.offset)
         )
@@ -205,6 +223,11 @@ class FaceEnrollmentRosterService:
                     expires_at.isoformat().replace("+00:00", "Z") if expires_at else None
                 ),
                 tries_used_up=bool(expires_at and expires_at > now and spent),
+                submitted_at=(
+                    submitted.isoformat().replace("+00:00", "Z")
+                    if view == "PENDING_APPROVAL"
+                    else None
+                ),
             )
             for (
                 row_id,
@@ -215,6 +238,7 @@ class FaceEnrollmentRosterService:
                 shown,
                 user_id,
                 profile_status,
+                submitted,
                 expires_at,
                 spent,
             ) in rows
@@ -392,3 +416,38 @@ async def remind_company(
     for window in windows:
         await service.remind_before_expiry(window)
     return len(windows)
+
+
+async def remind_reviewers(
+    session: AsyncSession, settings: Settings, company_id: UUID, *, now: datetime | None = None
+) -> int:
+    """Reminds HR of photos that have waited `APPROVAL_REMINDER_AFTER` for a decision. Safe to run
+    any number of times: each submission is reminded about once. Returns how many are waiting."""
+    now = now or datetime.now(UTC)
+    waiting = (
+        (
+            await session.execute(
+                select(EmployeeFaceProfile)
+                .join(
+                    Employee,
+                    and_(
+                        Employee.id == EmployeeFaceProfile.employee_id,
+                        Employee.company_id == EmployeeFaceProfile.company_id,
+                    ),
+                )
+                .where(
+                    EmployeeFaceProfile.company_id == company_id,
+                    EmployeeFaceProfile.status == "PENDING_APPROVAL",
+                    EmployeeFaceProfile.enrolled_at <= now - APPROVAL_REMINDER_AFTER,
+                    _still_employed(),
+                )
+                .order_by(EmployeeFaceProfile.enrolled_at, EmployeeFaceProfile.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    service = FaceEnrollmentService(session, None, settings, DocumentStorageService(settings))
+    for profile in waiting:
+        await service.notify_reviewers(session, profile, reminder=True)
+    return len(waiting)

@@ -2473,9 +2473,10 @@ async def list_face_enrollment_roster(
     page: Annotated[PageParams, Depends(bounded_pagination_params)],
     view: Annotated[FaceRosterView, Query()] = "NEEDS_OPENING",
 ) -> ListEnvelope[FaceRosterEntry]:
-    """Employees who have not enrolled their face: those HR has to open enrollment for
-    (`NEEDS_OPENING`: never opened, expired, tries used up, rejected or revoked) or those who can
-    enroll now and have not yet (`OPEN`). Limited to the employees the caller's scope can see."""
+    """Employees whose face enrollment is not finished: those HR has to open it for
+    (`NEEDS_OPENING`: never opened, expired, tries used up, rejected or revoked), those who can
+    enroll now and have not yet (`OPEN`), or those whose photos wait for HR's decision
+    (`PENDING_APPROVAL`, longest wait first). Limited to employees the caller's scope can see."""
     from hrms.core.config.settings import get_settings
     from hrms.modules.employee.service import EmployeeService
 
@@ -2657,6 +2658,8 @@ async def approve_face_profile(
     scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_FACE_ENROLLMENT_MANAGE))],
     service: Annotated[FaceEnrollmentService, Depends(get_face_enrollment_service)],
 ) -> DataEnvelope[FaceProfileRead]:
+    """Refused (409 FACE_REVIEW_PHOTOS_NOT_VIEWED) until the caller has been served every photo of
+    this submission through `review-photo`."""
     data = await service.approve(
         tenant.company_id,
         employee_id,

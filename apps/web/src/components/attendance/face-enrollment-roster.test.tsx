@@ -93,6 +93,19 @@ describe("FaceEnrollmentRoster", () => {
     expect(screen.getByLabelText("Select Person 1")).toBeChecked();
   });
 
+  it("links each person waiting for approval to their photos", async () => {
+    serve([entry("1", { enrollment_state: "PENDING_APPROVAL", submitted_at: "2026-12-27T06:30:00Z" })]);
+    render(<FaceEnrollmentRoster view="PENDING_APPROVAL" timezone="Asia/Kolkata" />);
+    expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
+    // The day and month follow the viewer's locale.
+    expect(screen.getByText(/^Photos sent (27 Dec|Dec 27,) 2026, 12:00 pm IST$/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review photos of Person 1" })).toHaveAttribute(
+      "href",
+      "/app/employees/1?tab=attendance",
+    );
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   it("only lists people whose enrollment is already open", async () => {
     serve([entry("1", { enrollment_state: "ENROLLMENT_AVAILABLE", window_expires_at: "2026-12-30T06:30:00Z" })]);
     render(<FaceEnrollmentRoster view="OPEN" timezone="Asia/Kolkata" />);

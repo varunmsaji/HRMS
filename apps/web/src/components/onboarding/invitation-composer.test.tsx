@@ -83,6 +83,21 @@ describe("InvitationComposer", () => {
     });
   });
 
+  it("previews the edited text as the finished email, then goes back to editing", async () => {
+    const { user } = setup();
+    await user.type(await screen.findByLabelText("Message"), " EDITED");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    const frame = await screen.findByTitle("Email preview");
+    expect(frame).toHaveAttribute("srcdoc", filled.html_body);
+    expect(frame).toHaveAttribute("sandbox", "");
+    expect(apiClient.post).toHaveBeenLastCalledWith("/onboarding-cases/c1/invitation/preview", {
+      subject: "Welcome to Acme",
+      body: `${filled.editable_body} EDITED`,
+    });
+    await user.click(screen.getByRole("button", { name: "Edit message" }));
+    expect(screen.getByLabelText("Message")).toHaveValue(`${filled.editable_body} EDITED`);
+  });
+
   it("warns that sending revokes an existing live link", async () => {
     setup({ has_active_link: true, active_link_expires_at: "2027-01-01T00:00:00Z" });
     expect(await screen.findByText(/revokes the previous one/i)).toBeInTheDocument();

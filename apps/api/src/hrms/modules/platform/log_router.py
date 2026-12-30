@@ -15,6 +15,7 @@ from hrms.core.config.settings import get_settings
 from hrms.core.errors.base import AppError
 from hrms.core.observability.file_sink import ALL_CHANNELS
 from hrms.core.observability.log_reader import (
+    EVERY_CHANNEL,
     LEVELS,
     LogQuery,
     list_log_files,
@@ -82,7 +83,7 @@ async def log_entries(
     before: Annotated[str | None, Query(max_length=40)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> DataEnvelope[LogEntriesOut]:
-    if channel not in ALL_CHANNELS:
+    if channel != EVERY_CHANNEL and channel not in ALL_CHANNELS:
         raise InvalidLogQueryError("Unknown log file")
     levels = frozenset(v.lower() for v in level) if level else None
     if levels and not levels <= set(LEVELS):

@@ -19,6 +19,7 @@ import html
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import groupby
 
 from hrms.core.errors.base import ValidationError
 
@@ -32,11 +33,7 @@ Welcome to {{company_name}}!
 
 We are pleased to begin your pre-joining onboarding for the {{designation}} position.
 
-You will be joining the {{department}} team.
-
-Your proposed joining date is {{joining_date}}.
-
-To get everything ready before your first day, please complete your online onboarding form using the secure link below. The link is personal to you and is valid until {{invitation_expiry}}.
+To get everything ready before you join on {{joining_date}}, please complete your online onboarding form using the secure link below. The link is personal to you and is valid until {{invitation_expiry}}.
 
 {{onboarding_url}}
 
@@ -79,6 +76,7 @@ Regards,
 PREVIEW_LINK = "PREVIEW-LINK-NOT-ACTIVE"
 REDACTED_LINK = "[secure onboarding link - not retained]"
 CALL_TO_ACTION = "Complete Onboarding"
+BUTTON_COLOUR = "#0a5bd3"  # Krewoxa blue, dark enough for white text
 FOOTER_TEXT = (
     "This link is personal to you - please don't forward it. If you weren't expecting this "
     "email, you can safely ignore it."
@@ -121,6 +119,7 @@ _BY_KEY = {p.key: p for p in PLACEHOLDERS}
 
 _TOKEN = re.compile(r"\{\{\s*([A-Za-z0-9_]*)\s*\}\}")
 _PARAGRAPH_SPLIT = re.compile(r"\n[ \t]*\n+")
+_LIST_MARKER = re.compile(r"^(?:-|[0-9]{1,3}\.)[ \t]+(?=\S)")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")  # excludes \t and \n (body only)
 _ANY_CONTROL = re.compile(r"[\x00-\x1f\x7f  ]")  # subject: no line breaks at all
 
@@ -135,10 +134,20 @@ def format_expiry(value: datetime) -> str:
 
 
 @dataclass(frozen=True)
+class InvitationDetails:
+    """Stored facts shown in the email's own layout (`invitation_layout`), as `(label, value)`
+    rows. Not editable by HR and not placeholders; a fact that isn't stored has no row."""
+
+    joining: tuple[tuple[str, str], ...] = ()
+    employer: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class InvitationValues:
     """Server-resolved values. `None` marks a value the case does not have."""
 
     values: dict[str, str | None]
+    details: InvitationDetails = InvitationDetails()
 
 
 @dataclass(frozen=True)
@@ -237,16 +246,68 @@ def _paragraph_text(paragraph: str, values: InvitationValues) -> str | None:
     return out
 
 
+def _list_tag(line: str) -> str | None:
+    if not _LIST_MARKER.match(line):
+        return None
+    return "ul" if line.startswith("-") else "ol"
+
+
 def _link_html(url: str, label: str) -> str:
     return f'<a href="{html.escape(url, quote=True)}">{html.escape(label)}</a>'
 
 
+def _line_html(line: str, values: InvitationValues, onboarding_url: str) -> str:
+    """Escapes the template text and each value separately so a value can't affect structure."""
+    parts: list[str] = []
+    pos = 0
+    for match in _TOKEN.finditer(line):
+        parts.append(html.escape(line[pos : match.start()]))
+        name = match.group(1)
+        if name == "onboarding_url":
+            parts.append(_link_html(onboarding_url, onboarding_url))
+        else:
+            parts.append(html.escape(_clean_value(values.values[name] or "")))
+        pos = match.end()
+    parts.append(html.escape(line[pos:]))
+    return "".join(parts)
+
+
+def _paragraph_html(paragraph: str, values: InvitationValues, onboarding_url: str) -> str:
+    """Lines typed as "- item" or "1. item" become real lists, so they wrap neatly on a phone.
+    Decided from the typed text only: a filled-in value can never start a list."""
+    out: list[str] = []
+    for tag, group in groupby(paragraph.split("\n"), key=_list_tag):
+        lines = list(group)
+        if tag is None:
+            out.append(
+                "<p>" + "<br>".join(_line_html(x, values, onboarding_url) for x in lines) + "</p>"
+            )
+            continue
+        items = "".join(
+            f"<li>{_line_html(_LIST_MARKER.sub('', x), values, onboarding_url)}</li>" for x in lines
+        )
+        # keep HR's own numbering when a list is continued after a break
+        first = lines[0].split(".", 1)[0].strip()
+        start = f' start="{int(first)}"' if tag == "ol" and int(first) != 1 else ""
+        out.append(f"<{tag}{start}>{items}</{tag}>")
+    return "".join(out)
+
+
 def call_to_action_html(onboarding_url: str) -> str:
-    """The server-built button + visible address. Shared by the plain-text and rich-text paths."""
+    """The server-built button + visible address. Shared by the plain-text and rich-text paths.
+    The colour sits on the table cell as well: Outlook ignores padding and background on links."""
     return (
-        f'<p style="margin:24px 0">{_link_html(onboarding_url, CALL_TO_ACTION)}'
-        f'</p><p style="font-size:12px;color:#555">If the button does not work, '
-        f"copy this address into your browser:<br>{html.escape(onboarding_url)}</p>"
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+        'style="margin:24px 0 12px"><tr>'
+        f'<td align="center" bgcolor="{BUTTON_COLOUR}" '
+        f'style="background:{BUTTON_COLOUR};border-radius:8px;padding:14px 28px">'
+        f'<a href="{html.escape(onboarding_url, quote=True)}" '
+        'style="display:inline-block;color:#ffffff;font-size:16px;font-weight:bold;'
+        f'line-height:20px;text-decoration:none">{html.escape(CALL_TO_ACTION)}</a>'
+        "</td></tr></table>"
+        '<p style="font-size:12px;line-height:18px;color:#555;word-break:break-all">'
+        "If the button does not work, copy this address into your browser:<br>"
+        f"{html.escape(onboarding_url)}</p>"
     )
 
 
@@ -278,10 +339,10 @@ def append_mobile_and_footer(
 ) -> tuple[str, str]:
     if mobile_url:
         text_body += (
-            "\n\nOn a phone with the HRMS app installed, open it with this link:\n" + mobile_url
+            "\n\nOn a phone with the Krewoxa app installed, open it with this link:\n" + mobile_url
         )
         html_body += (
-            "<p>On a phone with the HRMS app installed, "
+            "<p>On a phone with the Krewoxa app installed, "
             f"{_link_html(mobile_url, 'open it in the app')}.</p>"
         )
     text_body += "\n\n" + FOOTER_TEXT
@@ -336,19 +397,7 @@ def render_invitation(
         if paragraph.strip() == "{{onboarding_url}}":
             html_parts.append(call_to_action_html(onboarding_url))
             continue
-        # escape the template text and each value separately so a value can't affect structure
-        html_line_parts: list[str] = []
-        pos = 0
-        for match in _TOKEN.finditer(paragraph):
-            html_line_parts.append(html.escape(paragraph[pos : match.start()]))
-            name = match.group(1)
-            if name == "onboarding_url":
-                html_line_parts.append(_link_html(onboarding_url, onboarding_url))
-            else:
-                html_line_parts.append(html.escape(_clean_value(values.values[name] or "")))
-            pos = match.end()
-        html_line_parts.append(html.escape(paragraph[pos:]))
-        html_parts.append("<p>" + "".join(html_line_parts).replace("\n", "<br>") + "</p>")
+        html_parts.append(_paragraph_html(paragraph, values, onboarding_url))
 
     text_body, html_body = append_mobile_and_footer(
         "\n\n".join(text_parts), "".join(html_parts), mobile_url

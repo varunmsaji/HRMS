@@ -28,6 +28,9 @@ interface FaceEnrollmentRosterProps {
 
 /** Why this person is on the list, in a few words. */
 function situation(entry: FaceRosterEntry, timezone: string): { label: string; detail: string } {
+  if (entry.enrollment_state === "PENDING_APPROVAL") {
+    return { label: "Waiting for approval", detail: `Photos sent ${formatDateTime(entry.submitted_at ?? null, timezone)}` };
+  }
   const when = formatDateTime(entry.window_expires_at, timezone);
   if (entry.enrollment_state === "ENROLLMENT_AVAILABLE") return { label: "Open", detail: `Closes ${when}` };
   if (!entry.has_login) return { label: "No login yet", detail: "They cannot enroll until they set up their login." };
@@ -38,8 +41,23 @@ function situation(entry: FaceRosterEntry, timezone: string): { label: string; d
   return { label: "Not opened", detail: "Not open now." };
 }
 
-/** HR's list of people who have not enrolled their face, with one button to open enrollment for
- * everyone ticked. The server decides person by person, so some can open while others are refused;
+const EMPTY: Record<FaceRosterView, { title: string; description: string }> = {
+  PENDING_APPROVAL: {
+    title: "No photos are waiting for approval.",
+    description: "People appear here once they have sent their face photos.",
+  },
+  NEEDS_OPENING: {
+    title: "Nobody is waiting for HR.",
+    description: "Everyone has enrolled, is waiting for approval, or can enroll now.",
+  },
+  OPEN: {
+    title: "Nobody has an open enrollment.",
+    description: "People appear here while they can enroll and have not done it yet.",
+  },
+};
+
+/** HR's list of people whose face enrollment is not finished. Photos are approved on the employee's
+ * own page, where they are shown; people HR has to open it for can be opened together, everyone ticked. The server decides person by person, so some can open while others are refused;
  * those are named with the reason. */
 export function FaceEnrollmentRoster({ view, timezone }: FaceEnrollmentRosterProps) {
   const { toast } = useToast();
@@ -144,12 +162,8 @@ export function FaceEnrollmentRoster({ view, timezone }: FaceEnrollmentRosterPro
         {refusals}
         <EmptyState
           icon={ScanFace}
-          title={canOpen ? "Nobody is waiting for HR." : "Nobody has an open enrollment."}
-          description={
-            canOpen
-              ? "Everyone has enrolled, is waiting for approval, or can enroll now."
-              : "People appear here while they can enroll and have not done it yet."
-          }
+          title={EMPTY[view].title}
+          description={EMPTY[view].description}
         />
       </div>
     );
@@ -195,10 +209,20 @@ export function FaceEnrollmentRoster({ view, timezone }: FaceEnrollmentRosterPro
                     {entry.employee_name}
                   </Link>
                   <span className="text-xs text-foreground-muted">{entry.employee_code}</span>
-                  <Badge variant={canOpen ? "outline" : "info"}>{label}</Badge>
+                  <Badge variant={canOpen ? "outline" : view === "PENDING_APPROVAL" ? "warning" : "info"}>{label}</Badge>
                 </div>
                 <p className="text-sm text-foreground-secondary">{detail}</p>
               </div>
+              {view === "PENDING_APPROVAL" ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link
+                    href={`/app/employees/${entry.employee_id}?tab=attendance`}
+                    aria-label={`Review photos of ${entry.employee_name}`}
+                  >
+                    Review photos
+                  </Link>
+                </Button>
+              ) : null}
             </li>
           );
         })}

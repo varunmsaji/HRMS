@@ -15,10 +15,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
-import { describeApiError } from "@/lib/api/errors";
+import { ApiError, describeApiError } from "@/lib/api/errors";
 import { FACE_REJECT_REASONS, faceRejectReason } from "@/lib/attendance/face-reject-reasons";
 import { formatDateTime } from "@/lib/attendance/format";
 import type { FaceEnrollmentStatus, FaceEnrollmentWindow, FaceProfile } from "@/lib/attendance/types";
+import { reportHandledError } from "@/lib/observability/report-client-error";
 import { useAuth } from "@/lib/auth/auth-context";
 
 interface FaceEnrollmentCardProps {
@@ -61,6 +62,8 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reviewPhotos, setReviewPhotos] = useState<ReviewPhotos | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [referencePhoto, setReferencePhoto] = useState<string | null>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
   const [initiateOpen, setInitiateOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -91,25 +94,54 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
 
   useEffect(() => {
     setReviewPhotos(null);
+    setPhotoError(null);
     if (!pending || !profile?.has_review_photo) return;
     let cancelled = false;
     // Fetched through the API (auth + no-store) and shown as data: URLs — the CSP allows
-    // `img-src 'self' data:` only, and the photos are never given a URL of their own. An angle
-    // that fails (enrollments from before every angle was kept have only the front) is skipped.
-    void Promise.allSettled(
+    // `img-src 'self' data:` only, and the photos are never given a URL of their own. Only a turned
+    // angle the server says does not exist is skipped (older enrollments kept fewer); any other
+    // failure hides a photo HR has to see, so approving stays off until all of them load.
+    void Promise.all(
       REVIEW_ANGLES.map(async ({ angle, label }) => {
         const path = angle === "front" ? `${base}/review-photo` : `${base}/review-photo?angle=${angle}`;
-        const file = await apiClient.download(path);
-        return { angle, label, url: await blobToDataUrl(file.blob) };
+        try {
+          const file = await apiClient.download(path);
+          return [{ angle, label, url: await blobToDataUrl(file.blob) }];
+        } catch (err) {
+          if (angle !== "front" && err instanceof ApiError && err.status === 404) return [];
+          throw err;
+        }
       }),
-    ).then((results) => {
-      if (cancelled) return;
-      setReviewPhotos(results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : [])));
-    });
+    ).then(
+      (photos) => {
+        if (!cancelled) setReviewPhotos(photos.flat());
+      },
+      (err: unknown) => {
+        if (!cancelled) setPhotoError(describeApiError(err));
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [base, pending, profile?.has_review_photo]);
+    // `profile` is a new object on every read, so a new submission is always fetched afresh.
+  }, [base, pending, profile]);
+
+  useEffect(() => {
+    setReferencePhoto(null);
+    if (!pending) return;
+    let cancelled = false;
+    // Only a help: nothing on the record, or no permission to see documents, shows nothing.
+    apiClient
+      .download(`/employees/${employeeId}/documents/photo`)
+      .then((file) => blobToDataUrl(file.blob))
+      .then((url) => {
+        if (!cancelled) setReferencePhoto(url);
+      })
+      .catch(reportHandledError);
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId, pending]);
 
   async function act(
     run: () => Promise<unknown>,
@@ -198,7 +230,7 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
         <Button type="button" variant="outline" disabled={busy} onClick={() => setRejectOpen(true)}>
           Reject
         </Button>
-        <Button type="button" disabled={busy} onClick={() => void approve()}>
+        <Button type="button" disabled={busy || !reviewPhotos?.length} onClick={() => void approve()}>
           Approve
         </Button>
       </>
@@ -260,12 +292,36 @@ export function FaceEnrollmentCard({ employeeId, employeeLabel }: FaceEnrollment
       </div>
 
       {pending ? (
-        reviewPhotos === null ? (
+        !profile?.has_review_photo ? (
+          <p className="text-sm text-foreground-muted">
+            There are no photos to check, so this cannot be approved. Reject it and ask {employeeLabel} to enroll again.
+          </p>
+        ) : photoError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-foreground-secondary">
+            <span>The submitted photos could not be loaded, so this cannot be approved yet. {photoError}</span>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
+        ) : reviewPhotos === null ? (
           <p className="text-sm text-foreground-muted">Loading submitted photos…</p>
-        ) : reviewPhotos.length === 0 ? (
-          <p className="text-sm text-foreground-muted">The submitted photos could not be loaded.</p>
         ) : (
           <ul aria-label="Submitted face photos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {referencePhoto ? (
+              <li>
+                <figure className="space-y-1">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- data URL from the employee's documents */}
+                  <img
+                    src={referencePhoto}
+                    alt={`Photo on ${employeeLabel}'s record`}
+                    className="aspect-[3/4] w-full rounded-md border-2 border-primary bg-surface-secondary object-cover"
+                  />
+                  <figcaption className="text-center text-xs font-medium text-foreground">
+                    On their record (compare)
+                  </figcaption>
+                </figure>
+              </li>
+            ) : null}
             {reviewPhotos.map(({ angle, label, url }) => (
               <li key={angle}>
                 <figure className="space-y-1">

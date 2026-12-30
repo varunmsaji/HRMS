@@ -17,6 +17,7 @@ vi.mock("@/lib/auth/auth-context", () => ({
 
 import { FaceEnrollmentCard } from "@/components/attendance/face-enrollment-card";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/errors";
 import type { FaceEnrollmentStatus, FaceProfile } from "@/lib/attendance/types";
 
 const mockedGet = vi.mocked(apiClient.get);
@@ -25,6 +26,9 @@ const mockedDelete = vi.mocked(apiClient.delete);
 const mockedDownload = vi.mocked(apiClient.download);
 
 const BASE = "/attendance/face-profiles/emp-1";
+const RECORD_PHOTO = "/employees/emp-1/documents/photo";
+const JPEG = { blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null };
+const notFound = () => Promise.reject(new ApiError({ status: 404, code: "NOT_FOUND", message: "Resource not found" }));
 
 const PROFILE: FaceProfile = {
   id: "fp-1",
@@ -157,7 +161,7 @@ describe("FaceEnrollmentCard", () => {
     );
     const jpeg = { blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null };
     mockedDownload.mockImplementation((path: string) =>
-      /angle=(up|down)$/.test(path) ? Promise.reject(new Error("not found")) : Promise.resolve(jpeg),
+      /angle=(up|down)$/.test(path) || path === RECORD_PHOTO ? notFound() : Promise.resolve(jpeg),
     );
     mockedPost.mockResolvedValue({ ...PROFILE, status: "ENROLLED" });
     const user = userEvent.setup();
@@ -196,7 +200,7 @@ describe("FaceEnrollmentCard", () => {
     statusSequence({ profile: PROFILE, open_window: null });
     const jpeg = { blob: new Blob([new Uint8Array([0xff, 0xd8])], { type: "image/jpeg" }), filename: null };
     mockedDownload.mockImplementation((path: string) =>
-      path.includes("?angle=") ? Promise.reject(new Error("not found")) : Promise.resolve(jpeg),
+      path.includes("?angle=") || path === RECORD_PHOTO ? notFound() : Promise.resolve(jpeg),
     );
     renderCard();
 
@@ -204,6 +208,46 @@ describe("FaceEnrollmentCard", () => {
     expect(photo).toBeInTheDocument();
     expect(screen.getAllByAltText(/^Face submitted for Priya Sharma/)).toHaveLength(1);
     expect(screen.queryByText("Turned left")).not.toBeInTheDocument();
+  });
+
+  it("keeps Approve off until every photo has loaded, and lets HR try again", async () => {
+    statusSequence({ profile: PROFILE, open_window: null }, { profile: { ...PROFILE }, open_window: null });
+    let broken = true;
+    mockedDownload.mockImplementation((path: string) => {
+      if (/angle=(up|down)$/.test(path) || path === RECORD_PHOTO) return notFound();
+      if (broken && path.endsWith("angle=left")) {
+        return Promise.reject(new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "Something went wrong" }));
+      }
+      return Promise.resolve(JPEG);
+    });
+    const user = userEvent.setup();
+    renderCard();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("cannot be approved yet");
+    expect(screen.queryAllByAltText(/^Face submitted for/)).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+
+    broken = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findAllByAltText(/^Face submitted for/)).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("does not offer approval while the photos are still loading", async () => {
+    statusSequence({ profile: PROFILE, open_window: null });
+    mockedDownload.mockReturnValue(new Promise(() => undefined));
+    renderCard();
+    expect(await screen.findByText("Loading submitted photos…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  });
+
+  it("shows the photo on the employee's record beside the submitted ones", async () => {
+    statusSequence({ profile: PROFILE, open_window: null });
+    mockedDownload.mockImplementation((path: string) => (/angle=(up|down)$/.test(path) ? notFound() : Promise.resolve(JPEG)));
+    renderCard();
+    expect(await screen.findByAltText("Photo on Priya Sharma's record")).toBeInTheDocument();
+    expect(screen.getAllByAltText(/^Face submitted for/)).toHaveLength(3);
   });
 
   it("rejects with a reason", async () => {

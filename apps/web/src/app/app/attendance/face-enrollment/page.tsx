@@ -11,17 +11,17 @@ import type { FaceRosterView } from "@/lib/attendance/types";
 import { useAuth } from "@/lib/auth/auth-context";
 import { usePermissions } from "@/lib/auth/use-permissions";
 
-/** Who has not enrolled their face yet, and opening enrollment for several of them at once. */
+/** Whose photos wait for approval, who has not enrolled yet, and opening it for several at once. */
 export default function FaceEnrollmentPage() {
   const { user } = useAuth();
   const { can } = usePermissions();
-  const [view, setView] = useState<FaceRosterView>("NEEDS_OPENING");
+  const [view, setView] = useState<FaceRosterView>("PENDING_APPROVAL");
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Face enrollment"
-        description="Employees who have not enrolled their face. Once it closes, only HR can open it again."
+        description="Approve the photos employees have sent, and open enrollment for those who have not enrolled."
         backHref="/app/attendance"
         backLabel="Attendance"
       />
@@ -31,6 +31,7 @@ export default function FaceEnrollmentPage() {
         <>
           <FormField id="face-enrollment-view" label="Show" className="w-64">
             <NativeSelect value={view} onChange={(e) => setView(e.target.value as FaceRosterView)}>
+              <option value="PENDING_APPROVAL">Waiting for approval</option>
               <option value="NEEDS_OPENING">Waiting for HR to open</option>
               <option value="OPEN">Open, not done yet</option>
             </NativeSelect>

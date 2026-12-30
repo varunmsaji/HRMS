@@ -133,7 +133,9 @@ class _FacePunchCardState extends ConsumerState<FacePunchCard> {
     } else if (_loadError != null) {
       message = _loadError!;
       actions = [OutlinedButton(onPressed: _load, child: const Text('Retry'))];
-    } else if (status!.isEnrolled) {
+    } else if (status!.isEnrolled && !status.faceVerificationRequired) {
+      message = 'Face check-in is not available right now. Punch in the normal way.';
+    } else if (status.isEnrolled) {
       final phase = ref.watch(punchControllerProvider.select((s) => s.facePhase));
       final busy = phase != FacePhase.idle;
       message = switch (phase) {

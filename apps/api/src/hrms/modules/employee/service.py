@@ -4368,6 +4368,31 @@ class EmployeeDocumentService:
             result.append(employee_document_to_read_with_url(document, url))
         return result
 
+    async def get_photo(
+        self,
+        company_id: UUID,
+        employee_id: UUID,
+        *,
+        scope: DataScope | None = None,
+        caller_employee_id: UUID | None = None,
+    ) -> tuple[bytes, str]:
+        """The newest PHOTO on the record that is a picture and was not rejected, as bytes: shown
+        inside a screen, where the browser's content policy refuses the storage's own URLs."""
+        await self._assert_employee_visible(
+            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+        )
+        documents = await self._repo.list_documents(
+            self._session, company_id=company_id, employee_id=employee_id
+        )
+        for document in reversed(documents):  # listed oldest first
+            if (
+                document.document_type == "PHOTO"
+                and document.status != "REJECTED"
+                and document.content_type.startswith("image/")
+            ):
+                return await self._storage.get_object(key=document.s3_key), document.content_type
+        raise NotFoundError("Resource not found")
+
     @logged_operation("documents.employee_document.delete", logger_name="hrms.documents")
     async def delete_document(
         self,

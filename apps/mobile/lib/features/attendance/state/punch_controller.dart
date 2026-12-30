@@ -17,6 +17,10 @@ import '../../../core/diagnostics/app_diagnostics.dart';
 /// Server code: the face service is down and one check-in without a face check is allowed.
 const faceProviderOutage = 'FACE_PROVIDER_OUTAGE';
 
+/// Server codes for "no face check can be made at all" (switched off, or this face does not fit the
+/// current service). The server then takes normal check-ins, so the status is read again.
+const _faceNotPossible = {'FACE_NOT_ENROLLED', 'FACE_VERIFICATION_UNAVAILABLE', 'FACE_LIVENESS_UNAVAILABLE'};
+
 /// Where a face punch is in its flow (drives the face card's sentence and disables its buttons).
 enum FacePhase { idle, locating, challenge, capturing, verifying }
 
@@ -84,7 +88,8 @@ abstract class PunchUi {
   /// A punch was recorded: refresh what the screen shows.
   void onPunched();
 
-  /// The server said there is no enrolled face: re-read the enrollment status.
+  /// The server said no face check is possible for this employee: re-read the enrollment status,
+  /// which decides whether the normal check-in is offered.
   void onFaceNotEnrolled();
 }
 
@@ -229,7 +234,7 @@ class PunchController extends StateNotifier<PunchState> {
         session = await repository.startFaceLivenessSession(direction);
       } catch (error) {
         _say(ui, describeApiError(error));
-        if (error is ApiError && error.code == 'FACE_NOT_ENROLLED') _notEnrolled(ui);
+        if (error is ApiError && _faceNotPossible.contains(error.code)) _notEnrolled(ui);
         return;
       }
       if (!ui.active) return;
@@ -313,7 +318,7 @@ class PunchController extends StateNotifier<PunchState> {
                 ? 'No response from the server — your punch may have been recorded. Trying again is safe: it will not be recorded twice.'
                 : describeApiError(error),
           );
-          if (error is ApiError && error.code == 'FACE_NOT_ENROLLED') _notEnrolled(ui);
+          if (error is ApiError && _faceNotPossible.contains(error.code)) _notEnrolled(ui);
         }
       }
     } finally {

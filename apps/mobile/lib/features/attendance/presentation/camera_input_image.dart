@@ -1,9 +1,10 @@
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:image/image.dart' as img;
 
 import '../domain/face_shot_selection.dart';
 
@@ -124,28 +125,30 @@ Future<Uint8List> readAndDeleteCapture(XFile file) async {
   }
 }
 
-/// Sharpness of the [face] area of an encoded photo, or null when it cannot be measured.
-Future<double?> photoSharpness(Uint8List photo, Rect face) async {
-  ui.Codec? codec;
-  ui.Image? image;
+/// Sharpness of the [face] area of a JPEG photo, or null when it cannot be measured.
+///
+/// Decoded on the CPU, in a background isolate, and never through `dart:ui`: copying an image to or
+/// from the GPU aborts the whole app on some phones (Impeller on OpenGL ES, "Must be able to encode
+/// GL commands without error"), and no Dart code can catch that.
+Future<double?> photoSharpness(Uint8List photo, Rect face) =>
+    compute(_measureSharpness, (photo: photo, left: face.left.round(), top: face.top.round(), right: face.right.round(), bottom: face.bottom.round()));
+
+double? _measureSharpness(({Uint8List photo, int left, int top, int right, int bottom}) job) {
   try {
-    codec = await ui.instantiateImageCodec(photo);
-    image = (await codec.getNextFrame()).image;
-    final pixels = await image.toByteData();
-    if (pixels == null) return null;
+    final decoded = img.decodeJpg(job.photo);
+    if (decoded == null) return null;
+    // Face boxes are in upright coordinates; [regionSharpness] reads four bytes per pixel.
+    final upright = img.bakeOrientation(decoded);
     return regionSharpness(
-      pixels.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes),
-      width: image.width,
-      height: image.height,
-      left: face.left.round(),
-      top: face.top.round(),
-      right: face.right.round(),
-      bottom: face.bottom.round(),
+      upright.convert(format: img.Format.uint8, numChannels: 4).getBytes(order: img.ChannelOrder.rgba),
+      width: upright.width,
+      height: upright.height,
+      left: job.left,
+      top: job.top,
+      right: job.right,
+      bottom: job.bottom,
     );
   } catch (_) {
     return null;
-  } finally {
-    image?.dispose();
-    codec?.dispose();
   }
 }

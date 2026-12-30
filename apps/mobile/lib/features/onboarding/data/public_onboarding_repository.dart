@@ -24,6 +24,8 @@ class PublicOnboardingCase {
     required this.writable,
     required this.sections,
     required this.reviews,
+    this.companyName,
+    this.companyLogo,
   });
 
   final String status;
@@ -34,6 +36,13 @@ class PublicOnboardingCase {
   /// Section JSON blobs keyed by wire name (`personal_info`, …).
   final Map<String, Map<String, dynamic>> sections;
   final List<SectionReview> reviews;
+
+  /// Who the candidate is joining, from `role_summary`. Only [PublicOnboardingRepository.getCase]
+  /// carries it: the save and submit responses leave it out.
+  final String? companyName;
+
+  /// The uploaded logo as a `data:` URI.
+  final String? companyLogo;
 
   SectionReview? reviewFor(String section) {
     for (final r in reviews) {
@@ -64,6 +73,8 @@ class PublicOnboardingCase {
         reviews: ((json['section_reviews'] as List?) ?? const [])
             .map((e) => SectionReview.fromJson(e as Map<String, dynamic>))
             .toList(),
+        companyName: (json['role_summary'] as Map?)?['company_name'] as String?,
+        companyLogo: (json['role_summary'] as Map?)?['company_logo'] as String?,
       );
 }
 

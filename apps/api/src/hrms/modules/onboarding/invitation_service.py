@@ -4,7 +4,6 @@ The send itself stays in `OnboardingTokenService.send_invite` (token lifecycle +
 the helpers here, so preview and send share `resolve_values` and `render_invitation`.
 """
 
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
@@ -29,8 +28,8 @@ from hrms.modules.onboarding.invitation_compose import (
     format_expiry,
     render_editable_body,
     render_invitation,
-    with_brand_header,
 )
+from hrms.modules.onboarding.invitation_layout import build_details, with_invitation_layout
 from hrms.modules.onboarding.invitation_rich_text import render_invitation_document
 from hrms.modules.onboarding.invitation_schemas import (
     InvitationComposeRead,
@@ -97,6 +96,20 @@ class OnboardingInvitationService:
                 ).name
             except NotFoundError:
                 department = None
+        branch = None
+        if case.branch_id is not None:
+            try:
+                branch = await organisation.get_branch(company_id, case.branch_id)
+            except NotFoundError:
+                branch = None
+        legal_entity = None
+        if case.legal_entity_id is not None:
+            try:
+                legal_entity = await organisation.get_legal_entity(company_id, case.legal_entity_id)
+            except NotFoundError:
+                legal_entity = None
+        joining_date = format_date(case.proposed_joining_date)
+        expiry = format_expiry(expires_at)
         values = InvitationValues(
             {
                 "candidate_first_name": case.candidate_first_name,
@@ -105,9 +118,18 @@ class OnboardingInvitationService:
                 "company_name": company.name,
                 "designation": designation,
                 "department": department,
-                "joining_date": format_date(case.proposed_joining_date),
-                "invitation_expiry": format_expiry(expires_at),
-            }
+                "joining_date": joining_date,
+                "invitation_expiry": expiry,
+            },
+            build_details(
+                company=company,
+                legal_entity=legal_entity,
+                branch=branch,
+                designation=designation,
+                department=department,
+                joining_date=joining_date,
+                link_expiry=expiry,
+            ),
         )
         return values, company.name
 
@@ -141,9 +163,10 @@ class OnboardingInvitationService:
                 onboarding_url=onboarding_url,
                 mobile_url=mobile_url,
             )
-        # Preview and send both come through here, so HR sees the logo exactly as it's sent.
-        logo_url = brand_logo_url(self._settings.web_app_base_url)
-        return replace(rendered, html_body=with_brand_header(rendered.html_body, logo_url))
+        # Preview, send and the retained copy all come through here, so they can't disagree.
+        return with_invitation_layout(
+            rendered, values=values, logo_url=brand_logo_url(self._settings.web_app_base_url)
+        )
 
     def redacted_text(
         self,
