@@ -64,6 +64,7 @@ class FieldSpec {
     this.orderStart = 0,
     this.intValue = false,
     this.dependsOn,
+    this.countryKey,
     this.choiceMap = const {},
   });
 
@@ -108,6 +109,10 @@ class FieldSpec {
   /// For a [FieldKind.choice] whose options depend on another field: the options come from
   /// `choiceMap[values[dependsOn]]` (a choice source key) instead of a fixed [choiceKey].
   final String? dependsOn;
+
+  /// For a [FieldKind.pincode]: the field holding the address's country. With it, only an Indian
+  /// address needs a six-digit PIN code ([indianPincodeOnly]); without it, every value does.
+  final String? countryKey;
   final Map<String, String> choiceMap;
 }
 
@@ -152,6 +157,14 @@ final _phonePattern = RegExp(r'^\+?[0-9 ()-]{7,20}$');
 final _pincodePattern = RegExp(r'^[1-9][0-9]{5}$');
 final _dateTimePattern = RegExp(r'^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$');
 final _timePattern = RegExp(r'^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$');
+
+/// The API's own rule for an address in any country (`Pincode` in `employee/schemas.py`).
+final _postcodePattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 -]{1,8}[A-Za-z0-9]$');
+
+/// Whether the PIN code field [f] accepts only an Indian PIN code. A country left blank accepts any
+/// postcode, so an older record without one can still be saved.
+bool indianPincodeOnly(FieldSpec f, Map<String, dynamic> values) =>
+    f.countryKey == null || (values[f.countryKey] as String? ?? '').trim().toUpperCase() == 'IN';
 
 /// Whether [f] applies given the other values. (`editOnly` is the form's concern, not this one's.)
 bool fieldVisible(FieldSpec f, Map<String, dynamic> values) {
@@ -331,7 +344,11 @@ Map<String, String> validateRow(FormSpec spec, Map<String, dynamic> values) {
         final digits = text.replaceAll(RegExp(r'[^0-9]'), '').length;
         if (!_phonePattern.hasMatch(text) || digits < 7 || digits > 15) errors[f.key] = 'Enter a valid phone number.';
       case FieldKind.pincode:
-        if (!_pincodePattern.hasMatch(text)) errors[f.key] = 'Enter a 6-digit PIN code.';
+        if (indianPincodeOnly(f, values)) {
+          if (!_pincodePattern.hasMatch(text)) errors[f.key] = 'Enter a 6-digit PIN code.';
+        } else if (!_postcodePattern.hasMatch(text)) {
+          errors[f.key] = 'Enter a valid postcode.';
+        }
       case FieldKind.time:
         if (!_timePattern.hasMatch(text)) errors[f.key] = 'Use HH:MM (24-hour).';
       case FieldKind.dateTime:

@@ -126,8 +126,8 @@ class _SpecFormState extends State<SpecForm> {
     return '${formatDayDate(v.substring(0, t))} · ${time.length >= 5 ? time.substring(0, 5) : time}';
   }
 
-  TextInputType _keyboard(FieldKind t) {
-    switch (t) {
+  TextInputType _keyboard(FieldSpec f) {
+    switch (f.kind) {
       case FieldKind.integer:
       case FieldKind.aadhaar:
         return TextInputType.number;
@@ -139,7 +139,10 @@ class _SpecFormState extends State<SpecForm> {
       case FieldKind.phone:
         return TextInputType.phone;
       case FieldKind.pincode:
-        return TextInputType.number;
+        // Digits until the address is known to be abroad: another country, or letters already there.
+        final country = f.countryKey == null ? '' : (widget.values[f.countryKey] as String? ?? '').trim();
+        final abroad = !indianPincodeOnly(f, widget.values) && (country.isNotEmpty || RegExp('[A-Za-z]').hasMatch(widget.values[f.key] as String? ?? ''));
+        return abroad ? TextInputType.text : TextInputType.number;
       case FieldKind.email:
         return TextInputType.emailAddress;
       case FieldKind.multiline:
@@ -330,13 +333,13 @@ class _SpecFormState extends State<SpecForm> {
           child: TextField(
             controller: _controller(f),
             enabled: !_disabled(f),
-            keyboardType: _keyboard(f.kind),
+            keyboardType: _keyboard(f),
             minLines: f.kind == FieldKind.multiline ? 3 : 1,
             maxLines: f.kind == FieldKind.multiline ? 6 : 1,
             // The keyboard's action moves to the next field (audit MOB-UX-025).
             textInputAction: f.kind == FieldKind.multiline ? TextInputAction.newline : TextInputAction.next,
             textCapitalization: switch (f.kind) {
-              FieldKind.pan || FieldKind.upper => TextCapitalization.characters,
+              FieldKind.pan || FieldKind.upper || FieldKind.pincode => TextCapitalization.characters,
               FieldKind.multiline => TextCapitalization.sentences,
               _ => TextCapitalization.none,
             },
@@ -347,7 +350,9 @@ class _SpecFormState extends State<SpecForm> {
               _ => null,
             },
             inputFormatters: switch (f.kind) {
-              FieldKind.pincode => [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+              FieldKind.pincode => indianPincodeOnly(f, widget.values)
+                  ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)]
+                  : [FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9 -]')), LengthLimitingTextInputFormatter(10)],
               FieldKind.aadhaar => [FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')), LengthLimitingTextInputFormatter(14)],
               FieldKind.phone => [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ()-]')), LengthLimitingTextInputFormatter(20)],
               _ => null,
