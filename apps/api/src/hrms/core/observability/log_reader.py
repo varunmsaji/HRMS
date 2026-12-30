@@ -2,8 +2,8 @@
 
 Safety properties:
 
-* the channel is chosen from a fixed allow-list (`ALL_CHANNELS`) and mapped to a file name by this
-  module — no part of a request ever becomes a path;
+* the channel is chosen from a fixed allow-list (`ALL_CHANNELS`, or all of them) and mapped to a
+  file name by this module — no part of a request ever becomes a path;
 * the lines were redacted before they were written (`redact_event`); nothing is added or unmasked
   here, and free-text search is a plain substring match on the stored line;
 * every call is bounded: at most `MAX_FILES` files (live + rotated backups), `MAX_SCAN_BYTES`
@@ -16,12 +16,18 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hrms.core.observability.file_sink import ALL_CHANNELS
+from hrms.core.observability.file_sink import (
+    ALL_CHANNELS,
+    MODULE_CHANNELS,
+)
+
+#: Not a file: every file, merged. `app` is read last because it is the shortest-lived copy.
+EVERY_CHANNEL = "all"
 
 MAX_LIMIT = 200
 MAX_FILES = 6
@@ -86,7 +92,29 @@ def list_log_files(directory: Path) -> list[LogFileInfo]:
     return result
 
 
+def _read_every_channel(directory: Path, query: LogQuery) -> LogPage:
+    """One record is in several files; the first copy found is kept, and `errors` comes first
+    because only its copy has the traceback."""
+    limit = max(1, min(query.limit, MAX_LIMIT))
+    merged: dict[str, dict[str, Any]] = {}
+    truncated = more = False
+    for channel in ("errors", *MODULE_CHANNELS, "app"):
+        page = read_entries(directory, replace(query, channel=channel))
+        truncated = truncated or page.truncated
+        more = more or page.next_before is not None
+        for entry in page.entries:
+            same = {k: v for k, v in entry.items() if k != "exception"}
+            merged.setdefault(json.dumps(same, sort_keys=True), entry)
+    entries = sorted(merged.values(), key=lambda e: str(e.get("timestamp", "")), reverse=True)
+    more = more or len(entries) > limit
+    entries = entries[:limit]
+    oldest = str(entries[-1].get("timestamp", "")) if entries else ""
+    return LogPage(entries, (oldest or None) if more else None, truncated)
+
+
 def read_entries(directory: Path, query: LogQuery) -> LogPage:
+    if query.channel == EVERY_CHANNEL:
+        return _read_every_channel(directory, query)
     if query.channel not in ALL_CHANNELS:
         raise ValueError("unknown channel")
     limit = max(1, min(query.limit, MAX_LIMIT))

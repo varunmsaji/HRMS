@@ -236,6 +236,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from hrms.modules.platform.face_comparison_router import (
         router as platform_face_comparison_router,
     )
+    from hrms.modules.platform.issues_router import router as platform_issues_router
     from hrms.modules.platform.log_router import router as platform_log_router
     from hrms.modules.platform.router import router as platform_router
 
@@ -261,6 +262,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(account_invite_public_router, prefix="/v1")
     app.include_router(platform_router, prefix="/v1")
     app.include_router(platform_log_router, prefix="/v1")
+    app.include_router(platform_issues_router, prefix="/v1")
     app.include_router(platform_email_log_router, prefix="/v1")
     app.include_router(platform_face_comparison_router, prefix="/v1")
 

@@ -303,7 +303,8 @@ A server failure shows the user a reference such as `ERR-1A2B3C4D` (web and mobi
 "Something went wrong"). It is a hash of the request id, written on every server-error record as
 the `reference` field, so one search finds the whole story:
 
-1. Platform console → Logs → channel `errors` → search `ERR-1A2B3C4D`, or
+1. Platform console → System logs → search `ERR-1A2B3C4D` (looks in every file), or open the issue in
+   Issues & health, or
    `grep -h '"reference": "ERR-1A2B3C4D"' apps/api/logs/errors.log*`.
 2. The record has the traceback (`exception`), `http_path` (route template), `status_code`,
    `company_id`, `user_id`, and the `request_id` — search that id to see the access line and any

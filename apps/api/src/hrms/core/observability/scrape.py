@@ -150,6 +150,11 @@ def _storage_families() -> list[Metric]:
     return families
 
 
+def probe_jobs() -> dict[str, Any] | None:
+    """The background-job report of `hrms.ops.job_health`, or None when Redis cannot be read."""
+    return _probe_jobs_sync()
+
+
 async def _gather() -> list[Metric]:
     settings = get_settings()
     db_task = asyncio.create_task(_probe_database())

@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Fragment, Suspense, useCallback, useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
@@ -34,14 +35,22 @@ function formatBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export default function PlatformLogsPage() {
+/** A reference or request can be in any file (an outage is a warning, so not in errors.log). */
+const EVERY_FILE = "all";
+const isReference = (text: string) => /^ERR-/i.test(text);
+
+function LogsView() {
+  // "Issues & health" links here with a reference or a request already filled in.
+  const params = useSearchParams();
+  const linkedText = params.get("q") ?? "";
+  const linkedRequest = params.get("request_id") ?? "";
   const [files, setFiles] = useState<LogFileInfo[]>([]);
   const [enabled, setEnabled] = useState(true);
-  const [channel, setChannel] = useState("errors");
+  const [channel, setChannel] = useState(linkedText || linkedRequest ? EVERY_FILE : "errors");
   const [level, setLevel] = useState("");
-  const [q, setQ] = useState("");
-  const [requestId, setRequestId] = useState("");
-  const [applied, setApplied] = useState({ q: "", requestId: "" });
+  const [q, setQ] = useState(linkedText);
+  const [requestId, setRequestId] = useState(linkedRequest);
+  const [applied, setApplied] = useState({ q: linkedText, requestId: linkedRequest });
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -129,7 +138,12 @@ export default function PlatformLogsPage() {
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              setApplied({ q: q.trim(), requestId: requestId.trim() });
+              const text = q.trim();
+              if (isReference(text) || requestId.trim()) {
+                setChannel(EVERY_FILE);
+                setLevel("");
+              }
+              setApplied({ q: text, requestId: requestId.trim() });
             }}
           >
             <NativeSelect
@@ -138,6 +152,7 @@ export default function PlatformLogsPage() {
               onChange={(e) => setChannel(e.target.value)}
               aria-label="Log file"
             >
+              <option value={EVERY_FILE}>All files</option>
               {(files.length
                 ? files
                 : [{ channel: "errors", size_bytes: 0, modified_at: null, backups: 0 }]
@@ -248,8 +263,9 @@ export default function PlatformLogsPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              setChannel("app");
+                              setChannel(EVERY_FILE);
                               setLevel("");
+                              setQ("");
                               setRequestId(id);
                               setApplied({ q: "", requestId: id });
                             }}
@@ -286,5 +302,13 @@ export default function PlatformLogsPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function PlatformLogsPage() {
+  return (
+    <Suspense fallback={null}>
+      <LogsView />
+    </Suspense>
   );
 }
