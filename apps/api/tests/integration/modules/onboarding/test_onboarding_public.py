@@ -13,6 +13,7 @@ unknown/expired/revoked token handling (all indistinguishable `404`s, never a di
 token failure mode), and cross-tenant isolation — the highest-risk property of this whole slice
 (plan §10)."""
 
+from base64 import b64encode
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -393,3 +394,53 @@ async def test_public_tokens_do_not_cross_tenant_boundaries(
     finally:
         await _teardown_with_tokens(company_id=company_id_a, user_id=user_id_a)
         await _teardown_with_tokens(company_id=company_id_b, user_id=user_id_b)
+
+
+async def test_candidate_page_carries_the_company_name_and_uploaded_logo_only(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    logo = "data:image/png;base64," + b64encode(b"\x89PNG\r\n\x1a\nlogo").decode()
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        case = await _create_case(client, headers)
+        token = await _issue_token(company_id=company_id, case_id=UUID(case["id"]))
+
+        async def save_logo(value: str) -> str | None:
+            """Saves it as an admin; returns the logo the candidate's page then gets."""
+            profile = (await client.get("/v1/companies/current", headers=headers)).json()["data"]
+            saved = await client.patch(
+                "/v1/companies/current",
+                headers={**headers, "If-Match": str(profile["version"])},
+                json={"branding": {"logo_url": value, "theme": None}},
+            )
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["data"]["branding"]["logo_url"] == value
+            public = await client.get(f"/v1/public/onboarding/{token}")
+            assert public.status_code == 200, public.text
+            summary = public.json()["data"]["role_summary"]
+            assert summary["company_name"] == profile["name"]
+            result: str | None = summary["company_logo"]
+            return result
+
+        image = f"/v1/public/companies/{company_id}/logo"
+        assert (await client.get(image)).status_code == 404
+
+        assert await save_logo(logo) == logo
+        served = await client.get(image)
+        assert served.status_code == 200
+        assert served.headers["content-type"] == "image/png"
+        assert served.content == b"\x89PNG\r\n\x1a\nlogo"
+        preview = await client.post(
+            f"/v1/onboarding-cases/{case['id']}/invitation/preview",
+            headers=headers,
+            json={"subject": "Welcome", "body": "Hi {{onboarding_url}}"},
+        )
+        assert preview.status_code == 200, preview.text
+        assert f"/company-logo/{company_id}?v=" in preview.json()["data"]["html_body"]
+
+        # the page's content policy would block it, so the candidate gets the name alone
+        assert await save_logo("https://cdn.example.com/logo.png") is None
+        assert (await client.get(image)).status_code == 404
+        assert (await client.get(f"/v1/public/companies/{uuid4()}/logo")).status_code == 404
+    finally:
+        await _teardown_with_tokens(company_id=company_id, user_id=user_id)

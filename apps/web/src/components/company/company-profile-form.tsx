@@ -1,4 +1,5 @@
 import { FormField } from "@/components/common/form-field";
+import { CompanyLogoField } from "@/components/company/company-logo-field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { COMPANY_SIZE_BANDS } from "@/lib/company/types";
@@ -235,9 +236,11 @@ export function CompanyProfileForm({
       <section>
         <h3 className="text-sm font-medium text-foreground">Branding</h3>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField id="logoUrl" label="Logo URL" error={errors.logoUrl}>
-            <Input value={values.logoUrl} onChange={(e) => update("logoUrl", e.target.value)} />
-          </FormField>
+          <CompanyLogoField
+            value={values.logoUrl}
+            error={errors.logoUrl}
+            onChange={(logo) => update("logoUrl", logo)}
+          />
           <FormField id="primaryColor" label="Primary color" error={errors.primaryColor}>
             <Input
               placeholder="#4F46E5"

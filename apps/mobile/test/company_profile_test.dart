@@ -73,6 +73,23 @@ void main() {
     expect(spec.extraValidate!(profileToForm(_profile)), isEmpty);
   });
 
+  testWidgets('an uploaded logo is never shown as text and survives a colour change', (tester) async {
+    const logo = 'data:image/png;base64,iVBORw0KGgo=';
+    final api = await _pump(tester, profile: {..._profile, 'branding': {'logo_url': logo, 'theme': {'primary_color': '#4F46E5'}}});
+    expect(find.text('Uploaded'), findsOneWidget);
+    expect(find.textContaining('base64'), findsNothing);
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('base64'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, '#4F46E5'), '#000000');
+    await tester.scrollUntilVisible(find.text('Save changes'), 400, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(api.calls.singleWhere((c) => c.method == 'PATCH').body, {
+      'branding': {'logo_url': logo, 'theme': {'primary_color': '#000000'}},
+    });
+  });
+
   testWidgets('shows every section of the profile', (tester) async {
     await _pump(tester);
     for (final t in ['Basic information', 'Contact information', 'Address', 'Localization', 'Working schedule', 'Business hours', 'Branding', 'Company metadata']) {

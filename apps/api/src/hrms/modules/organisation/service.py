@@ -207,6 +207,7 @@ from hrms.modules.organisation.schemas import (
     calendar_exception_to_read,
     company_to_profile_read,
     count_working_days,
+    decode_uploaded_logo,
     department_to_audit_dict,
     department_to_read,
     designation_to_audit_dict,
@@ -934,6 +935,14 @@ class OrganisationService:
             raise NotFoundError("Resource not found")
         return company_to_profile_read(company)
 
+    async def get_uploaded_logo(self, company_id: UUID) -> tuple[str, bytes]:
+        """The logo as `(content type, bytes)`, for the public image address used in emails."""
+        company = await self._repo.get_company(self._session, company_id=company_id)
+        logo = decode_uploaded_logo(company.logo_url) if company is not None else None
+        if logo is None:
+            raise NotFoundError("Resource not found")
+        return logo
+
     async def update_company_profile(
         self,
         company_id: UUID,
@@ -984,7 +993,7 @@ class OrganisationService:
             current_profile = company_to_profile_read(current)
             raise StaleResourceError(
                 "The company profile has been modified by another request",
-                current=profile_to_audit_dict(current_profile),
+                current=current_profile.model_dump(mode="json"),
             )
 
         after_profile = company_to_profile_read(updated)

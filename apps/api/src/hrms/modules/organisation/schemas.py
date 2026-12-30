@@ -1,5 +1,8 @@
 """Pydantic request/response shapes for the organisation module."""
 
+import base64
+import binascii
+import hashlib
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -229,11 +232,66 @@ class ThemeSchema(BaseModel):
     primary_color: str | None = Field(default=None, max_length=32)
 
 
+#: An uploaded logo is kept in `company.logo_url` as a `data:` URI, so it can be shown on pages
+#: whose content policy allows no other image host. The company row is read on every request, so
+#: the image must stay small; the web form scales it down before saving.
+COMPANY_LOGO_MAX_BYTES = 48 * 1024
+_LOGO_URL_MAX_LENGTH = 2048
+_LOGO_SIGNATURES = {
+    "data:image/png;base64,": b"\x89PNG\r\n\x1a\n",
+    "data:image/jpeg;base64,": b"\xff\xd8\xff",
+}
+
+
+def is_uploaded_logo(value: str | None) -> bool:
+    """True for an uploaded image, False for a web address (or nothing)."""
+    return value is not None and value.startswith(tuple(_LOGO_SIGNATURES))
+
+
+def decode_uploaded_logo(value: str | None) -> tuple[str, bytes] | None:
+    """`(content type, image bytes)` of an uploaded logo; None for a web address or nothing."""
+    for prefix in _LOGO_SIGNATURES:
+        if value is not None and value.startswith(prefix):
+            content_type = prefix.removeprefix("data:").removesuffix(";base64,")
+            return content_type, base64.b64decode(value[len(prefix) :])
+    return None
+
+
+def validate_company_logo(value: str) -> str:
+    """A PNG or JPEG `data:` URI whose bytes match its claimed type, or a plain web address."""
+    if not value.lower().startswith("data:"):
+        if len(value) > _LOGO_URL_MAX_LENGTH:
+            raise ValueError(f"must be at most {_LOGO_URL_MAX_LENGTH} characters")
+        return value
+    for prefix, signature in _LOGO_SIGNATURES.items():
+        if not value.startswith(prefix):
+            continue
+        encoded = value[len(prefix) :]
+        # Checked before decoding, so an oversized body is never expanded.
+        if len(encoded) > (COMPANY_LOGO_MAX_BYTES + 2) // 3 * 4:
+            raise ValueError(f"logo must be {COMPANY_LOGO_MAX_BYTES // 1024} KB or smaller")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except binascii.Error as exc:
+            raise ValueError("logo is not a valid image") from exc
+        if not data.startswith(signature):
+            raise ValueError("logo is not a valid image")
+        return value
+    raise ValueError("logo must be a PNG or JPEG image")
+
+
 class BrandingSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    logo_url: str | None = Field(default=None, max_length=2048)
+    logo_url: str | None = None
     theme: ThemeSchema | None = None
+
+
+class BrandingUpdate(BrandingSchema):
+    @field_validator("logo_url")
+    @classmethod
+    def validate_logo(cls, value: str | None) -> str | None:
+        return None if value is None else validate_company_logo(value)
 
 
 class CompanyProfileRead(BaseModel):
@@ -280,7 +338,7 @@ class CompanyProfileUpdate(BaseModel):
     fiscal_year: FiscalYearSchema | None = None
     working_days: list[WorkingDaySchema] | None = None
     business_hours: BusinessHoursSchema | None = None
-    branding: BrandingSchema | None = None
+    branding: BrandingUpdate | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -392,7 +450,14 @@ def company_to_profile_read(company: Company) -> CompanyProfileRead:
 
 
 def profile_to_audit_dict(profile: CompanyProfileRead) -> dict[str, Any]:
-    return profile.model_dump(mode="json")
+    """An uploaded logo is recorded as a fingerprint: enough to see that it changed, without
+    copying the image into the audit log on every profile edit."""
+    values = profile.model_dump(mode="json")
+    logo = profile.branding.logo_url
+    if logo is not None and is_uploaded_logo(logo):
+        digest = hashlib.sha256(logo.encode()).hexdigest()[:16]
+        values["branding"]["logo_url"] = f"uploaded image (sha256 {digest})"
+    return values
 
 
 def build_update_values(

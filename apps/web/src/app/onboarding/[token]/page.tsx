@@ -26,6 +26,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Logo } from "@/components/brand/logo";
+import { EntityAvatar } from "@/components/common/detail-view";
 import { LoadingState } from "@/components/common/loading-state";
 import { useToast } from "@/components/common/toast";
 import { AddressInfoStep } from "@/components/onboarding/wizard/address-info-step";
@@ -141,15 +142,68 @@ const STEP_DESCRIPTIONS: Partial<Record<Step, string>> = {
   documents: "Upload your ID and any other requested documents.",
 };
 
-function WizardHeader() {
+/** Who the candidate is joining. Null until the case has loaded, and on an invalid link. */
+interface Employer {
+  name: string;
+  logo: string | null;
+}
+
+function EmployerIdentity({ employer }: { employer: Employer }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      {employer.logo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- inline data: image
+        <img
+          src={employer.logo}
+          alt=""
+          className="h-10 w-auto max-w-24 shrink-0 rounded bg-white object-contain sm:h-12 sm:max-w-44"
+        />
+      ) : (
+        <EntityAvatar name={employer.name} size="md" />
+      )}
+      <div className="min-w-0">
+        <p className="line-clamp-2 break-words text-base font-semibold leading-tight text-foreground sm:text-lg">
+          {employer.name}
+        </p>
+        <p className="mt-0.5 text-xs text-foreground-secondary">Employee onboarding</p>
+      </div>
+    </div>
+  );
+}
+
+function SecureBadge({ className = "inline-flex" }: { className?: string }) {
+  return (
+    <span
+      className={`${className} items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-1 text-xs font-medium text-foreground-secondary`}
+    >
+      <Lock className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+      Secure onboarding
+    </span>
+  );
+}
+
+function WizardHeader({ employer }: { employer: Employer | null }) {
+  if (employer) {
+    return (
+      <header className="border-b border-border bg-surface px-4 py-3.5 sm:px-8">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
+          <EmployerIdentity employer={employer} />
+          <div className="flex shrink-0 items-center gap-5">
+            <SecureBadge className="hidden md:inline-flex" />
+            <div className="flex flex-col items-end gap-1">
+              <span className="text-2xs text-foreground-muted">Powered by</span>
+              <Logo size={18} />
+            </div>
+          </div>
+        </div>
+      </header>
+    );
+  }
   return (
     <header className="border-b border-border bg-surface px-4 py-3.5 sm:px-8">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
         <Logo size={28} />
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-1 text-xs font-medium text-foreground-secondary">
-          <Lock className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-          Secure onboarding
-        </span>
+        <SecureBadge />
       </div>
     </header>
   );
@@ -161,7 +215,15 @@ function formatJoiningDate(value: string): string | null {
   return date.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
 }
 
-function WizardHero({ name, joiningDate }: { name: string; joiningDate: string }) {
+function WizardHero({
+  name,
+  joiningDate,
+  companyName,
+}: {
+  name: string;
+  joiningDate: string;
+  companyName: string | null;
+}) {
   const joining = formatJoiningDate(joiningDate);
   return (
     <section className="relative overflow-hidden rounded-2xl bg-[#0b1530] shadow-sm">
@@ -171,7 +233,9 @@ function WizardHero({ name, joiningDate }: { name: string; joiningDate: string }
         className="absolute inset-0 bg-gradient-to-r from-[#0b1530]/95 via-[#0b1530]/80 to-[#0b1530]/40"
       />
       <div className="relative z-10 px-6 py-8 sm:px-10 sm:py-10">
-        <p className="text-sm font-medium text-blue-300">Pre-joining onboarding</p>
+        <p className="text-sm font-medium text-blue-300">
+          {companyName ? `Pre-joining onboarding at ${companyName}` : "Pre-joining onboarding"}
+        </p>
         <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-white sm:text-[32px]">
           Welcome aboard, {name}
         </h1>
@@ -243,7 +307,9 @@ function TerminalScreen({
   tone,
   title,
   description,
+  employer = null,
 }: {
+  employer?: Employer | null;
   icon: LucideIcon;
   tone: "success" | "neutral" | "danger";
   title: string;
@@ -251,7 +317,7 @@ function TerminalScreen({
 }) {
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <WizardHeader />
+      <WizardHeader employer={employer} />
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md rounded-lg border border-border bg-surface p-6 text-center shadow-sm sm:p-8">
           <span
@@ -334,6 +400,8 @@ export default function OnboardingWizardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
   const [onboardingCase, setOnboardingCase] = useState<PublicOnboardingCase | null>(null);
+  // Kept apart from the case: only the first load carries it, and every save replaces the case.
+  const [employer, setEmployer] = useState<Employer | null>(null);
   const [step, setStep] = useState<Step>("welcome");
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -382,6 +450,10 @@ export default function OnboardingWizardPage() {
           .catch(reportedFallback([])),
       ]);
       setOnboardingCase(data);
+      const companyName = data.role_summary?.company_name;
+      setEmployer(
+        companyName ? { name: companyName, logo: data.role_summary?.company_logo ?? null } : null,
+      );
       setPersonalInfo(personalInfoFromSection(data.personal_info));
       setAddressInfo(addressInfoFromSection(data.address_info));
       setEmergencyContact(emergencyContactFromSection(data.emergency_contact));
@@ -481,6 +553,7 @@ export default function OnboardingWizardPage() {
     const isActivated = onboardingCase.status === "ACTIVATED";
     return (
       <TerminalScreen
+        employer={employer}
         icon={isSubmitted || isActivated ? CheckCircle2 : AlertTriangle}
         tone={isSubmitted || isActivated ? "success" : "neutral"}
         title={
@@ -552,10 +625,14 @@ export default function OnboardingWizardPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <WizardHeader />
+      <WizardHeader employer={employer} />
       <main className="flex flex-1 justify-center px-4 py-6 sm:px-8 sm:py-10">
         <div className="w-full max-w-6xl space-y-6">
-          <WizardHero name={candidateName} joiningDate={onboardingCase.proposed_joining_date} />
+          <WizardHero
+            name={candidateName}
+            joiningDate={onboardingCase.proposed_joining_date}
+            companyName={employer?.name ?? null}
+          />
 
           <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
             <aside className="lg:sticky lg:top-6 lg:self-start">

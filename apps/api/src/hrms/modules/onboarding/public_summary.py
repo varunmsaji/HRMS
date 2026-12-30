@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.modules.onboarding.schemas import PublicRoleSummary
+from hrms.modules.organisation.schemas import is_uploaded_logo
 
 
 async def public_role_summary(
@@ -15,7 +16,7 @@ async def public_role_summary(
         await session.execute(
             text(
                 """
-                SELECT c.name AS company_name, dg.title AS designation,
+                SELECT c.name AS company_name, c.logo_url, dg.title AS designation,
                        d.name AS department, b.name AS branch
                 FROM onboarding_case oc
                 JOIN company c ON c.id = oc.company_id
@@ -32,6 +33,7 @@ async def public_role_summary(
         return PublicRoleSummary()
     return PublicRoleSummary(
         company_name=row.company_name,
+        company_logo=row.logo_url if is_uploaded_logo(row.logo_url) else None,
         designation=row.designation,
         department=row.department,
         branch=row.branch,

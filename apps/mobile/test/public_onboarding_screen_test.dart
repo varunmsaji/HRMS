@@ -14,8 +14,9 @@ PublicOnboardingCase _case({String status = 'INVITED', bool writable = true}) =>
     );
 
 class _FakeRepo implements PublicOnboardingRepository {
-  _FakeRepo(this.initial);
+  _FakeRepo(this.initial, {this.afterSave});
   final PublicOnboardingCase initial;
+  final PublicOnboardingCase? afterSave;
   final saved = <String, Map<String, dynamic>>{};
 
   @override
@@ -27,7 +28,7 @@ class _FakeRepo implements PublicOnboardingRepository {
   @override
   Future<PublicOnboardingCase> saveSection(String token, String section, Map<String, dynamic> payload) async {
     saved[section] = payload;
-    return initial;
+    return afterSave ?? initial;
   }
 
   @override
@@ -42,7 +43,42 @@ Future<void> _pump(WidgetTester tester, _FakeRepo repo) async {
   await tester.pumpAndSettle();
 }
 
+/// What the server sends: only the first load carries the company.
+Map<String, dynamic> _wire({String? logo, bool company = true, String status = 'IN_PROGRESS', bool writable = true}) => {
+      'status': status,
+      'candidate_first_name': 'Asha',
+      'proposed_joining_date': '2026-11-01',
+      'writable': writable,
+      'role_summary': company ? {'company_name': 'Meridian Foods', 'company_logo': logo} : null,
+    };
+
+/// A 1x1 PNG.
+const _logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 void main() {
+  testWidgets('the company name and logo stay after a save that leaves them out', (tester) async {
+    final repo = _FakeRepo(PublicOnboardingCase.fromJson(_wire(logo: _logo)), afterSave: PublicOnboardingCase.fromJson(_wire(company: false)));
+    await _pump(tester, repo);
+    expect(find.text('Meridian Foods'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.tap(find.text('Get started'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Asha');
+    await tester.tap(find.text('Save & continue'));
+    await tester.pumpAndSettle();
+    expect(repo.saved, contains('personal_info'));
+    expect(find.text('Meridian Foods'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+  });
+
+  testWidgets('without a logo the company shows as initials, also once submitted', (tester) async {
+    await _pump(tester, _FakeRepo(PublicOnboardingCase.fromJson(_wire(status: 'SUBMITTED', writable: false))));
+    expect(find.text('Thanks, Asha!'), findsOneWidget);
+    expect(find.text('Meridian Foods'), findsOneWidget);
+    expect(find.text('MF'), findsOneWidget);
+  });
+
   testWidgets('welcome screen greets the candidate', (tester) async {
     await _pump(tester, _FakeRepo(_case()));
     expect(find.textContaining('Hi Asha'), findsOneWidget);

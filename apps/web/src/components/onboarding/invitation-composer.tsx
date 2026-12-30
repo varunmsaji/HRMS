@@ -17,6 +17,7 @@ import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError } from "@/lib/api/errors";
 import { formatDateTime } from "@/lib/attendance/format";
 import { useAuth } from "@/lib/auth/auth-context";
+import { inlineOwnImages } from "@/lib/onboarding/preview-images";
 import type { InvitationCompose, InvitationPreview, OnboardingInvite } from "@/lib/onboarding/types";
 
 interface InvitationComposerProps {
@@ -132,12 +133,11 @@ function ComposerSession({
     setPreviewing(true);
     setFieldError(null);
     try {
-      setPreview(
-        await apiClient.post<InvitationPreview>(`/onboarding-cases/${caseId}/invitation/preview`, {
-          subject,
-          body,
-        }),
+      const rendered = await apiClient.post<InvitationPreview>(
+        `/onboarding-cases/${caseId}/invitation/preview`,
+        { subject, body },
       );
+      setPreview({ ...rendered, html_body: await inlineOwnImages(rendered.html_body) });
     } catch (err) {
       setFieldError(describeApiError(err));
     } finally {

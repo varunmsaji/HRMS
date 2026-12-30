@@ -257,6 +257,7 @@ async def test_production_onboarding_invite_link_uses_the_configured_origin() ->
     sent = _Sent()
     company = SimpleNamespace(
         name="Acme",
+        branding=SimpleNamespace(logo_url=None),
         legal_name=None,
         registration_number=None,
         address=AddressSchema(),

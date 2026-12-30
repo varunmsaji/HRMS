@@ -9,13 +9,16 @@ Markup is tables with inline styles because Outlook on Windows ignores most mode
 `<style>` block only improves clients that support it; the email must read well without it.
 """
 
+import hashlib
 import html
 import re
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from hrms.modules.onboarding.invitation_compose import (
     BRAND_NAME,
+    CompanyLogo,
     InvitationDetails,
     InvitationValues,
     RenderedInvitation,
@@ -36,6 +39,9 @@ EMPLOYER_HEADING = "Your employer"
 MESSAGE_START = "<!--message-->"
 MESSAGE_END = "<!--/message-->"
 
+#: Fits beside the Krewoxa logo on a narrow phone.
+_LOGO_MAX_WIDTH = 160
+_LOGO_MAX_HEIGHT = 56
 _FONT = "font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 _CSS = (
     "body{margin:0;padding:0}"
@@ -117,6 +123,53 @@ def build_details(
     )
 
 
+def build_company_logo(
+    logo: str | None, *, company_id: UUID, web_app_base_url: str
+) -> CompanyLogo | None:
+    """An uploaded logo at its public address on the web app (`app/company-logo/[id]/route.ts`):
+    mail apps strip images embedded in the message. A logo saved as a web address is left out,
+    because nothing is known about its size or whether it still loads."""
+    from hrms.modules.organisation.schemas import decode_uploaded_logo
+
+    decoded = decode_uploaded_logo(logo)
+    if decoded is None:
+        return None
+    content_type, data = decoded
+    # Changes with the image, so a mail app or proxy never shows a replaced logo from its cache.
+    version = hashlib.sha256(data).hexdigest()[:12]
+    url = f"{web_app_base_url}/company-logo/{company_id}?v={version}"
+    # Outlook ignores max-width, so the size is worked out here from the PNG header.
+    if content_type == "image/png" and len(data) >= 24:
+        width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        if width and height:
+            scale = min(1, _LOGO_MAX_WIDTH / width, _LOGO_MAX_HEIGHT / height)
+            return CompanyLogo(url, max(1, round(width * scale)), max(1, round(height * scale)))
+    return CompanyLogo(url, None, _LOGO_MAX_HEIGHT)
+
+
+def _header_logos(brand_url: str, company: str, logo: CompanyLogo | None) -> str:
+    """Krewoxa's logo alone, or the employer's first with Krewoxa's small beside it."""
+    e = html.escape
+
+    def brand(width: int, height: int) -> str:
+        return (
+            f'<img src="{e(brand_url, quote=True)}" alt="{BRAND_NAME}" width="{width}" '
+            f'height="{height}" style="display:block;border:0;{_FONT};font-size:'
+            f'{"24px" if width == 180 else "14px"};font-weight:bold;color:#0a1b33">'
+        )
+
+    if logo is None:
+        return brand(180, 39)
+    width = f'width="{logo.width}" ' if logo.width else ""
+    return (
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+        f'<td valign="middle"><img src="{e(logo.url, quote=True)}" alt="{e(company, quote=True)}" '
+        f'{width}height="{logo.height}" style="display:block;border:0;'
+        f'max-width:{_LOGO_MAX_WIDTH}px;{_FONT};font-size:20px;font-weight:bold;color:#111827">'
+        f'</td><td width="100" valign="middle" align="right">{brand(100, 21)}</td></tr></table>'
+    )
+
+
 def _details_html(heading: str, rows: tuple[tuple[str, str], ...]) -> str:
     if not rows:
         return ""
@@ -176,10 +229,8 @@ def with_invitation_layout(
         'border="0" bgcolor="#ffffff" style="max-width:600px;background:#ffffff;'
         'border:1px solid #dde3ec;border-radius:12px;text-align:left">'
         + _row(
-            f'<img src="{e(logo_url, quote=True)}" alt="{BRAND_NAME}" width="180" height="39" '
-            f'style="display:block;border:0;{_FONT};font-size:24px;font-weight:bold;'
-            'color:#0a1b33">'
-            f'<div style="{_FONT};font-size:14px;line-height:20px;color:#5b6472;'
+            _header_logos(logo_url, company, values.company_logo)
+            + f'<div style="{_FONT};font-size:14px;line-height:20px;color:#5b6472;'
             f'padding-top:12px">Sent by {BRAND_NAME} on behalf of '
             f'<strong style="color:#111827">{e(company)}</strong></div>',
             "24px 32px 20px",

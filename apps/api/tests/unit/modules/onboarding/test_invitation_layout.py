@@ -1,11 +1,14 @@
 """The fixed Krewoxa layout around an invitation: employer and joining details (no database)."""
 
+from base64 import b64encode
 from types import SimpleNamespace
 from typing import Any, cast
+from uuid import uuid4
 
 from hrms.modules.onboarding.invitation_compose import (
     PREVIEW_LINK,
     REDACTED_LINK,
+    CompanyLogo,
     InvitationDetails,
     InvitationValues,
     RenderedInvitation,
@@ -13,11 +16,13 @@ from hrms.modules.onboarding.invitation_compose import (
 from hrms.modules.onboarding.invitation_layout import (
     EMPLOYER_HEADING,
     JOINING_HEADING,
+    build_company_logo,
     build_details,
 )
 from hrms.modules.onboarding.invitation_service import OnboardingInvitationService
 from hrms.modules.organisation.schemas import AddressSchema, ContactInfoSchema
 
+COMPANY_ID = uuid4()
 BASE = "https://app.example.com/onboarding"
 BODY = "Dear {{candidate_name}},\n\n{{onboarding_url}}"
 
@@ -175,3 +180,43 @@ def test_the_retained_copy_keeps_the_details_but_no_link() -> None:
     )
     assert REDACTED_LINK in kept and "Acme Foods Private Limited" in kept
     assert "://" not in kept
+
+
+def _png(width: int, height: int) -> str:
+    data = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + width.to_bytes(4, "big")
+    return "data:image/png;base64," + b64encode(data + height.to_bytes(4, "big")).decode()
+
+
+def _logo(value: str | None) -> CompanyLogo | None:
+    return build_company_logo(
+        value, company_id=COMPANY_ID, web_app_base_url="https://app.example.com"
+    )
+
+
+def test_the_company_logo_is_linked_not_embedded_and_keeps_its_shape() -> None:
+    wide, square = _logo(_png(480, 134)), _logo(_png(160, 160))
+    assert wide is not None and square is not None
+    assert (wide.width, wide.height) == (160, 45)
+    assert (square.width, square.height) == (56, 56)
+    assert wide.url.startswith(f"https://app.example.com/company-logo/{COMPANY_ID}?v=")
+    assert wide.url != square.url  # a replaced logo is not served from a cache
+    assert _logo(None) is None and _logo("https://cdn.example.com/a.png") is None
+
+
+def test_the_email_shows_the_company_logo_beside_krewoxa_only_when_there_is_one() -> None:
+    settings = SimpleNamespace(web_app_base_url="https://app.example.com")
+    service = OnboardingInvitationService(cast(Any, None), cast(Any, settings))
+
+    def html(logo: CompanyLogo | None) -> str:
+        values = InvitationValues(
+            {"candidate_name": "A", "company_name": 'A"c<me'}, company_logo=logo
+        )
+        return service.render(
+            subject="Hi", body=BODY, values=values, onboarding_url=BASE, mobile_url=None
+        ).html_body
+
+    with_logo = html(_logo(_png(480, 134)))
+    assert with_logo.count("<img ") == 2 and "data:image" not in with_logo
+    assert 'alt="A&quot;c&lt;me" width="160" height="45"' in with_logo
+    assert with_logo.index("/company-logo/") < with_logo.index("krewoxa-logo-email.png")
+    assert html(None).count("<img ") == 1
