@@ -115,6 +115,31 @@ describe("todayStatus", () => {
     expect(s.minutesToShiftEnd).toBe(480);
   });
 
+  it("counts sessions and unpaid breaks only, and is in since the latest IN", () => {
+    const rest = { id: "b", attendance_day_id: "x", shift_break_id: null, minutes: 0, is_excess: false };
+    const day = d("2026-08-10", {
+      breaks: [
+        { ...rest, break_start: "2026-08-10T05:00:00Z", break_end: "2026-08-10T05:20:00Z", is_paid: false },
+        { ...rest, break_start: "2026-08-10T05:30:00Z", break_end: "2026-08-10T05:40:00Z", is_paid: true },
+        // The time clocked out, recorded as a break: already outside the sessions.
+        { ...rest, break_start: "2026-08-10T06:00:00Z", break_end: "2026-08-10T09:00:00Z", is_paid: false },
+        // Automatic deduction with no times: applied by the API once the day is finished.
+        { ...rest, break_start: null, break_end: null, minutes: 30, is_paid: false },
+      ],
+    });
+    const punches = [
+      punch("IN", "2026-08-10T09:00:00Z"),
+      punch("OUT", "2026-08-10T06:00:00Z"),
+      punch("IN", "2026-08-10T04:00:00Z"),
+    ];
+    const s = todayStatus(day, punches, now);
+    expect(s.state).toBe("WORKING");
+    // 04:00-06:00 less 20 unpaid minutes, plus 09:00-10:00.
+    expect(s.workedMinutes).toBe(160);
+    expect(s.firstIn).toBe("2026-08-10T04:00:00Z");
+    expect(s.inSince).toBe("2026-08-10T09:00:00Z");
+  });
+
   it("is on a break when a break has started and not ended", () => {
     const day = d("2026-08-10", {
       breaks: [
@@ -130,7 +155,9 @@ describe("todayStatus", () => {
         },
       ],
     });
-    expect(todayStatus(day, [punch("IN", "2026-08-10T09:00:00Z")], now).state).toBe("ON_BREAK");
+    const s = todayStatus(day, [punch("IN", "2026-08-10T09:00:00Z")], now);
+    expect(s.state).toBe("ON_BREAK");
+    expect(s.workedMinutes).toBe(50);
   });
 
   it("is checked out after an OUT punch", () => {

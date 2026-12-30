@@ -215,7 +215,7 @@ class _EmployeeInsightsState extends ConsumerState<EmployeeInsights> {
     final zone = _zone;
     final color = _stateColor(scheme, status.state);
     final sub = switch (status.state) {
-      TodayState.working || TodayState.onBreak => 'In since ${formatClockTime(status.firstIn, zone)}',
+      TodayState.working || TodayState.onBreak => 'In since ${formatClockTime(status.inSince, zone)}',
       TodayState.checkedOut => 'Left at ${formatClockTime(status.lastOut, zone)}',
       TodayState.notStarted when status.minutesToShiftStart != null => 'Starts in ${formatCountdown(status.minutesToShiftStart!)}',
       TodayState.notCheckedIn => 'Shift began at ${formatClockTime(status.scheduledStart, zone)}',

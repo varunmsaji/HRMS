@@ -91,6 +91,25 @@ void main() {
       expect(formatCountdown(t.minutesToShiftEnd!), '6h');
     });
 
+    test('counts sessions and unpaid breaks only, and is in since the latest IN', () {
+      final withBreaks = _day('2026-11-18', 'PRESENT', extra: {
+        'breaks': [
+          {'break_start': '2026-11-18T02:00:00Z', 'break_end': '2026-11-18T02:20:00Z', 'is_paid': false},
+          {'break_start': '2026-11-18T02:30:00Z', 'break_end': '2026-11-18T02:40:00Z', 'is_paid': true},
+          // The time clocked out, recorded as a break: already outside the sessions.
+          {'break_start': '2026-11-18T03:00:00Z', 'break_end': '2026-11-18T05:30:00Z', 'is_paid': false},
+          // Automatic deduction with no times: applied by the API once the day is finished.
+          {'break_start': null, 'break_end': null, 'minutes': 30, 'is_paid': false},
+        ],
+      });
+      final t = todayStatus(withBreaks, [_punch('IN', '2026-11-18T05:30:00Z'), _punch('OUT', '2026-11-18T03:00:00Z'), _punch('IN', '2026-11-18T01:00:00Z')], now);
+      expect(t.state, TodayState.working);
+      // 01:00-03:00 less 20 unpaid minutes, plus 05:30-06:30.
+      expect(t.workedMinutes, 160);
+      expect(t.firstIn, '2026-11-18T01:00:00Z');
+      expect(t.inSince, '2026-11-18T05:30:00Z');
+    });
+
     test('an open break means on a break', () {
       final withBreak = _day('2026-11-18', 'PRESENT', extra: {'breaks': [{'break_start': '2026-11-18T06:00:00Z', 'break_end': null}]});
       expect(todayStatus(withBreak, [_punch('IN', '2026-11-18T03:45:00Z')], now).state, TodayState.onBreak);
