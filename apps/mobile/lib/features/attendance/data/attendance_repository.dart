@@ -685,6 +685,9 @@ class AttendanceRepository {
   Future<DownloadedFile> downloadFaceReviewPhoto(String employeeId, {String angle = 'front'}) =>
       _client.download(angle == 'front' ? '${_face(employeeId)}/review-photo' : '${_face(employeeId)}/review-photo?angle=$angle');
 
+  /// The photo in the employee's documents, for HR to compare with. 404 when there is none.
+  Future<DownloadedFile> downloadEmployeePhoto(String employeeId) => _client.download('/employees/$employeeId/documents/photo');
+
   Future<FaceEnrollmentStatus> getMyFaceEnrollment() => _client.get(
         '/attendance/face-enrollment/me',
         parse: (d) => FaceEnrollmentStatus.fromJson(d as Map<String, dynamic>),

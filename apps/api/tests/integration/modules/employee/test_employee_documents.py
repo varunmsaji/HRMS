@@ -321,6 +321,61 @@ async def test_list_documents_has_download_url(
         await _teardown(company_id=company_id, user_id=user_id)
 
 
+async def test_photo_serves_the_newest_usable_picture_within_scope(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        employee = await _create_employee(client, headers)
+        other = await _create_employee(client, headers, first_name="Other")
+        base = f"/v1/employees/{employee['id']}/documents"
+        assert (await client.get(f"{base}/photo", headers=headers)).status_code == 404
+
+        async def upload(kind: str, name: str, body: bytes, mime: str) -> str:
+            response = await client.post(
+                base,
+                headers=headers,
+                data={"document_type": kind},
+                files={"file": (name, body, mime)},
+            )
+            assert response.status_code == 201, response.text
+            return str(response.json()["data"]["id"])
+
+        await upload("PAN", "pan.jpg", _JPEG_BYTES + b"pan", "image/jpeg")
+        assert (await client.get(f"{base}/photo", headers=headers)).status_code == 404
+
+        await upload("PHOTO", "me.jpg", _JPEG_BYTES, "image/jpeg")
+        newest = await upload("PHOTO", "me.png", _PNG_BYTES, "image/png")
+        await upload("PHOTO", "me.pdf", b"%PDF-1.4 not a picture", "application/pdf")
+
+        photo = await client.get(f"{base}/photo", headers=headers)
+        assert photo.status_code == 200 and photo.content == _PNG_BYTES
+        assert photo.headers["content-type"] == "image/png"
+        assert "no-store" in photo.headers["cache-control"]
+
+        rejected = await client.post(
+            f"{base}/{newest}/review",
+            headers=headers,
+            json={"status": "REJECTED", "rejection_reason": "Not them"},
+        )
+        assert rejected.status_code == 200, rejected.text
+        assert (await client.get(f"{base}/photo", headers=headers)).content == _JPEG_BYTES
+
+        # Same gate as the document list: the permission, and only people in scope.
+        narrow, _ = await _create_scoped_actor(
+            company_id=company_id,
+            grants=[(EMPLOYEE_VIEW_DOCUMENTS, "SELF")],
+            employee_id=UUID(other["id"]),
+        )
+        without, _ = await _create_scoped_actor(
+            company_id=company_id, grants=[(EMPLOYEE_VIEW, "COMPANY")], employee_id=None
+        )
+        assert (await client.get(f"{base}/photo", headers=narrow)).status_code == 404
+        assert (await client.get(f"{base}/photo", headers=without)).status_code == 403
+    finally:
+        await _teardown(company_id=company_id, user_id=user_id)
+
+
 async def test_delete_document_removes_row_and_s3_object(
     client: AsyncClient, seeded_plan_catalogue: None
 ) -> None:

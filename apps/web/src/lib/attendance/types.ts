@@ -307,7 +307,7 @@ export interface FaceEnrollmentStatus {
   photo_recipients?: string[];
 }
 
-/** `GET /v1/attendance/face-enrollment/roster` — one person who has not enrolled their face. */
+/** `GET /v1/attendance/face-enrollment/roster` — one person whose face enrollment is not finished. */
 export interface FaceRosterEntry {
   employee_id: string;
   employee_code: string;
@@ -318,10 +318,13 @@ export interface FaceRosterEntry {
   /** When the current window closes, or when the last one lapsed. */
   window_expires_at: string | null;
   tries_used_up: boolean;
+  /** When the photos waiting for approval were sent; null in the other lists. */
+  submitted_at?: string | null;
 }
 
-/** `NEEDS_OPENING`: cannot start until HR opens it. `OPEN`: can enroll now and has not yet. */
-export type FaceRosterView = "NEEDS_OPENING" | "OPEN";
+/** `PENDING_APPROVAL`: photos sent, HR has to decide (longest wait first). `NEEDS_OPENING`: cannot
+ * start until HR opens it. `OPEN`: can enroll now and has not yet. */
+export type FaceRosterView = "PENDING_APPROVAL" | "NEEDS_OPENING" | "OPEN";
 
 /** `POST /v1/attendance/face-enrollment/windows` — the outcome, person by person. */
 export interface FaceBulkOpenResult {

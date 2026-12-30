@@ -367,8 +367,8 @@ async def test_capture_quality_rejections(
 @pytest.mark.parametrize(
     ("failure", "status", "code", "decision"),
     [
-        (LivenessTimeoutError("slow"), 503, "FACE_LIVENESS_TIMEOUT", "LIVENESS_ERROR"),
-        (LivenessUnavailableError("gone"), 503, "FACE_LIVENESS_UNAVAILABLE", "LIVENESS_ERROR"),
+        (LivenessTimeoutError("slow"), 503, "FACE_PROVIDER_OUTAGE", "LIVENESS_ERROR"),
+        (LivenessUnavailableError("gone"), 503, "FACE_PROVIDER_OUTAGE", "LIVENESS_ERROR"),
         (LivenessImageError("bad"), 422, "FACE_IMAGE_INVALID", "LIVENESS_INCONCLUSIVE"),
     ],
 )

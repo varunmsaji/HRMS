@@ -24,10 +24,11 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hrms.core.audit.models import AuditLog
 from hrms.core.audit.service import AuditService
 from hrms.core.config.settings import Settings
 from hrms.core.db.session import session_scope
@@ -69,6 +70,7 @@ from hrms.modules.attendance.exceptions import (
     FaceProviderOutageError,
     FacePunchAttemptsExceededError,
     FaceReviewPhotoNotFoundError,
+    FaceReviewPhotosNotViewedError,
     FaceSpoofSuspectedError,
     FaceVerificationUnavailableError,
 )
@@ -78,7 +80,12 @@ from hrms.modules.attendance.face_comparison import (
     match_threshold,
     start_shadow,
 )
-from hrms.modules.attendance.face_policy import FacePolicyService, derive_enrollment_state
+from hrms.modules.attendance.face_policy import (
+    FaceEngines,
+    FacePolicyService,
+    derive_enrollment_state,
+    face_check_required,
+)
 from hrms.modules.attendance.face_punch_policy import (
     FaceEmbedder,
     PassMark,
@@ -110,6 +117,7 @@ from hrms.modules.attendance.liveness import (
     LivenessTimeoutError,
 )
 from hrms.modules.attendance.models import EmployeeFaceProfile, FaceEnrollmentWindow
+from hrms.modules.attendance.permissions import ATTENDANCE_FACE_ENROLLMENT_MANAGE
 from hrms.modules.attendance.repository import (
     FACE_OUTAGE_KEY,
     FaceAttemptRepository,
@@ -143,10 +151,17 @@ from hrms.modules.attendance.service import (
     _ensure_employee_visible,
     _resolve_visible_employee_ids,
 )
-from hrms.modules.notification.producer import employee_user_id, notify
+from hrms.modules.notification.producer import (
+    employee_name,
+    employee_user_id,
+    notify,
+    reviewer_user_ids_for_employee,
+    settle,
+)
 from hrms.modules.notification.service import NotificationService
 from hrms.modules.notification.types import (
     ATTENDANCE_PATH,
+    FACE_APPROVAL_REQUESTED,
     FACE_ENROLLMENT_REQUESTED,
     FACE_PROFILE_DECIDED,
     FACE_SETUP_PATH,
@@ -305,6 +320,11 @@ def _is_missing_object(exc: Exception) -> bool:
     return code in ("NoSuchKey", "404", "NotFound")
 
 
+def _submission_stamp(row: EmployeeFaceProfile) -> str:
+    """Tells one submission from the next: enrolling again reuses the profile row."""
+    return row.enrolled_at.astimezone(UTC).isoformat()
+
+
 def _dump(row: EmployeeFaceProfile | None) -> dict[str, Any] | None:
     return face_profile_to_read(row).model_dump(mode="json") if row is not None else None
 
@@ -317,9 +337,12 @@ class FaceEnrollmentService:
         settings: Settings,
         storage: FacePhotoStorage,
         shadow_provider: FaceVerificationProvider | None = None,
+        *,
+        face_engines: FaceEngines | None = None,
     ) -> None:
         self._session = session
         self._provider = provider
+        self._face_engines = face_engines
         # Comparison only (`face_shadow_enrollment.py`); None unless shadow comparison is on.
         self._shadow_provider = shadow_provider
         self._settings = settings
@@ -421,7 +444,7 @@ class FaceEnrollmentService:
                 else None
             ),
             open_window=face_window_to_read(window) if window is not None and usable else None,
-            face_verification_required=profile is not None and profile.status == "ENROLLED",
+            face_verification_required=face_check_required(profile, self._face_engines),
             enrollment_state=derive_enrollment_state(profile, window),
             company_requires_enrollment=await FacePolicyService(self._session).is_required(
                 company_id
@@ -479,7 +502,13 @@ class FaceEnrollmentService:
             action="FACE_REVIEW_PHOTO_VIEWED",
             entity_type="employee_face_profile",
             entity_id=profile.id,
-            after={"outcome": "SERVED", "employee_id": str(employee_id)},
+            # `angle` and `submitted_at` are what `_ensure_photos_viewed` reads back.
+            after={
+                "outcome": "SERVED",
+                "employee_id": str(employee_id),
+                "angle": angle,
+                "submitted_at": _submission_stamp(profile),
+            },
             ip=ip_address,
             user_agent=user_agent,
         )
@@ -730,6 +759,56 @@ class FaceEnrollmentService:
                 )
         except Exception as exc:  # noqa: BLE001 - the window is the source of truth
             safe_log(_logger.warning, "face.enrollment.in_app_notify_failed", **safe_error(exc))
+
+    async def notify_reviewers(
+        self, session: AsyncSession, profile: EmployeeFaceProfile, *, reminder: bool = False
+    ) -> int:
+        """Tells everyone in HR who can decide on this enrollment that it is waiting: once when it
+        is submitted and at most once more as a reminder. Never biometric content. Inside a
+        savepoint, so a notification problem can never fail the submission. Returns how many
+        people were told now."""
+        company_id, employee_id = profile.company_id, profile.employee_id
+        try:
+            async with session.begin_nested():
+                name = await employee_name(session, company_id, employee_id)
+                key = f"{FACE_APPROVAL_REQUESTED.code}:{profile.id}:{_submission_stamp(profile)}"
+                return await notify(
+                    session,
+                    company_id=company_id,
+                    recipients=await reviewer_user_ids_for_employee(
+                        session, company_id, ATTENDANCE_FACE_ENROLLMENT_MANAGE, employee_id
+                    ),
+                    # Nobody decides on their own face, even when they hold the permission.
+                    exclude=[await employee_user_id(session, company_id, employee_id)],
+                    type=FACE_APPROVAL_REQUESTED,
+                    title=(
+                        "Face enrollment still waiting for approval"
+                        if reminder
+                        else "Face enrollment waiting for approval"
+                    ),
+                    body=(
+                        f"{name} has submitted their face photos. Check that it is them, then "
+                        "approve or reject the enrollment."
+                    ),
+                    dedupe_key=f"{key}:reminder" if reminder else key,
+                    entity_type="face_profile",
+                    entity_id=profile.id,
+                    action_url=f"/app/employees/{employee_id}?tab=attendance",
+                    action_label="Review photos",
+                )
+        except Exception as exc:  # noqa: BLE001 - the submission is the source of truth
+            safe_log(_logger.warning, "face.enrollment.notify_hr_failed", **safe_error(exc))
+            return 0
+
+    async def _settle_review_request(self, company_id: UUID, profile: EmployeeFaceProfile) -> None:
+        """Decided: nobody else in HR is left with "waiting for approval"."""
+        await settle(
+            self._session,
+            company_id=company_id,
+            entity_type="face_profile",
+            entity_id=profile.id,
+            types=[FACE_APPROVAL_REQUESTED],
+        )
 
     async def _notify_profile_decided(
         self,
@@ -1184,6 +1263,7 @@ class FaceEnrollmentService:
             user_agent=user_agent,
             session=session,
         )
+        await self.notify_reviewers(session, row)
         return row
 
     async def _enforce_enrollment_limit(
@@ -1461,8 +1541,8 @@ class FaceEnrollmentService:
 
     # --- HR: review and revocation -----------------------------------------------------------
     #
-    # None of these touches Face++ or the object store. Each changes local state and queues the
-    # external deletion in `face_external_deletion` IN THE SAME TRANSACTION; `face_deletion.py`
+    # None of these touches Face++ or changes the object store. Each changes local state and queues
+    # the external deletion in `face_external_deletion` IN THE SAME TRANSACTION; `face_deletion.py`
     # carries it out after that transaction commits, retrying until it succeeds. A rejected or
     # revoked profile stops being usable at commit (status), so the deferred provider-side
     # deletion never extends the time a face can punch.
@@ -1478,6 +1558,52 @@ class FaceEnrollmentService:
         if row.status != "PENDING_APPROVAL":
             raise FaceProfileNotPendingError()
         return row
+
+    async def _ensure_photos_viewed(
+        self, row: EmployeeFaceProfile, actor_user_id: UUID | None
+    ) -> None:
+        """Refuses unless this server has sent `actor_user_id` every photo of this submission.
+        The proof is the audit record each served photo leaves (`get_review_photo`), so photos of
+        an earlier submission, or ones a colleague opened, do not count. It proves the photos were
+        delivered to that person's screen, not that they looked at them carefully."""
+        viewed: set[str] = set()
+        if actor_user_id is not None:
+            seen = await self._session.execute(
+                select(AuditLog.after_json).where(
+                    AuditLog.company_id == row.company_id,
+                    AuditLog.actor_user_id == actor_user_id,
+                    AuditLog.action == "FACE_REVIEW_PHOTO_VIEWED",
+                    AuditLog.entity_id == row.id,
+                    # Only bounds the search; an hour covers any clock difference. The stamp
+                    # below is what ties a view to this submission.
+                    AuditLog.occurred_at >= row.enrolled_at - timedelta(hours=1),
+                )
+            )
+            viewed = {
+                after["angle"]
+                for after in seen.scalars()
+                if after and after.get("submitted_at") == _submission_stamp(row)
+            }
+        for angle in FACE_ENROLLMENT_ANGLES:
+            if angle in viewed:
+                continue
+            # An enrollment from before every angle was kept has only the front photo.
+            if (
+                angle != "front"
+                and row.review_photo_key is not None
+                and not await self._review_photo_exists(row.review_photo_key, angle)
+            ):
+                continue
+            raise FaceReviewPhotosNotViewedError()
+
+    async def _review_photo_exists(self, key: str, angle: str) -> bool:
+        try:
+            await self._storage.get_object(key=review_photo_key_for(key, angle))
+        except Exception as exc:
+            if _is_missing_object(exc):
+                return False
+            raise
+        return True
 
     async def approve(
         self,
@@ -1496,6 +1622,7 @@ class FaceEnrollmentService:
         if caller_employee_id is not None and caller_employee_id == employee_id:
             raise FaceEnrollmentSelfApprovalNotAllowedError()
         row = await self._pending_profile_for_update(company_id, employee_id)
+        await self._ensure_photos_viewed(row, actor_user_id)
         before = _dump(row)
         review_key = row.review_photo_key
         row.status = "ENROLLED"
@@ -1521,6 +1648,7 @@ class FaceEnrollmentService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
+        await self._settle_review_request(company_id, row)
         await self._notify_profile_decided(company_id, employee_id, row, "approved", actor_user_id)
         return face_profile_to_read(row)
 
@@ -1581,6 +1709,7 @@ class FaceEnrollmentService:
             ip_address=ip_address,
             user_agent=user_agent,
         )
+        await self._settle_review_request(company_id, row)
         await self._notify_profile_decided(company_id, employee_id, row, "rejected", actor_user_id)
         return face_profile_to_read(row)
 
@@ -2000,8 +2129,11 @@ class FacePunchService:
                 decision="LIVENESS_ERROR",
                 person_id=person_id,
                 session_id=session_id,
-                response={"liveness": {"error": exc.code}},
+                # Never caused by the pictures: those raise FaceImageInvalidError above.
+                response={"liveness": {"error": exc.code}, FACE_OUTAGE_KEY: direction},
             )
+            if direction == "IN" and await self._outage_punch_available(company_id, employee_id):
+                raise FaceProviderOutageError() from exc
             raise
         adaptive = adaptive_applies(self._settings, provider.provider_name)
         usable = usable_frames(assessment) if adaptive else None

@@ -1408,6 +1408,26 @@ async def list_employee_documents(
     return ListEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
 
 
+@router.get("/employees/{employee_id}/documents/photo")
+async def get_employee_photo(
+    employee_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    scope: Annotated[DataScope, Depends(require_permission(EMPLOYEE_VIEW_DOCUMENTS))],
+    service: Annotated[EmployeeDocumentService, Depends(get_employee_document_service)],
+) -> Response:
+    """The employee's own photo from their documents (404 when there is none), for a reviewer to
+    compare with. Same permission and scope as the document list."""
+    image, content_type = await service.get_photo(
+        tenant.company_id, employee_id, scope=scope, caller_employee_id=user.employee_id
+    )
+    return Response(
+        content=image,
+        media_type=content_type,
+        headers={"Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @router.delete(
     "/employees/{employee_id}/documents/{document_id}",
     status_code=status.HTTP_200_OK,

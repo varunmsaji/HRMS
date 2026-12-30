@@ -862,9 +862,10 @@ class FaceProviderFailedError(AppError):
 
 
 class FaceProviderOutageError(FaceProviderFailedError):
-    """The face provider's own service is down and this employee may check in once without a face
-    check (`PunchService._ensure_plain_punch_allowed`). The code is how the app knows to offer
-    that; it grants nothing by itself. Older apps only show the message, so it must stand alone."""
+    """The face provider's service, or our own liveness check, is down and this employee may check
+    in once without a face check (`PunchService._ensure_plain_punch_allowed`). The code is how the
+    app knows to offer that; it grants nothing by itself. Older apps only show the message, so it
+    must stand alone."""
 
     code = "FACE_PROVIDER_OUTAGE"
     status_code = 503
@@ -952,6 +953,22 @@ class FaceProfileNotPendingError(ConflictError):
 
     def __init__(
         self, message: str = "Only a face profile waiting for approval can be approved or rejected"
+    ) -> None:
+        super().__init__(message)
+
+
+class FaceReviewPhotosNotViewedError(ConflictError):
+    """The person approving has not been served every photo of this very submission. Approving
+    decides whose face can check in as the employee, so it is never done unseen."""
+
+    code = "FACE_REVIEW_PHOTOS_NOT_VIEWED"
+
+    def __init__(
+        self,
+        message: str = (
+            "Look at all the submitted photos before approving. "
+            "Reload the page if they do not show."
+        ),
     ) -> None:
         super().__init__(message)
 
@@ -1080,9 +1097,9 @@ class PunchAlreadyRecordedError(ConflictError):
 
 class FaceVerificationRequiredError(PermissionDeniedError):
     """A plain self-service check-in from an employee whose face is ENROLLED. Such an employee
-    checks in with `POST /attendance/face-punches/me`. The one exception is a recorded outage of
-    the face provider, which allows a single plain check-in that is marked for HR; every other
-    failure is recovered by an HR on-behalf correction."""
+    checks in with `POST /attendance/face-punches/me`. The one exception is a recorded failure of
+    the face service or of our liveness check, which allows a single plain check-in that is marked
+    for HR; every other failure is recovered by an HR on-behalf correction."""
 
     code = "FACE_VERIFICATION_REQUIRED"
 

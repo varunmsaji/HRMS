@@ -18,6 +18,7 @@ from tests.integration.modules.attendance.test_face_enrollment import (
     _self_headers,
     _submit,
     enroll_and_approve,
+    view_photos,
 )
 from tests.integration.modules.organisation.test_registration_flow import _cleanup
 
@@ -123,6 +124,7 @@ async def test_state_flows_not_enrolled_to_available_pending_enrolled(
         "face_verification_required"
     ] is False
 
+    await view_photos(client, admin, employee_id)
     approved = await client.post(
         f"/v1/attendance/face-profiles/{employee_id}/approve", headers=admin
     )

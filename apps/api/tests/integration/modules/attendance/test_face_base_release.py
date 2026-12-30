@@ -12,6 +12,7 @@ fake provider / liveness engine / photo storage — nothing here reaches Face++)
 """
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -38,6 +39,7 @@ from tests.integration.modules.attendance.test_face_enrollment import (
     _status,
     _submit,
     enroll_and_approve,
+    view_photos,
 )
 from tests.integration.modules.attendance.test_face_punch import (
     _attempts,
@@ -628,6 +630,8 @@ async def test_a_failed_commit_leaves_local_state_and_external_resources_untouch
     action: str,
 ) -> None:
     admin, employee_id, company_id = await _pending_profile(client, face_tenant)
+    if action != "reject":
+        await view_photos(client, admin, employee_id)
     if action == "revoke":
         assert (
             await client.post(f"/v1/attendance/face-profiles/{employee_id}/approve", headers=admin)
@@ -665,6 +669,7 @@ async def test_concurrent_approve_and_reject_have_exactly_one_winner(
     fake_photo_storage: FakePhotoStorage,
 ) -> None:
     admin, employee_id, company_id = await _pending_profile(client, face_tenant)
+    await view_photos(client, admin, employee_id)
 
     approve, reject = await asyncio.gather(
         client.post(f"/v1/attendance/face-profiles/{employee_id}/approve", headers=admin),
@@ -785,8 +790,11 @@ async def test_review_photo_read_is_audited_without_any_image_content(
     assert row["entity_id"] == profile_id
     assert row["actor_user_id"] is not None
     assert row["request_id"]
-    assert "outcome" in row["after"] and "SERVED" in row["after"]
-    assert "front" not in row["after"] and "xff" not in row["after"].lower()
+    # Which photo of which submission, and nothing else: never the image.
+    recorded = json.loads(row["after"])
+    submitted_at = recorded.pop("submitted_at")
+    assert datetime.fromisoformat(submitted_at).tzinfo is not None
+    assert recorded == {"outcome": "SERVED", "employee_id": employee_id, "angle": "front"}
     # Nothing the request logged contains the image in any encoding.
     out = capsys.readouterr().out
     photo = IMAGES["front"]

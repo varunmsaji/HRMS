@@ -45,8 +45,12 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
 
   /// The employee used every try: their window is no use to them, so HR is offered a new one.
   bool _outOfTries = false;
-  /// Null while loading; an angle that could not be fetched is left out.
+  /// Null while loading, or when any photo failed to load ([_photoError]).
   List<_ReviewPhoto>? _reviewPhotos;
+  String? _photoError;
+
+  /// The photo already on the employee's record, to compare with; null when there is none.
+  Uint8List? _referencePhoto;
 
   AttendanceRepository get _repo => ref.read(attendanceRepositoryProvider);
   String get _tz => ref.read(authControllerProvider).user?.companyTimezone ?? 'Asia/Kolkata';
@@ -62,6 +66,8 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
       _loading = true;
       _loadError = null;
       _reviewPhotos = null;
+      _photoError = null;
+      _referencePhoto = null;
     });
     try {
       final status = await _repo.getFaceProfileStatus(widget.employeeId);
@@ -75,15 +81,25 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
         });
       }
       if (profile?['status'] == 'PENDING_APPROVAL' && profile?['has_review_photo'] == true) {
-        final photos = await Future.wait(_reviewAngles.map((a) async {
-          try {
-            final file = await _repo.downloadFaceReviewPhoto(widget.employeeId, angle: a.angle);
-            return (label: a.label, bytes: Uint8List.fromList(file.bytes));
-          } catch (_) {
-            return null;
-          }
-        }));
-        if (mounted) setState(() => _reviewPhotos = photos.whereType<_ReviewPhoto>().toList());
+        final reference = _loadReferencePhoto();
+        try {
+          final photos = await Future.wait(_reviewAngles.map((a) async {
+            try {
+              final file = await _repo.downloadFaceReviewPhoto(widget.employeeId, angle: a.angle);
+              return (label: a.label, bytes: Uint8List.fromList(file.bytes));
+            } on ApiError catch (e) {
+              // Only a turned angle the server says does not exist is skipped. Any other failure
+              // hides a photo HR has to see, so approving stays off until all of them load.
+              if (a.angle != 'front' && e.status == 404) return null;
+              rethrow;
+            }
+          }));
+          if (mounted) setState(() => _reviewPhotos = photos.whereType<_ReviewPhoto>().toList());
+        } catch (e) {
+          if (mounted) setState(() => _photoError = e is ApiError ? describeApiError(e) : 'Something went wrong.');
+        }
+        final bytes = await reference;
+        if (mounted) setState(() => _referencePhoto = bytes);
       }
     } catch (e) {
       if (mounted) setState(() => _loadError = e is ApiError ? describeApiError(e) : 'Something went wrong.');
@@ -92,15 +108,25 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
     }
   }
 
+  /// Only a help: nothing on the record, or no permission to see documents, shows nothing.
+  Future<Uint8List?> _loadReferencePhoto() async {
+    try {
+      return Uint8List.fromList((await _repo.downloadEmployeePhoto(widget.employeeId)).bytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> _act(Future<void> Function() run, String success, String failure) async {
     setState(() => _busy = true);
     try {
       await run();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(success)));
-      await _load();
+      if (mounted) await _load();
       return true;
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$failure ${e is ApiError ? describeApiError(e) : ''}'.trim())));
+      if (mounted) await _load(); // the screen may be out of date: show what the server has now
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -175,7 +201,9 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
               width: width,
               child: Semantics(
                 button: true,
-                label: 'Face submitted for ${widget.employeeLabel}, ${photo.label.toLowerCase()}',
+                label: identical(photo.bytes, _referencePhoto)
+                    ? "Photo on ${widget.employeeLabel}'s record"
+                    : 'Face submitted for ${widget.employeeLabel}, ${photo.label.toLowerCase()}',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () => _showPhoto(photo),
@@ -239,7 +267,7 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
       description = 'Submitted ${formatDateTime(at('enrolled_at'), _tz)} from the mobile app. Check that this is ${widget.employeeLabel} before approving.';
       actions = [
         OutlinedButton(onPressed: _busy ? null : _reject, child: const Text('Reject')),
-        FilledButton(onPressed: _busy ? null : () => _act(() => _repo.approveFaceProfile(widget.employeeId), 'Face profile approved.', 'Could not approve.'), child: const Text('Approve')),
+        FilledButton(onPressed: _busy || (_reviewPhotos?.isEmpty ?? true) ? null : () => _act(() => _repo.approveFaceProfile(widget.employeeId), 'Face profile approved.', 'Could not approve.'), child: const Text('Approve')),
       ];
     } else if (_window != null) {
       badge = 'Enrollment open';
@@ -291,13 +319,17 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
         if (!_loading && _loadError == null && pending) ...[
           const SizedBox(height: 8),
           if (profile?['has_review_photo'] != true)
-            const SizedBox.shrink()
-          else if (_reviewPhotos == null)
+            Text('There are no photos to check, so this cannot be approved. Reject it and ask ${widget.employeeLabel} to enroll again.', style: TextStyle(color: scheme.onSurfaceVariant))
+          else if (_photoError != null) ...[
+            Text('The submitted photos could not be loaded, so this cannot be approved yet. $_photoError', style: TextStyle(color: scheme.onSurfaceVariant)),
+            TextButton(onPressed: _busy ? null : _load, child: const Text('Try again')),
+          ] else if (_reviewPhotos == null)
             Text('Loading submitted photos…', style: TextStyle(color: scheme.onSurfaceVariant))
-          else if (_reviewPhotos!.isEmpty)
-            Text('The submitted photos could not be loaded.', style: TextStyle(color: scheme.onSurfaceVariant))
           else
-            _reviewGrid(context, _reviewPhotos!),
+            _reviewGrid(context, [
+              if (_referencePhoto != null) (label: 'On their record (compare)', bytes: _referencePhoto!),
+              ..._reviewPhotos!,
+            ]),
         ],
         if (!_loading && _loadError == null) ...[
           const SizedBox(height: 10),

@@ -2763,7 +2763,8 @@ class FaceProfileRepository:
 INFRASTRUCTURE_FAILURE_DECISIONS = ("PROVIDER_ERROR", "LIVENESS_ERROR")
 
 
-#: Set on a PROVIDER_ERROR attempt's `provider_response` when the provider's service failed.
+#: Set on an infrastructure-failure attempt's `provider_response` (value: the punch direction) when
+#: our own liveness check or the provider's service failed, as opposed to refusing the pictures.
 FACE_OUTAGE_KEY = "provider_outage"
 
 #: Outcomes suggesting the person at the phone is not the employee. One of these shortly before
@@ -2820,8 +2821,9 @@ class FaceAttemptRepository:
         self, session: AsyncSession, *, company_id: UUID, employee_id: UUID, since: datetime
     ) -> UUID | None:
         """The attempt that lets this employee check in once without a face check, or None: the
-        provider's service failed on a check-in since `since`, nothing suspicious happened in the
-        same period, and no punch has been recorded after it (so one outage allows one punch)."""
+        liveness check or the provider's service failed on a check-in since `since`, nothing
+        suspicious happened in the same period, and no punch has been recorded after it (so one
+        outage allows one punch)."""
         recent = (
             FaceVerificationAttempt.company_id == company_id,
             FaceVerificationAttempt.employee_id == employee_id,
@@ -2845,7 +2847,7 @@ class FaceAttemptRepository:
             select(FaceVerificationAttempt.id)
             .where(
                 *recent,
-                FaceVerificationAttempt.decision == "PROVIDER_ERROR",
+                FaceVerificationAttempt.decision.in_(INFRASTRUCTURE_FAILURE_DECISIONS),
                 FaceVerificationAttempt.provider_response[FACE_OUTAGE_KEY].astext == "IN",
                 ~punched_after,
             )

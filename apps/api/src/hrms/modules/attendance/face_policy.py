@@ -6,6 +6,7 @@ is not enrollment data: an employee's enrollment stays in `employee_face_profile
 the state the web, mobile and onboarding screens show. Nothing here marks anyone enrolled.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -49,6 +50,31 @@ def derive_enrollment_state(
     if profile is not None and profile.status == "REVOKED":
         return "REVOKED"
     return "NOT_ENROLLED"
+
+
+@dataclass(frozen=True)
+class FaceEngines:
+    """Which face engines this deployment has switched on. Says nothing about whether they are
+    healthy: a running engine that fails is handled per check-in (`usable_outage`)."""
+
+    provider_name: str | None
+    liveness: bool
+
+
+def face_check_required(
+    profile: EmployeeFaceProfile | None, engines: FaceEngines | None = None
+) -> bool:
+    """The one rule for "this employee must check in with their face", used by the plain check-in
+    route and by the status the apps read, so the two can never disagree.
+
+    Only when a face check is possible at all: both engines are switched on and the profile was
+    made by the current one. Otherwise the employee would be refused both ways. `engines=None`
+    means the caller does not know, and the check stays required."""
+    if profile is None or profile.status != "ENROLLED":
+        return False
+    if engines is None:
+        return True
+    return engines.liveness and profile.provider == engines.provider_name
 
 
 class FaceEnrollmentPolicyRead(BaseModel):

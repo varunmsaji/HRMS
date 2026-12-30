@@ -241,6 +241,18 @@ void main() {
     expect(s.container.read(punchControllerProvider).facePhase, FacePhase.idle);
   });
 
+  test('a challenge refused because no face check is possible re-reads the enrollment status', () async {
+    for (final code in ['FACE_VERIFICATION_UNAVAILABLE', 'FACE_LIVENESS_UNAVAILABLE']) {
+      final s = _setup();
+      s.repo.challengeError = ApiError(status: 503, code: code, message: 'Face check-in is not available.');
+      final ui = _Ui('a');
+      await s.ctl.punchFace('IN', ui);
+      expect(ui.messages, ['Face check-in is not available.'], reason: code);
+      expect(ui.notEnrolled, 1, reason: code);
+      expect(s.repo.directions, isEmpty, reason: 'nothing is recorded without a tap');
+    }
+  });
+
   group('face service down', () {
     ApiError failure(String code) => ApiError(status: 503, code: code, message: 'The face check is not working right now.');
 

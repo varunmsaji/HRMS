@@ -99,6 +99,19 @@ async def _status(client: AsyncClient, headers: dict[str, str], employee_id: str
     return response.json()["data"]
 
 
+async def view_photos(
+    client: AsyncClient, headers: dict[str, str], employee_id: str, angles: Any = ANGLES
+) -> None:
+    """Opens the submitted photos as HR's screen does; approval is refused without it."""
+    for angle in angles:
+        photo = await client.get(
+            f"/v1/attendance/face-profiles/{employee_id}/review-photo",
+            headers=headers,
+            params={"angle": angle},
+        )
+        assert photo.status_code == 200, photo.text
+
+
 async def enroll_and_approve(
     client: AsyncClient, admin: dict[str, str], company_id: UUID, employee_id: str
 ) -> dict[str, str]:
@@ -111,6 +124,7 @@ async def enroll_and_approve(
     me = await _self_headers(company_id, employee_id)
     submitted = await _submit(client, me)
     assert submitted.status_code == 201, submitted.text
+    await view_photos(client, admin, employee_id)
     approved = await client.post(
         f"/v1/attendance/face-profiles/{employee_id}/approve", headers=admin
     )
@@ -294,6 +308,7 @@ async def test_a_pending_five_photo_enrollment_can_be_viewed_and_is_fully_delete
     up = await client.get(f"{base}/review-photo", headers=admin, params={"angle": "up"})
     assert up.status_code == 200 and up.content == _jpeg("up")
 
+    await view_photos(client, admin, employee_id)
     assert (await client.post(f"{base}/approve", headers=admin)).status_code == 200
     await run_deletion_worker(company_id, fake_face_provider, fake_photo_storage)
     assert fake_photo_storage.objects == {}
@@ -584,6 +599,7 @@ async def test_window_cannot_open_while_pending_or_enrolled(
     assert pending.status_code == 409
     assert pending.json()["error"]["code"] == "FACE_PROFILE_PENDING_APPROVAL"
 
+    await view_photos(client, admin, employee_id)
     await client.post(f"/v1/attendance/face-profiles/{employee_id}/approve", headers=admin)
     enrolled = await _open(client, admin, employee_id)
     assert enrolled.status_code == 409
@@ -746,6 +762,7 @@ async def test_enrollee_cannot_approve_or_reject_their_own_enrollment(
 
     # Still pending; a different reviewer can decide it.
     assert (await _status(client, admin, employee_id))["profile"]["status"] == "PENDING_APPROVAL"
+    await view_photos(client, admin, employee_id)
     approved = await client.post(
         f"/v1/attendance/face-profiles/{employee_id}/approve", headers=admin
     )

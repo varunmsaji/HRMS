@@ -27,6 +27,7 @@ from tests.integration.modules.attendance.test_face_enrollment import (
     _sql,
     _status,
     _submit,
+    view_photos,
 )
 from tests.integration.modules.attendance.test_face_enrollment_policy import _set
 from tests.integration.modules.attendance.test_in_app_notifications import _login_for_employee
@@ -365,6 +366,7 @@ async def test_the_list_shows_who_hr_has_to_open_it_for_and_who_can_enroll_now(
 
     # Enrolled people and people who have gone are nobody HR has to chase.
     approve = f"/v1/attendance/face-profiles/{pending}/approve"
+    await view_photos(client, admin, pending)
     assert (await client.post(approve, headers=admin)).status_code == 200
     await _sql(company_id, f"UPDATE employee SET is_active = false WHERE id = '{never}'")
     assert set(await _roster(client, admin)) == {lapsed, spent}
