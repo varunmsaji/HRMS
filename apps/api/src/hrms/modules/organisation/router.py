@@ -172,20 +172,6 @@ async def get_registration_config() -> DataEnvelope[RegistrationConfigRead]:
     )
 
 
-@router.get("/public/companies/{company_id}/logo", status_code=status.HTTP_200_OK)
-async def get_company_logo(
-    company_id: UUID,
-    service: Annotated[OrganisationService, Depends(get_organisation_service)],
-) -> Response:
-    """Public, unauthenticated: mail apps load it when a candidate opens an invitation. Returns
-    only the image the company chose to show new joiners. An unknown company and one without an
-    uploaded logo give the same 404."""
-    content_type, data = await service.get_uploaded_logo(company_id)
-    return Response(
-        content=data, media_type=content_type, headers={"Cache-Control": "public, max-age=3600"}
-    )
-
-
 @router.post("/companies/register", status_code=status.HTTP_201_CREATED)
 async def register_company(
     body: CompanyRegistrationRequest,

@@ -29,11 +29,7 @@ from hrms.modules.onboarding.invitation_compose import (
     render_editable_body,
     render_invitation,
 )
-from hrms.modules.onboarding.invitation_layout import (
-    build_company_logo,
-    build_details,
-    with_invitation_layout,
-)
+from hrms.modules.onboarding.invitation_layout import build_details, with_invitation_layout
 from hrms.modules.onboarding.invitation_rich_text import render_invitation_document
 from hrms.modules.onboarding.invitation_schemas import (
     InvitationComposeRead,
@@ -133,11 +129,6 @@ class OnboardingInvitationService:
                 department=department,
                 joining_date=joining_date,
                 link_expiry=expiry,
-            ),
-            build_company_logo(
-                company.branding.logo_url,
-                company_id=company_id,
-                web_app_base_url=self._settings.web_app_base_url,
             ),
         )
         return values, company.name

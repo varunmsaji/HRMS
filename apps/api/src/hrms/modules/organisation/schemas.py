@@ -248,15 +248,6 @@ def is_uploaded_logo(value: str | None) -> bool:
     return value is not None and value.startswith(tuple(_LOGO_SIGNATURES))
 
 
-def decode_uploaded_logo(value: str | None) -> tuple[str, bytes] | None:
-    """`(content type, image bytes)` of an uploaded logo; None for a web address or nothing."""
-    for prefix in _LOGO_SIGNATURES:
-        if value is not None and value.startswith(prefix):
-            content_type = prefix.removeprefix("data:").removesuffix(";base64,")
-            return content_type, base64.b64decode(value[len(prefix) :])
-    return None
-
-
 def validate_company_logo(value: str) -> str:
     """A PNG or JPEG `data:` URI whose bytes match its claimed type, or a plain web address."""
     if not value.lower().startswith("data:"):

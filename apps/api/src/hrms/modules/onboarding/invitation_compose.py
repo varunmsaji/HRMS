@@ -143,21 +143,11 @@ class InvitationDetails:
 
 
 @dataclass(frozen=True)
-class CompanyLogo:
-    """The employer's uploaded logo, at the size the email shows it."""
-
-    url: str
-    width: int | None
-    height: int
-
-
-@dataclass(frozen=True)
 class InvitationValues:
     """Server-resolved values. `None` marks a value the case does not have."""
 
     values: dict[str, str | None]
     details: InvitationDetails = InvitationDetails()
-    company_logo: CompanyLogo | None = None
 
 
 @dataclass(frozen=True)

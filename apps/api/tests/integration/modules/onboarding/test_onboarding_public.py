@@ -422,25 +422,9 @@ async def test_candidate_page_carries_the_company_name_and_uploaded_logo_only(
             result: str | None = summary["company_logo"]
             return result
 
-        image = f"/v1/public/companies/{company_id}/logo"
-        assert (await client.get(image)).status_code == 404
-
         assert await save_logo(logo) == logo
-        served = await client.get(image)
-        assert served.status_code == 200
-        assert served.headers["content-type"] == "image/png"
-        assert served.content == b"\x89PNG\r\n\x1a\nlogo"
-        preview = await client.post(
-            f"/v1/onboarding-cases/{case['id']}/invitation/preview",
-            headers=headers,
-            json={"subject": "Welcome", "body": "Hi {{onboarding_url}}"},
-        )
-        assert preview.status_code == 200, preview.text
-        assert f"/company-logo/{company_id}?v=" in preview.json()["data"]["html_body"]
 
         # the page's content policy would block it, so the candidate gets the name alone
         assert await save_logo("https://cdn.example.com/logo.png") is None
-        assert (await client.get(image)).status_code == 404
-        assert (await client.get(f"/v1/public/companies/{uuid4()}/logo")).status_code == 404
     finally:
         await _teardown_with_tokens(company_id=company_id, user_id=user_id)

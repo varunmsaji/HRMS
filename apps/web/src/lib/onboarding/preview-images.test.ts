@@ -15,7 +15,7 @@ it("embeds this app's images only, and leaves one that fails", async () => {
   );
   vi.stubGlobal("fetch", mock);
   const [own, missing, foreign] = [
-    `${ORIGIN}/company-logo/1?v=2`,
+    `${ORIGIN}/brand/logo.png`,
     `${ORIGIN}/missing.png`,
     "https://app.example.com.evil.example/a.png",
   ];
