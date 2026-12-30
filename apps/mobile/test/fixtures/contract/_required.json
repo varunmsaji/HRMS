@@ -1609,6 +1609,7 @@
  ],
  "organisation.BranchUpdate": [],
  "organisation.BrandingSchema": [],
+ "organisation.BrandingUpdate": [],
  "organisation.BusinessHoursSchema": [
   "end_time",
   "start_time"
