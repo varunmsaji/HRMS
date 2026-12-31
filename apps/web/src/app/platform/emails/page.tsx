@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/common/page-header";
 import { PaginationControls } from "@/components/common/pagination-controls";
@@ -20,7 +22,15 @@ import {
 } from "@/components/ui/table";
 import type { PaginationMeta } from "@/lib/api/types";
 import { describeApiError } from "@/lib/api/errors";
-import { platformApi, type EmailLogDetail, type EmailLogItem } from "@/lib/platform/api";
+import {
+  platformApi,
+  type EmailFollowUp,
+  type EmailLogDetail,
+  type EmailLogItem,
+  type EmailResendResult,
+} from "@/lib/platform/api";
+
+import { ResendDialog } from "./resend-dialog";
 
 const STATUS_LABEL: Record<EmailLogItem["status"], string> = {
   ACCEPTED: "Accepted by provider",
@@ -28,26 +38,66 @@ const STATUS_LABEL: Record<EmailLogItem["status"], string> = {
   LOGGED_ONLY: "Not sent (dev log)",
 };
 
-export default function PlatformEmailsPage() {
+const FOLLOW_UP_LABEL: Record<Exclude<EmailFollowUp, "NEEDS_ATTENTION">, string> = {
+  RETRYING: "Will be tried again automatically",
+  TRIED_AGAIN: "Tried again later",
+  SENT_LATER: "Sent later",
+};
+
+const RESULT_NOTICE: Record<EmailResendResult, string> = {
+  QUEUED: "The email is queued and will be sent shortly. Reload to see the result.",
+  SENT: "A new email with a fresh link was accepted by the mail provider.",
+  FAILED: "The new attempt failed too. Check the mail settings before trying again.",
+  LOGGED_ONLY: "Not sent: this server only writes emails to its log.",
+};
+
+function CompanyName({ email }: { email: EmailLogItem }) {
+  if (!email.company_id) return <>—</>;
+  return (
+    <Link href={`/platform/companies/${email.company_id}`} className="text-primary hover:underline">
+      {email.company_name ?? "Unknown company"}
+    </Link>
+  );
+}
+
+function EmailLog() {
   const [items, setItems] = useState<EmailLogItem[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
-  const [status, setStatus] = useState("");
+  const searchParams = useSearchParams();
+  const [status, setStatus] = useState(searchParams.get("status") ?? "");
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<EmailLogDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resending, setResending] = useState<EmailLogItem | null>(null);
+  const [notice, setNotice] = useState<EmailResendResult | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     platformApi
       .emails({ page, status: status || undefined, q: q || undefined })
       .then((r) => {
+        if (cancelled) return;
         setItems(r.items);
         setPagination(r.pagination);
         setError(null);
       })
-      .catch((e) => setError(describeApiError(e)));
-  }, [page, status, q]);
+      .catch((e) => {
+        if (!cancelled) setError(describeApiError(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, status, q, reloadKey]);
+
+  const resent = useCallback((result: EmailResendResult) => {
+    setNotice(result);
+    setResending(null);
+    setPage(1);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   const view = (id: string) =>
     platformApi
@@ -65,6 +115,16 @@ export default function PlatformEmailsPage() {
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
+      ) : null}
+      {notice ? (
+        <div role="status" className="flex items-center gap-3 text-sm">
+          <span className={notice === "FAILED" ? "text-danger" : "text-foreground-secondary"}>
+            {RESULT_NOTICE[notice]}
+          </span>
+          <Button variant="outline" size="xs" onClick={() => setReloadKey((k) => k + 1)}>
+            Reload
+          </Button>
+        </div>
       ) : null}
       <TableContainer>
         <TableToolbar>
@@ -97,7 +157,8 @@ export default function PlatformEmailsPage() {
             >
               <option value="">All statuses</option>
               <option value="ACCEPTED">Accepted</option>
-              <option value="FAILED">Failed</option>
+              <option value="NEEDS_ATTENTION">Not sent, last 7 days</option>
+              <option value="FAILED">All failed attempts</option>
               <option value="LOGGED_ONLY">Not sent (dev log)</option>
             </NativeSelect>
           </form>
@@ -107,8 +168,8 @@ export default function PlatformEmailsPage() {
             <TableRow className="hover:bg-transparent">
               <TableHead>When</TableHead>
               <TableHead>To</TableHead>
+              <TableHead>Company</TableHead>
               <TableHead>Subject</TableHead>
-              <TableHead>Type</TableHead>
               <TableHead>Status</TableHead>
               <TableHead align="right">Detail</TableHead>
             </TableRow>
@@ -120,18 +181,38 @@ export default function PlatformEmailsPage() {
                   {new Date(e.created_at).toLocaleString()}
                 </TableCell>
                 <TableCell className="font-medium text-foreground">{e.recipient}</TableCell>
-                <TableCell>{e.subject}</TableCell>
-                <TableCell className="font-mono text-xs text-foreground-secondary">
-                  {e.kind ?? "—"}
+                <TableCell>
+                  <CompanyName email={e} />
+                </TableCell>
+                <TableCell>
+                  {e.subject}
+                  {e.kind ? (
+                    <div className="break-all font-mono text-xs text-foreground-muted">{e.kind}</div>
+                  ) : null}
                 </TableCell>
                 <TableCell className="text-foreground-secondary">
                   {STATUS_LABEL[e.status]}
                   {e.failure_class ? ` (${e.failure_class})` : ""}
+                  {e.follow_up && e.follow_up !== "NEEDS_ATTENTION" ? (
+                    <div className="text-xs text-foreground-muted">{FOLLOW_UP_LABEL[e.follow_up]}</div>
+                  ) : null}
+                  {e.follow_up === "NEEDS_ATTENTION" && e.needs_company ? (
+                    <div className="text-xs text-foreground-muted">
+                      Had a private link: the company must send a new invitation
+                    </div>
+                  ) : null}
                 </TableCell>
                 <TableCell align="right">
-                  <Button variant="outline" size="xs" onClick={() => void view(e.id)}>
-                    View
-                  </Button>
+                  <div className="flex justify-end gap-2">
+                    {e.follow_up === "NEEDS_ATTENTION" && !e.needs_company ? (
+                      <Button size="xs" onClick={() => setResending(e)}>
+                        Send again
+                      </Button>
+                    ) : null}
+                    <Button variant="outline" size="xs" onClick={() => void view(e.id)}>
+                      View
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -171,7 +252,9 @@ export default function PlatformEmailsPage() {
               <dt className="text-foreground-muted">Type</dt>
               <dd>{open.kind ?? "—"}</dd>
               <dt className="text-foreground-muted">Company</dt>
-              <dd>{open.company_id ?? "—"}</dd>
+              <dd>
+                <CompanyName email={open} />
+              </dd>
               <dt className="text-foreground-muted">Request ID</dt>
               <dd>{open.request_id ?? "—"}</dd>
               <dt className="text-foreground-muted">Duration</dt>
@@ -193,6 +276,17 @@ export default function PlatformEmailsPage() {
           </CardContent>
         </Card>
       ) : null}
+      {resending ? (
+        <ResendDialog email={resending} onClose={() => setResending(null)} onDone={resent} />
+      ) : null}
     </div>
+  );
+}
+
+export default function PlatformEmailsPage() {
+  return (
+    <Suspense fallback={null}>
+      <EmailLog />
+    </Suspense>
   );
 }

@@ -111,3 +111,31 @@ class AdminAlreadyVerifiedError(ConflictError):
 
     def __init__(self) -> None:
         super().__init__("This admin's email address is already verified")
+
+
+class EmailNotFoundError(NotFoundError):
+    code = "RESOURCE_NOT_FOUND"
+
+    def __init__(self) -> None:
+        super().__init__("Email not found.")
+
+
+class EmailNotResendableError(ConflictError):
+    """The email no longer needs sending, or its account cannot receive it."""
+
+    code = "EMAIL_NOT_RESENDABLE"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+
+
+class EmailLinkExpiredError(ConflictError):
+    """The stored copy has no working link, and only the company can issue a new one."""
+
+    code = "EMAIL_NEEDS_NEW_LINK"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This email contains a private link that is not stored. "
+            "Ask the company to send a new invitation"
+        )

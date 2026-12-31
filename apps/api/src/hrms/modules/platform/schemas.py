@@ -115,6 +115,9 @@ class DashboardData(BaseModel):
     trials_expiring_within_7_days: int
     #: Trials past their end date. Nothing is restricted: a platform admin decides what to do.
     trials_ended_count: int
+    #: Emails from the last 7 days whose newest attempt failed and that nothing is retrying. Only a
+    #: super admin can open the email log, so it is null for a plain admin.
+    failed_emails_count: int | None = None
     registrations_last_30_days: list[DayCount]
     registrations_total_30_days: int
     locked_company_admins: int

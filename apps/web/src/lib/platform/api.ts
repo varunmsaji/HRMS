@@ -64,7 +64,18 @@ export interface EmailLogItem {
   status_code: number | null;
   retryable: boolean | null;
   duration_ms: number | null;
+  company_name?: string | null;
+  /** What happened after a failed attempt; null when it did not fail. */
+  follow_up?: EmailFollowUp | null;
+  /** The email held a link only the company can issue again, so it cannot be resent from here. */
+  needs_company?: boolean;
 }
+
+export type EmailFollowUp = "NEEDS_ATTENTION" | "RETRYING" | "TRIED_AGAIN" | "SENT_LATER";
+
+/** QUEUED: handed to the sending queue. The others were tried at once (emails with a new link);
+ * LOGGED_ONLY: the development sender wrote it to the log and sent nothing. */
+export type EmailResendResult = "QUEUED" | "SENT" | "FAILED" | "LOGGED_ONLY";
 
 export interface EmailLogDetail extends EmailLogItem {
   text_body: string | null;
@@ -158,6 +169,8 @@ export interface Dashboard {
   trials_expiring_within_7_days: number;
   /** Trials past their end date; the company keeps full access until someone acts. */
   trials_ended_count: number;
+  /** Failed emails nothing is retrying, last 7 days. Null for a plain admin; absent on an older API. */
+  failed_emails_count?: number | null;
   registrations_last_30_days: { day: string; count: number }[];
   registrations_total_30_days: number;
   locked_company_admins: number;
@@ -339,6 +352,8 @@ export const platformApi = {
     return { items: env.data, pagination: env.pagination as PaginationMeta };
   },
   email: async (id: string) => (await call<EmailLogDetail>("GET", `/emails/${id}`)).data,
+  resendEmail: async (id: string) =>
+    (await call<{ result: EmailResendResult }>("POST", `/emails/${id}/resend`)).data.result,
   faceSetup: async () =>
     (await call<FaceComparisonSetup>("GET", "/face-comparisons/setup")).data,
   async faceComparisons(query: FaceComparisonQuery & { agreement?: string; page?: number }) {

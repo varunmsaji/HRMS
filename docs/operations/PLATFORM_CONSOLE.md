@@ -55,12 +55,20 @@ until it is, restrict `/v1/platform` and `/platform` at the reverse proxy (IP al
   within 30 days, recent activity) · **Companies** (filter by status, search, pagination) · company
   detail (lifecycle actions with reasons, plan change, seat override, trial extension, unlock admin,
   resend verification email, per-company history) · **Platform admins** (list, add, disable/enable,
-  reset password) · **Audit log** (filter by action).
+  reset password) · **Audit log** (filter by action) · **Emails** (super admin only: every attempt with
+  its company, and **Send again** for a failed one).
+- **Failed emails.** The dashboard warns a super admin about emails from the last 7 days whose newest
+  attempt failed and that the outbox is not still retrying. *Send again* queues the stored copy; a
+  password reset or address verification gets a fresh link instead. The log never stores a working
+  link, so a failed **invitation** cannot be sent from here: the company sends a new one. An email is
+  recognised by recipient, type and subject (`platform/email_log_service.py`). "Accepted" still
+  does not mean delivered: bounces are not tracked. Password reset emails belong to no company.
 - API (platform token only): `POST /v1/platform/auth/login`, `GET /dashboard`, `GET /companies`,
   `GET /companies/{id}`, `POST /companies/{id}/{approve|reject|activate|suspend|reactivate|terminate}`,
   `PATCH /companies/{id}/subscription` (`plan_code`, `extend_trial_days`, `seat_limit_override`),
   `POST /companies/{id}/admin/unlock`, `POST /companies/{id}/admin/resend-verification`,
-  `GET /plans`, `GET|POST /admins`, `POST /admins/{id}/{disable|enable|reset-password}`, `GET /audit-log`.
+  `GET /plans`, `GET|POST /admins`, `POST /admins/{id}/{disable|enable|reset-password}`, `GET /audit-log`,
+  `GET /emails`, `GET /emails/{id}`, `POST /emails/{id}/resend`.
   Disabling or resetting another admin signs them out at once; you cannot disable yourself or the
   last active admin.
 - Platform tokens: JWT `type=platform`, `aud=platform`, 30 min (`PLATFORM_ACCESS_TTL_MINUTES`), not
