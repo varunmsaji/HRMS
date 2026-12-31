@@ -3763,6 +3763,7 @@ class LeaveApplicationService:
             company_id=company_id,
             entity_id=application_id,
             actor_user_id=actor_user_id,
+            reassigned_version=updated.version,
         )
         return read
 

@@ -159,15 +159,19 @@ List<List<CalendarCell?>> monthWeeks(String month, List<AttendanceDay> days, Str
 enum TodayState { working, onBreak, checkedOut, notStarted, notCheckedIn, onLeave, holiday, weeklyOff, noShift, notEmployed, absent }
 
 class TodayStatus {
-  TodayStatus({required this.state, this.holidayName, this.firstIn, this.lastOut, this.workedMinutes, this.scheduledStart, this.scheduledEnd, this.minutesToShiftEnd, this.minutesToShiftStart});
+  TodayStatus({required this.state, this.holidayName, this.firstIn, this.inSince, this.lastOut, this.workedMinutes, this.scheduledStart, this.scheduledEnd, this.minutesToShiftEnd, this.minutesToShiftStart});
   TodayState state;
   final String? holidayName;
 
-  /// The first IN punch (the latest IN when the employee is in without one recorded).
+  /// The day's first IN punch.
   String? firstIn;
+
+  /// The IN punch that opened the current session; null when the employee is not in.
+  String? inSince;
   final String? lastOut;
 
-  /// Minutes since the first punch while still in, or the engine's worked minutes once out.
+  /// Time actually worked so far while still in ([_liveWorkedMinutes]), or the engine's worked
+  /// minutes once out.
   int? workedMinutes;
   final String? scheduledStart;
   final String? scheduledEnd;
@@ -178,6 +182,36 @@ class TodayStatus {
 }
 
 int _minutesBetween(DateTime later, DateTime earlier) => (later.difference(earlier).inMilliseconds / 60000).round();
+
+/// Minutes worked up to [now]: every finished IN-OUT session plus the open one, less unpaid breaks
+/// taken inside them. Pairs punches as the API does: a second IN in a row replaces the first, and an
+/// OUT with no IN is ignored. [sorted] is in time order.
+int _liveWorkedMinutes(List<Punch> sorted, List<dynamic> breaks, DateTime now) {
+  final sessions = <(DateTime, DateTime)>[];
+  DateTime? open;
+  for (final p in sorted) {
+    final at = DateTime.parse(p.punchTime);
+    if (p.direction == 'IN') {
+      open = at;
+    } else if (open != null) {
+      sessions.add((open, at));
+      open = null;
+    }
+  }
+  if (open != null) sessions.add((open, now.isAfter(open) ? now : open));
+  var ms = 0;
+  for (final (from, to) in sessions) {
+    ms += to.difference(from).inMilliseconds;
+    for (final b in breaks.whereType<Map<dynamic, dynamic>>()) {
+      if (b['is_paid'] == true || b['break_start'] == null) continue;
+      final start = DateTime.parse(b['break_start'] as String);
+      final end = b['break_end'] == null ? now : DateTime.parse(b['break_end'] as String);
+      final overlap = (end.isBefore(to) ? end : to).difference(start.isAfter(from) ? start : from).inMilliseconds;
+      if (overlap > 0) ms -= overlap;
+    }
+  }
+  return ms < 0 ? 0 : (ms / 60000).round();
+}
 
 /// Where the employee is right now. [punches] are today's, in any order; [day] is today's
 /// attendance row if it has been calculated. Punches win over the day's calendar type, so someone
@@ -205,8 +239,8 @@ TodayStatus todayStatus(AttendanceDay? day, List<Punch> punches, DateTime now) {
       final openBreak = breaks.any((b) => b is Map && b['break_start'] != null && b['break_end'] == null);
       status.state = openBreak ? TodayState.onBreak : TodayState.working;
       status.firstIn = first?.punchTime ?? last.punchTime;
-      final since = _minutesBetween(now, DateTime.parse(status.firstIn!));
-      status.workedMinutes = since < 0 ? 0 : since;
+      status.inSince = last.punchTime;
+      status.workedMinutes = _liveWorkedMinutes(sorted, breaks, now);
     } else {
       status.state = TodayState.checkedOut;
       status.workedMinutes = day?.workedMinutes;

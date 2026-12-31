@@ -2569,7 +2569,9 @@ class AttendanceMonthSummaryRead(BaseModel):
 
     Each row is the frozen `AttendancePeriodSummary` when a `CLOSED` period covers exactly this
     month (`frozen: true`), otherwise the same arithmetic run live on the stored day rows
-    (`frozen: false`). An employee with no day rows in the month has no entry."""
+    (`frozen: false`). An employee who moved between legal entities in the month has one row that
+    adds up both parts, `frozen` only once every part is closed. An employee with no day rows in
+    the month has no entry."""
 
     month: str
     summaries: list[AttendancePeriodSummaryRead]

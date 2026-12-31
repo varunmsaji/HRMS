@@ -1756,7 +1756,9 @@ class OnboardingActivationService:
         # activation *was* undone — the opposite of the stated intent. Rolling back to the
         # savepoint discards only the invite's partial writes. The outcome is logged (LOG-06).
         invite_url: str | None = None
+        has_account = False
         if actor_user_id is not None:
+            from hrms.modules.account_invite.exceptions import EmployeeAlreadyHasAccountError
             from hrms.modules.account_invite.service import AccountInviteService
 
             try:
@@ -1774,6 +1776,7 @@ class OnboardingActivationService:
                 invite_url = invite.invite_url
             except AppError as exc:
                 # An expected business outcome (e.g. the employee already has an account).
+                has_account = isinstance(exc, EmployeeAlreadyHasAccountError)
                 safe_log(
                     _logger.warning,
                     "account_invite.auto_issue_skipped",
@@ -1810,7 +1813,9 @@ class OnboardingActivationService:
             mobile_url=mobile_link(self._settings, "accept-invite", invite_token)
             if invite_token
             else None,
-            sign_in_url=f"{self._settings.web_app_base_url}/login",
+            # Only someone who already has a login can sign in with an existing password. If the
+            # invite could not be issued there is no account yet, and the email says so.
+            sign_in_url=f"{self._settings.web_app_base_url}/login" if has_account else None,
         )
         html_body = with_brand_header(html_body, brand_logo_url(self._settings.web_app_base_url))
         # Delivered only after the activation commits (B12 / DEF-B11-04): a failure anywhere

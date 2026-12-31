@@ -80,9 +80,9 @@ def build_activated_email(
 ) -> tuple[str, str, str]:
     """Sent once activation (O7) has created the real `Employee` row — the one email the new
     employee gets: the welcome, how they sign in (`login`), and the link to set their password
-    (`set_password_url`, the account invite issued in the same activation). When no invite could
-    be issued (e.g. the address already has an account) it points at `sign_in_url` instead; with
-    neither it is a plain welcome notice."""
+    (`set_password_url`, the account invite issued in the same activation). Someone who already
+    has an account is pointed at `sign_in_url` instead. With neither, the login is not ready yet:
+    the email says HR will send the link, and leaves out sign-in details that would not work."""
     subject = (
         f"Welcome to {company_name}! Set up your login"
         if set_password_url
@@ -118,7 +118,9 @@ def build_activated_email(
         )
         closing = "HR will be in touch with any next steps before your start date."
     else:
-        action_text = action_html = ""
+        login = None
+        action_text = "Your login is not ready yet. HR will send you a link to set your password."
+        action_html = f"<p>{action_text}</p>"
         closing = "HR will be in touch with any next steps before your start date."
 
     text_parts = [intro_text]

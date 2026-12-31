@@ -4,7 +4,7 @@
 
 import { DAY_BUCKETS, bucketOf, type DayBucket } from "@/lib/attendance/dashboard";
 import { monthDates } from "@/lib/attendance/hr-calendar";
-import type { AttendanceDay, Punch } from "@/lib/attendance/types";
+import type { AttendanceBreak, AttendanceDay, Punch } from "@/lib/attendance/types";
 
 export { monthDates, shiftMonth } from "@/lib/attendance/hr-calendar";
 
@@ -170,16 +170,46 @@ export interface TodayStatus {
   state: TodayState;
   /** Shown beside the state, e.g. "since 9:02 am" is built by the caller from these. */
   holidayName: string | null;
-  /** Latest IN punch when the employee is in; the first IN otherwise. */
+  /** The day's first IN punch. */
   firstIn: string | null;
+  /** The IN punch that opened the current session; null when the employee is not in. */
+  inSince: string | null;
   lastOut: string | null;
-  /** Minutes since the first punch while still in, or the engine's worked minutes once out. */
+  /** Time actually worked so far while still in (`liveWorkedMinutes`), or the engine's worked
+   * minutes once out. */
   workedMinutes: number | null;
   scheduledStart: string | null;
   scheduledEnd: string | null;
   /** Minutes until the shift ends (negative once it is over); null with no schedule. */
   minutesToShiftEnd: number | null;
   minutesToShiftStart: number | null;
+}
+
+/** Minutes worked up to `now`: every finished IN-OUT session plus the open one, less unpaid breaks
+ * taken inside them. Pairs punches as the API does: a second IN in a row replaces the first, and an
+ * OUT with no IN is ignored. `sorted` is in time order. */
+function liveWorkedMinutes(sorted: Punch[], breaks: AttendanceBreak[], now: Date): number {
+  const at = (iso: string) => new Date(iso).getTime();
+  const sessions: [number, number][] = [];
+  let open: number | null = null;
+  for (const p of sorted) {
+    if (p.direction === "IN") open = at(p.punch_time);
+    else if (open !== null) {
+      sessions.push([open, at(p.punch_time)]);
+      open = null;
+    }
+  }
+  if (open !== null) sessions.push([open, Math.max(open, now.getTime())]);
+  let ms = 0;
+  for (const [from, to] of sessions) {
+    ms += to - from;
+    for (const b of breaks) {
+      if (b.is_paid || !b.break_start) continue;
+      const end = b.break_end ? at(b.break_end) : now.getTime();
+      ms -= Math.max(0, Math.min(to, end) - Math.max(from, at(b.break_start)));
+    }
+  }
+  return Math.max(0, Math.round(ms / 60000));
 }
 
 /** Where the employee is right now. `punches` are today's, in any order; `day` is today's
@@ -194,6 +224,7 @@ export function todayStatus(day: AttendanceDay | null, punches: Punch[], now: Da
     state: "NO_SHIFT",
     holidayName: day?.holiday_name ?? null,
     firstIn: first?.punch_time ?? day?.actual_first_in ?? null,
+    inSince: null,
     lastOut: lastOut?.punch_time ?? day?.actual_last_out ?? null,
     workedMinutes: null,
     scheduledStart: day?.scheduled_start ?? null,
@@ -213,10 +244,8 @@ export function todayStatus(day: AttendanceDay | null, punches: Punch[], now: Da
       const openBreak = day?.breaks.some((b) => b.break_start && !b.break_end) ?? false;
       base.state = openBreak ? "ON_BREAK" : "WORKING";
       base.firstIn = first?.punch_time ?? last.punch_time;
-      base.workedMinutes = Math.max(
-        0,
-        Math.round((now.getTime() - new Date(base.firstIn).getTime()) / 60000),
-      );
+      base.inSince = last.punch_time;
+      base.workedMinutes = liveWorkedMinutes(sorted, day?.breaks ?? [], now);
     } else {
       base.state = "CHECKED_OUT";
       base.workedMinutes = day?.worked_minutes ?? null;

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hrms_mobile/core/forms/form_spec.dart';
 import 'package:hrms_mobile/core/forms/spec_form_screen.dart';
 import 'package:hrms_mobile/core/theme/app_theme.dart';
+import 'package:hrms_mobile/features/employees/domain/employee_forms.dart';
 
 import 'support/test_themes.dart';
 
@@ -14,6 +15,11 @@ const _contact = FormSpec(name: 'c', label: 'C', fields: [
   FieldSpec('pin', 'PIN code', kind: FieldKind.pincode),
   FieldSpec('amount', 'Amount', kind: FieldKind.money),
   FieldSpec('note', 'Note', kind: FieldKind.multiline),
+]);
+
+const _address = FormSpec(name: 'a', label: 'A', fields: [
+  FieldSpec('pin', 'PIN code', kind: FieldKind.pincode, countryKey: 'country'),
+  FieldSpec('country', 'Country'),
 ]);
 
 FormSpec _long() => FormSpec(name: 'l', label: 'L', fields: [
@@ -55,6 +61,22 @@ void main() {
       expect(check({'pin': '56001'})['pin'], 'Enter a 6-digit PIN code.');
       expect(check({'pin': '060001'}).keys, ['pin']);
     });
+
+    test('with a country, only an Indian address needs a six-digit PIN code', () {
+      Map<String, String> address(String pin, String country) => validateRow(_address, {'pin': pin, 'country': country});
+      expect(address('SW1A 1AA', 'GB'), isEmpty);
+      expect(address('90210', 'US'), isEmpty);
+      expect(address('SW1A 1AA', ''), isEmpty, reason: 'an older record may have no country');
+      expect(address('560001', 'IN'), isEmpty);
+      expect(address('SW1A 1AA', 'IN')['pin'], 'Enter a 6-digit PIN code.');
+      expect(address('56001', 'in').keys, ['pin']);
+      expect(address('!!', 'GB')['pin'], 'Enter a valid postcode.');
+    });
+
+    test('an employee living abroad can be saved', () {
+      final values = {for (final f in employeeSpec.fields) f.key: '', 'permanent_same_as_present': false, 'first_name': 'Asha', 'present_pincode': 'SW1A 1AA', 'present_country_code': 'GB', 'permanent_pincode': 'K1A 0B1', 'permanent_country_code': 'CA'};
+      expect(validateRow(employeeSpec, values), isEmpty);
+    });
   });
 
   testWidgets('each field gets its keyboard; amounts have no minus key; notes start sentences', (tester) async {
@@ -71,6 +93,16 @@ void main() {
     await _pump(tester, _contact);
     await tester.enterText(find.byWidget(_field(tester, 'PIN code')), '56a00123');
     expect(find.text('560012'), findsOneWidget);
+  });
+
+  testWidgets('a postcode abroad can be typed with letters once the country is set', (tester) async {
+    await _pump(tester, _address);
+    expect(_field(tester, 'PIN code').keyboardType, TextInputType.number);
+    await tester.enterText(find.byWidget(_field(tester, 'Country')), 'GB');
+    await tester.pumpAndSettle();
+    expect(_field(tester, 'PIN code').keyboardType, TextInputType.text);
+    await tester.enterText(find.byWidget(_field(tester, 'PIN code')), 'SW1A 1AA');
+    expect(find.text('SW1A 1AA'), findsOneWidget);
   });
 
   testWidgets('Submit stays on screen on a long form, and a failed submit shows the first error', (tester) async {

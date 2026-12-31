@@ -268,7 +268,7 @@ export function EmployeeInsights({
                 </p>
                 <p className="text-sm text-foreground-secondary">
                   {status.state === "WORKING" || status.state === "ON_BREAK"
-                    ? `In since ${formatClockTime(status.firstIn, tz)}`
+                    ? `In since ${formatClockTime(status.inSince, tz)}`
                     : status.state === "CHECKED_OUT"
                       ? `Left at ${formatClockTime(status.lastOut, tz)}`
                       : status.state === "NOT_STARTED" &&
