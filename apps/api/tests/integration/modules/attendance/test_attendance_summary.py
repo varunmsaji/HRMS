@@ -263,6 +263,26 @@ async def test_filters_narrow_the_population_but_not_the_breakdown(
         )
         assert week["is_today"] is False
         assert (week["focus"]["no_record"], week["focus"]["total_employees"]) == (1, 4)
+        # Dev leaves and is deactivated: still counted for the day they were employed on, not after.
+        async with get_session_factory()() as session:
+            await set_rls_company_id(session, str(ctx["company_id"]))
+            await session.execute(
+                text(
+                    "UPDATE employment SET status = 'TERMINATED', last_working_day = :d "
+                    "WHERE employee_id = :e"
+                ),
+                {"d": ctx["yesterday"], "e": UUID(ctx["dev"])},
+            )
+            await session.execute(
+                text("UPDATE employee SET is_active = false WHERE id = :e"),
+                {"e": UUID(ctx["dev"])},
+            )
+            await session.commit()
+        day = ctx["week_ago"].isoformat()
+        left = await _summary(client, ctx["headers"], date_from=day, date_to=day)
+        assert (left["focus"]["no_record"], left["focus"]["total_employees"]) == (1, 4)
+        now = await _summary(client, ctx["headers"], **window)
+        assert (now["focus"]["no_record"], now["focus"]["total_employees"]) == (0, 3)
         # None of the week-ago rows carries a calculation time.
         assert week["calculated_at"] is None
     finally:

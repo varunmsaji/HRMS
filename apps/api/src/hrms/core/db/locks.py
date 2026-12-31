@@ -50,6 +50,13 @@ requests created at once cannot both read the same count and take the same refer
 LEAF lock: taken just before the count and the insert, with nothing else in this list acquired
 while holding it.
 
+`company-login-code` serialises handing out a new company's login code. A trigger picks the first
+free code for the name while inserting the company; two registrations with similar names would both
+see the same code free, and the unique index would refuse the second. The second waits instead and
+sees the first one's code. `platform-admin-status` serialises disabling platform admins: "one super
+admin stays active" is a count followed by an update, so two super admins disabling each other at
+the same moment would both pass it. Both are LEAF locks and not per company.
+
 Lock order, outermost first — always acquire in this order, never the reverse:
 
     leave-dates  ->  payroll-finalise  ->  attendance-period-close  ->  leave balance
@@ -158,3 +165,20 @@ async def lock_reporting_hierarchy(session: AsyncSession, company_id: UUID) -> N
         session, lock_timeout_ms=get_settings().attendance_lock_timeout_ms
     ):
         await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
+async def _lock_platform_wide(session: AsyncSession, key: str) -> None:
+    async with bounded_lock_wait(
+        session, lock_timeout_ms=get_settings().attendance_lock_timeout_ms
+    ):
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
+async def lock_company_login_code(session: AsyncSession) -> None:
+    """Held until the transaction ends. A leaf lock; see the module docstring."""
+    await _lock_platform_wide(session, "company-login-code")
+
+
+async def lock_platform_admin_status(session: AsyncSession) -> None:
+    """Held until the transaction ends. A leaf lock; see the module docstring."""
+    await _lock_platform_wide(session, "platform-admin-status")

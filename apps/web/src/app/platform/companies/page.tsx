@@ -20,9 +20,10 @@ import {
 } from "@/components/ui/table";
 import { describeApiError } from "@/lib/api/errors";
 import { platformApi, type CompanyListItem } from "@/lib/platform/api";
+import { trialEnded } from "@/lib/platform/trial";
 import type { PaginationMeta } from "@/lib/api/types";
 
-import { StatusBadge } from "../status-badge";
+import { StatusBadge, TrialEndedBadge } from "../status-badge";
 
 const STATUSES = ["PENDING_APPROVAL", "TRIAL", "ACTIVE", "SUSPENDED", "REJECTED", "TERMINATED"];
 
@@ -127,7 +128,10 @@ function CompaniesList() {
                   <div className="text-xs text-foreground-muted">{c.admin_email}</div>
                 </TableCell>
                 <TableCell>
-                  <StatusBadge status={c.status} />
+                  <div className="flex flex-wrap items-center gap-1">
+                    <StatusBadge status={c.status} />
+                    {trialEnded(c) ? <TrialEndedBadge /> : null}
+                  </div>
                 </TableCell>
                 <TableCell className="tabular-nums text-foreground-secondary">
                   {new Date(c.created_at).toLocaleDateString()}

@@ -2,7 +2,12 @@
 reused from `employee/exceptions.py`, following that module's own stated convention (each module
 owns its own error shapes)."""
 
-from hrms.core.errors.base import ConflictError, NotFoundError, ValidationError
+from hrms.core.errors.base import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
 
 
 class DuplicateActiveOnboardingCaseError(ConflictError):
@@ -352,5 +357,20 @@ class OnboardingCaseNotCancellableError(ConflictError):
 
     def __init__(
         self, message: str = "This onboarding case cannot be cancelled in its current status"
+    ) -> None:
+        super().__init__(message)
+
+
+class OnboardingUnavailableError(PermissionDeniedError):
+    """The link is genuine, but its company is suspended or closed. The reader is a new joiner, not
+    a user of the company, so the message does not say what happened to the company."""
+
+    code = "ONBOARDING_UNAVAILABLE"
+
+    def __init__(
+        self,
+        message: str = (
+            "This onboarding form is not available right now. Please contact the company's HR team."
+        ),
     ) -> None:
         super().__init__(message)

@@ -308,8 +308,12 @@ class AttendanceSummaryService:
         )
         return [(r.employee_id, r.attendance_date, r.bucket) for r in result]
 
-    async def _no_record(self, company_id: UUID, filters: SummaryFilters, focus: date) -> int:
-        """Employed on `focus` and in the population, but with no attendance day yet."""
+    async def _no_record(
+        self, company_id: UUID, filters: SummaryFilters, focus: date, *, is_today: bool
+    ) -> int:
+        """Employed on `focus` and in the population, but with no attendance day yet. On a past
+        date that includes someone who has left since: their employment dates decide it, not
+        whether they are active now."""
         if filters.shift_id is not None:
             # A shift belongs to the attendance day; without a day the shift is unknown.
             return 0
@@ -345,7 +349,9 @@ class AttendanceSummaryService:
             .where(
                 Employee.company_id == company_id,
                 Employee.deleted_at.is_(None),
-                Employee.is_active.is_(True),
+                Employee.is_active.is_(True)
+                if is_today
+                else or_(Employee.is_active.is_(True), Employment.last_working_day.is_not(None)),
                 ~select(ad.id)
                 .where(
                     ad.company_id == company_id,
@@ -456,7 +462,7 @@ class AttendanceSummaryService:
         # Counted for any focus date. Today it is "not calculated yet" (rows appear on a punch or
         # at the 09:30 sweep); on a past date it is a day that was never calculated, which HR must
         # see rather than have the employee silently drop out of "Total employees".
-        no_record = await self._no_record(company_id, filters, focus)
+        no_record = await self._no_record(company_id, filters, focus, is_today=is_today)
         focus_kpis = _kpis(by_date.get(focus, []), no_record)
         calculated_at = (
             await self._session.execute(

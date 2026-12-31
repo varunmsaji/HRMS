@@ -1,17 +1,26 @@
 """Two platform tiers: ADMIN runs the platform and never sees logs/errors/emails or admin
 management; SUPER_ADMIN sees everything. The role is read from the database on every request."""
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.core.config.settings import get_settings
+from hrms.core.db.locks import lock_platform_admin_status
 from hrms.core.db.session import get_session_factory
 
-from .conftest import PLATFORM_PASSWORD, PlatformAdminCtx, login_platform
+from .conftest import (
+    PLATFORM_PASSWORD,
+    PlatformAdminCtx,
+    _delete_platform_admin,
+    _make_platform_admin,
+    login_platform,
+)
 
 P = "/v1/platform"
 
@@ -145,3 +154,68 @@ async def test_last_active_super_admin_cannot_be_disabled(
         f"{P}/admins/{platform_admin.admin_id}/disable", headers=platform_admin.headers
     )
     assert response.status_code == 409, response.text
+
+
+async def test_two_super_admins_cannot_disable_each_other_at_once(
+    client: AsyncClient, platform_admin: PlatformAdminCtx
+) -> None:
+    other, other_id = await _make_platform_admin(client, "SUPER_ADMIN")
+    ours = [str(platform_admin.admin_id), str(other_id)]
+    factory = get_session_factory()
+    async with factory() as session:  # any other super admin steps aside for the test
+        aside = [
+            str(i)
+            for (i,) in await session.execute(
+                text(
+                    "UPDATE platform_admin SET status = 'DISABLED' WHERE status = 'ACTIVE' "
+                    "AND role = 'SUPER_ADMIN' AND NOT id = ANY(CAST(:ours AS uuid[])) RETURNING id"
+                ),
+                {"ours": ours},
+            )
+        ]
+        await session.commit()
+    try:
+        # Both requests are held at the lock, past every earlier check, then let go together.
+        async with factory() as holder:
+            await lock_platform_admin_status(holder)
+            both = [
+                asyncio.create_task(
+                    client.post(f"{P}/admins/{target}/disable", headers=caller.headers)
+                )
+                for caller, target in ((platform_admin, ours[1]), (other, ours[0]))
+            ]
+            await _wait_for_blocked(holder, 2)
+            await holder.rollback()
+        codes = sorted(r.status_code for r in await asyncio.gather(*both))
+        assert codes[0] == 200 and codes[1] >= 400, codes
+        async with factory() as session:
+            active = await session.execute(
+                text(
+                    "SELECT count(*) FROM platform_admin "
+                    "WHERE status = 'ACTIVE' AND id = ANY(CAST(:ours AS uuid[]))"
+                ),
+                {"ours": ours},
+            )
+            assert active.scalar_one() == 1
+    finally:
+        async with factory() as session:
+            await session.execute(
+                text(
+                    "UPDATE platform_admin SET status = 'ACTIVE' "
+                    "WHERE id = ANY(CAST(:aside AS uuid[]))"
+                ),
+                {"aside": aside},
+            )
+            await session.commit()
+        await _delete_platform_admin(other_id)
+
+
+async def _wait_for_blocked(session: AsyncSession, count: int) -> None:
+    for _ in range(100):
+        waiting = await session.execute(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+        )
+        if waiting.scalar_one() >= count:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the requests never reached the lock")

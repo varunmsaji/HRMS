@@ -33,7 +33,7 @@ function ago(iso: string | null): string {
 function daysUntil(iso: string | null): string {
   if (!iso) return "—";
   const days = Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
-  return days <= 0 ? "today" : `in ${days}d`;
+  return days <= 1 ? "within a day" : `in ${days}d`;
 }
 
 export default function PlatformDashboardPage() {
@@ -76,14 +76,40 @@ export default function PlatformDashboardPage() {
       </div>
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
         <Kpi icon={<Building2 className="h-4 w-4" />} label="Companies" value={dash.total_companies} href="/platform/companies" />
         <Kpi icon={<Clock className="h-4 w-4" />} label="Awaiting approval" value={dash.pending_count} href="/platform/companies?status=PENDING_APPROVAL" highlight={dash.pending_count > 0} note={dash.oldest_pending_since ? `oldest ${ago(dash.oldest_pending_since)}` : undefined} />
         <Kpi icon={<ShieldCheck className="h-4 w-4" />} label="Active / trial" value={(dash.counts_by_status.ACTIVE ?? 0) + (dash.counts_by_status.TRIAL ?? 0)} href="/platform/companies" />
         <Kpi icon={<AlertTriangle className="h-4 w-4" />} label="Trials ending ≤ 7d" value={dash.trials_expiring_within_7_days} highlight={dash.trials_expiring_within_7_days > 0} />
+        <Kpi icon={<AlertTriangle className="h-4 w-4" />} label="Trials ended" value={dash.trials_ended_count} highlight={dash.trials_ended_count > 0} href="/platform/companies?status=TRIAL" />
         <Kpi icon={<UserPlus className="h-4 w-4" />} label="New in 30 days" value={dash.registrations_total_30_days} />
         <Kpi icon={<Lock className="h-4 w-4" />} label="Locked company admins" value={dash.locked_company_admins} highlight={dash.locked_company_admins > 0} href="/platform/companies" />
       </div>
+
+      {dash.trials_ended_count > 0 ? (
+        <Card className="border-warning">
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-base">Trial ended, still has full access {dash.trials_ended_count > dash.trials_ended.length ? `(showing oldest ${dash.trials_ended.length} of ${dash.trials_ended_count})` : ""}</CardTitle>
+            <Link href="/platform/companies?status=TRIAL" className="text-sm text-primary hover:underline">View all trials</Link>
+          </CardHeader>
+          <CardContent className="p-0">
+            <ul>
+              {dash.trials_ended.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0">
+                  <div>
+                    <Link href={`/platform/companies/${c.id}`} className="font-medium text-primary hover:underline">{c.name}</Link>
+                    <div className="text-xs text-foreground-muted">{c.admin_email} · trial ended {ago(c.trial_ends_at)}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" onClick={() => setDialog({ company: c, action: "activate" })}>Make active</Button>
+                    <Button size="sm" variant="destructive" onClick={() => setDialog({ company: c, action: "suspend" })}>Suspend</Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

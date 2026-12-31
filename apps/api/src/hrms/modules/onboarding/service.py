@@ -15,9 +15,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.core.audit.service import AuditService
+from hrms.core.auth.company_access import OPERATING_STATUSES
 from hrms.core.config.settings import Settings, get_settings
 from hrms.core.crypto.service import PiiCryptoService
 from hrms.core.db.locks import lock_onboarding_case_email
+from hrms.core.db.repositories.identity import IdentityRepository
 from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.base import AppError, NotFoundError, PermissionDeniedError
 from hrms.core.links import mobile_link
@@ -63,6 +65,7 @@ from hrms.modules.onboarding.exceptions import (
     OnboardingSectionAlreadyVerifiedError,
     OnboardingSectionNotWritableError,
     OnboardingTokenInvalidError,
+    OnboardingUnavailableError,
     UnsupportedDocumentContentError,
 )
 from hrms.modules.onboarding.invitation_compose import brand_logo_url, with_brand_header
@@ -831,6 +834,13 @@ class OnboardingTokenService:
         # `delete_document`), which excludes `ACTIVATED`, so resolving here never reopens editing.
         if case is None or case.status in ("EXPIRED", "CANCELLED"):
             raise OnboardingTokenInvalidError()
+
+        # Reads are refused too, unlike for the company's own users: a form that cannot be saved is
+        # no use to a new joiner, and opening the link changes the case. Nothing is revoked, so the
+        # same link works again once the company is reactivated.
+        company = await IdentityRepository().get_company_by_id(self._session, token.company_id)
+        if company is None or company.status not in OPERATING_STATUSES:
+            raise OnboardingUnavailableError()
 
         await self._token_repo.mark_used_first_at(self._session, token=token, now=now)
         if case.status == "INVITED":

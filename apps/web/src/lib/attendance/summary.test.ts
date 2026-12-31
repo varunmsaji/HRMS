@@ -37,6 +37,7 @@ describe("summaryQuery", () => {
 describe("adapters", () => {
   it("maps the KPIs one to one", () => {
     const kpi = toKpiSet(makeKpis({ total_employees: 4, no_record: 1, not_checked_in: 2, overtime_minutes_detected: 30 }));
+    expect(toKpiSet(makeKpis({ not_checked_in: 9, not_in_yet: 2 })).notCheckedIn).toBe(2); // the home page's figure
     expect(kpi).toMatchObject({ totalEmployees: 4, noRecord: 1, notCheckedIn: 2, overtimeMinutesDetected: 30, present: 0 });
   });
 

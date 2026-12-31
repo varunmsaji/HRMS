@@ -298,6 +298,10 @@ describe("filters", () => {
     };
     expect(employeesWithoutRecord([], [lastDay], DEFAULT_FILTERS, "2026-09-20").map((e) => e.id)).toEqual(["e7"]);
     expect(employeesWithoutRecord([], [lastDay], DEFAULT_FILTERS, "2026-09-21").map((e) => e.id)).toEqual([]);
+    // Deactivated on leaving: a past day they were employed on still lists them, today never does.
+    const left = { ...lastDay, is_active: false };
+    expect(employeesWithoutRecord([], [left], DEFAULT_FILTERS, "2026-09-20", undefined, true).map((e) => e.id)).toEqual(["e7"]);
+    expect(employeesWithoutRecord([], [left], DEFAULT_FILTERS, "2026-09-20")).toEqual([]);
   });
 
   it("falls back to a short id when an employee isn't in the directory", () => {

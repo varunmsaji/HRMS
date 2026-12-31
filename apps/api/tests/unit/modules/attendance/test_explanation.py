@@ -10,6 +10,7 @@ from datetime import date
 from types import SimpleNamespace
 from typing import Any
 
+from hrms.modules.attendance.day_classification import day_display
 from hrms.modules.attendance.explanation import OvertimeFacts, PolicyBand, PolicyFacts, explain
 
 POLICY = PolicyFacts(
@@ -17,8 +18,8 @@ POLICY = PolicyFacts(
     grace_in_minutes=15,
     grace_out_minutes=10,
     hour_bands=[
-        PolicyBand(0, 240, "ABSENT"),
-        PolicyBand(240, 360, "HALF_DAY"),
+        PolicyBand(0, 239, "ABSENT"),
+        PolicyBand(240, 359, "HALF_DAY"),
         PolicyBand(360, None, "PRESENT"),
     ],
 )
@@ -81,7 +82,7 @@ def test_half_day_from_hours_quotes_the_policy_band() -> None:
     )
     out = explain(day, POLICY)
     assert out.reason == (
-        "Worked 5 h. A full day needs 6 h; 4 h to 6 h is a half day under the Standard policy."
+        "Worked 5 h. A full day needs 6 h; 4 h to 5 h 59 m is a half day under the Standard policy."
     )
     assert "hour_band:HALF_DAY" in out.rules_applied
     assert out.pay.label == "0.5 day paid, 0.5 day unpaid"
@@ -301,3 +302,45 @@ def test_overtime_record_is_the_authority_over_the_day_row() -> None:
     rejected = explain(day, POLICY, overtime_record=OvertimeFacts(105, 0, "REJECTED", "WEEKDAY"))
     assert rejected.overtime is not None
     assert (rejected.overtime.approved_min, rejected.overtime.pending_min) == (0, 0)
+
+
+def test_the_last_minute_of_an_inclusive_band_is_explained() -> None:
+    day = _day(attendance_status="ABSENT", worked_minutes=239)
+    assert explain(day, POLICY).reason == (
+        "Worked 3 h 59 m. Under 4 h counts as absent under the Standard policy."
+    )
+
+
+def test_a_short_shift_quotes_the_hours_it_was_judged_on() -> None:
+    # A 3-hour shift under a 6-hour full day: every threshold is halved, as the engine does.
+    day = _day(
+        attendance_status="HALF_DAY",
+        worked_minutes=150,
+        computation_snapshot={"grace_band_credit": {"net_scheduled_minutes": 180}},
+    )
+    out = explain(day, POLICY)
+    assert out.reason == (
+        "Worked 2 h 30 m. A full day needs 3 h; "
+        "2 h to 2 h 59 m is a half day under the Standard policy."
+    )
+    assert {f.key: f.value for f in out.facts}["required"] == "3 h"
+
+
+def test_a_half_day_of_leave_quotes_no_full_day_hours() -> None:
+    snapshot = {"half_day_leave": {}, "grace_band_credit": {"net_scheduled_minutes": 240}}
+    out = explain(_day(computation_snapshot=snapshot), POLICY)
+    assert "required" not in {f.key for f in out.facts}
+
+
+def test_a_day_with_an_unresolvable_timezone_can_still_be_shown() -> None:
+    shown = day_display(
+        status="CONFIG_ERROR",
+        calendar_day_type="WORKING",
+        attendance_date=date(2026, 11, 19),
+        has_punch=True,
+        scheduled_end=None,
+        timezone="Mars/Phobos",
+    )
+    assert shown["code"] == "CONFIG_ERROR" and shown["provisional"] is False
+    out = explain(_day(attendance_status="CONFIG_ERROR", timezone="Mars/Phobos"), POLICY)
+    assert out.reason == "We couldn't calculate this day. HR has been told."

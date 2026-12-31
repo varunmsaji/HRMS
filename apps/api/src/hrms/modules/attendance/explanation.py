@@ -17,7 +17,7 @@ overtime record when one exists, else from the figures stored on the day.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -25,12 +25,16 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
-from hrms.modules.attendance.calculation import day_has_no_punches
+from hrms.modules.attendance.calculation import (
+    BandData,
+    day_has_no_punches,
+    scale_hour_bands,
+)
 
 
 @dataclass(frozen=True)
 class PolicyBand:
-    """One worked-hours band of the policy version in force."""
+    """One worked-hours band of the policy version in force; both ends are inclusive."""
 
     min_minutes: int
     max_minutes: int | None
@@ -157,13 +161,37 @@ def _band_for(policy: PolicyFacts | None, minutes: int) -> PolicyBand | None:
     if policy is None:
         return None
     for band in policy.hour_bands:
-        if minutes >= band.min_minutes and (band.max_minutes is None or minutes < band.max_minutes):
+        if minutes >= band.min_minutes and (
+            band.max_minutes is None or minutes <= band.max_minutes
+        ):
             return band
     return None
 
 
 def _policy_phrase(policy: PolicyFacts | None) -> str:
     return f" under the {policy.name} policy" if policy and policy.name else ""
+
+
+def bands_for_day(
+    policy: PolicyFacts | None, snapshot: dict[str, Any] | None
+) -> PolicyFacts | None:
+    """The policy with the hour bands the engine judged this day on: a shift shorter than the
+    policy's full day has them scaled to its net schedule (`scale_hour_bands`), which the snapshot
+    records. On a half-day-leave day the engine judged the worked half scaled up to a full day, so
+    no band describes the hours actually worked and none is quoted."""
+    if policy is None:
+        return None
+    snapshot = snapshot or {}
+    if "half_day_leave" in snapshot:
+        return replace(policy, hour_bands=[])
+    net = (snapshot.get("grace_band_credit") or {}).get("net_scheduled_minutes")
+    scaled = scale_hour_bands(
+        [BandData(b.min_minutes, b.max_minutes, b.result_status) for b in policy.hour_bands], net
+    )
+    return replace(
+        policy,
+        hour_bands=[PolicyBand(b.min_minutes, b.max_minutes, b.classification) for b in scaled],
+    )
 
 
 # -- the explanation ---------------------------------------------------------------------------
@@ -182,6 +210,7 @@ def explain(
     when it could not be loaded, in which case no threshold is quoted."""
     status: str = day.attendance_status
     snapshot: dict[str, Any] = day.computation_snapshot or {}
+    policy = bands_for_day(policy, snapshot)
     display = day.display
     tz = day.timezone
     worked = int(day.worked_minutes or 0)
@@ -383,8 +412,8 @@ def _reason(
         if band is not None and band.max_minutes is not None:
             rules.append("hour_band:ABSENT")
             return (
-                f"Worked {_duration(worked)}. Under {_duration(band.max_minutes)} counts as absent"
-                f"{_policy_phrase(policy)}."
+                f"Worked {_duration(worked)}. Under {_duration(band.max_minutes + 1)} counts"
+                f" as absent{_policy_phrase(policy)}."
             )
         return f"Worked {_duration(worked)}, which counts as absent."
     if status == "PRESENT":

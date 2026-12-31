@@ -176,7 +176,7 @@ void main() {
       });
       await tester.pumpWidget(ProviderScope(
         overrides: [attendanceRepositoryProvider.overrideWithValue(repo), apiClientProvider.overrideWithValue(api), fakeAuth(permissions)],
-        child: MaterialApp(home: TeamAttendanceScreen(bucket: bucket, flag: flag, missing: missing)),
+        child: MaterialApp(home: TeamAttendanceScreen(bucket: bucket, flag: flag)),
       ));
       await tester.pumpAndSettle();
       return repo;
@@ -204,16 +204,6 @@ void main() {
       expect(find.text('Showing: Present, remote and on duty'), findsOneWidget);
       expect(find.textContaining('Ravi Iyer (E-2)'), findsOneWidget);
       expect(find.textContaining('Asha Rao (E-1)'), findsNothing, reason: 'incomplete, not attending');
-    });
-
-    testWidgets('say how many counted employees have no row and cannot be listed, for the not-checked-in drill', (tester) async {
-      await pump(tester, const [], flag: 'not_checked_in', missing: 2);
-      expect(find.textContaining('2 more employees have no attendance record for this day yet'), findsOneWidget);
-    });
-
-    testWidgets('no such note on any other drill', (tester) async {
-      await pump(tester, const [], bucket: 'PRESENT', missing: 2);
-      expect(find.textContaining('no attendance record for this day yet'), findsNothing);
     });
 
     testWidgets('a status or flag it does not know is ignored, so a stale link still shows everyone', (tester) async {

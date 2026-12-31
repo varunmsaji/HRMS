@@ -56,8 +56,14 @@ export function punchesForDay(punches: Punch[], day: AttendanceDay): Punch[] {
 }
 
 /** One chronological list of the day's punches and break events; a day flagged with a missing
- * punch ends with an explicit gap marker instead of silently stopping. */
-export function buildTimeline(day: AttendanceDay, punches: Punch[], breakEvents: BreakEventLite[]): TimelineItem[] {
+ * punch ends with an explicit gap marker instead of silently stopping - unless the shift is still
+ * running (`inProgress`, see `isDayInProgress`), when nothing is missing yet. */
+export function buildTimeline(
+  day: AttendanceDay,
+  punches: Punch[],
+  breakEvents: BreakEventLite[],
+  { inProgress = false }: { inProgress?: boolean } = {},
+): TimelineItem[] {
   const dayPunches = punchesForDay(punches, day);
   const showSites = dayPunches.some((p) => p.workplace_name);
   const items: TimelineItem[] = [
@@ -79,7 +85,7 @@ export function buildTimeline(day: AttendanceDay, punches: Punch[], breakEvents:
   ].sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
 
   const last = [...items].reverse().find((i) => i.kind === "IN" || i.kind === "OUT");
-  if (day.missing_punch && (!last || last.kind === "IN")) {
+  if (day.missing_punch && !inProgress && (!last || last.kind === "IN")) {
     items.push({ key: "missing-out", time: null, kind: "MISSING_OUT", label: "Punch-out missing", source: null });
   }
   return items;

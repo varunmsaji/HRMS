@@ -424,6 +424,81 @@ async def test_email_failure_does_not_undo_the_change(
     assert await _status(tenant.company_id) == "TRIAL"
 
 
+async def _set_trial_end(company_id: Any, offset: str) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            text(
+                "UPDATE company SET trial_ends_at = now() + CAST(:o AS text)::interval "
+                "WHERE id = :i"
+            ),
+            {"o": offset, "i": str(company_id)},
+        )
+        await session.commit()
+
+
+async def test_activate_ends_the_trial_for_good(
+    client: AsyncClient,
+    make_tenant: Any,
+    platform_admin: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, str]] = []
+
+    class _Capture:
+        async def send(self, **kwargs: str) -> None:
+            sent.append(kwargs)
+
+    monkeypatch.setattr("hrms.modules.platform.service.get_email_sender", lambda _s: _Capture())
+    tenant = await make_tenant()
+    # Only a company on trial can be made active.
+    early = await _action(client, platform_admin, tenant.company_id, "activate")
+    assert early.status_code == 409
+    await _action(client, platform_admin, tenant.company_id, "approve")
+    sent.clear()
+
+    r = await _action(client, platform_admin, tenant.company_id, "activate")
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    assert data["status"] == "ACTIVE" and data["trial_ends_at"] is None
+    assert data["subscription"]["status"] == "ACTIVE"
+    assert data["subscription"]["trial_ends_at"] is None
+    assert len(sent) == 1 and "active" in sent[0]["subject"]
+    assert (await _tenant_write(client, tenant)).status_code == 422  # still full access
+
+    # Activated before the trial date: suspending must not bring the trial back.
+    await _action(client, platform_admin, tenant.company_id, "suspend", {"reason": "Overdue"})
+    back = await _action(client, platform_admin, tenant.company_id, "reactivate")
+    assert back.json()["data"]["status"] == "ACTIVE"
+
+    log = await client.get(
+        f"{P}/audit-log", headers=platform_admin.headers, params={"company_id": tenant.company_id}
+    )
+    assert "COMPANY_ACTIVATED" in [e["action"] for e in log.json()["data"]]
+
+
+async def test_ended_trial_keeps_access_and_is_reported_separately(
+    client: AsyncClient, make_tenant: Any, platform_admin: Any
+) -> None:
+    before = (await client.get(f"{P}/dashboard", headers=platform_admin.headers)).json()["data"]
+    tenant = await make_tenant()
+    await _action(client, platform_admin, tenant.company_id, "approve")
+    # Far in the past, so it is among the oldest five whatever else the database holds.
+    await _set_trial_end(tenant.company_id, "-4000 days")
+
+    assert (await _tenant_write(client, tenant)).status_code == 422  # not restricted
+    d = (await client.get(f"{P}/dashboard", headers=platform_admin.headers)).json()["data"]
+    assert d["trials_ended_count"] == before["trials_ended_count"] + 1
+    assert str(tenant.company_id) in {c["id"] for c in d["trials_ended"]}
+    assert d["trials_expiring_within_7_days"] == before["trials_expiring_within_7_days"]
+    assert str(tenant.company_id) not in {c["id"] for c in d["trials_expiring"]}
+
+    # A trial that is still running is on the other list only.
+    await _set_trial_end(tenant.company_id, "1 minute")
+    d = (await client.get(f"{P}/dashboard", headers=platform_admin.headers)).json()["data"]
+    assert d["trials_ended_count"] == before["trials_ended_count"]
+    assert str(tenant.company_id) in {c["id"] for c in d["trials_expiring"]}
+
+
 # --- dashboard, plans, admin accounts, support --------------------------------------------------
 
 

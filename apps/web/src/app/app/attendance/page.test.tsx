@@ -114,9 +114,6 @@ function mockApi(o: Overrides = {}) {
       return Promise.resolve({ as_of: TODAY, thresholds: PATTERN_THRESHOLDS, alerts: o.patterns ?? [] });
     }
     if (path.startsWith("/regularizations")) return Promise.resolve(o.regularizations ?? []);
-    if (path.startsWith("/overtime")) {
-      return o.overtime instanceof Error ? Promise.reject(o.overtime) : Promise.resolve(o.overtime ?? []);
-    }
     if (/^\/attendance-periods\/[^/]+\/summary/.test(path)) return Promise.resolve(o.summary ?? []);
     if (path.startsWith("/attendance-periods")) return Promise.resolve(o.periods ?? []);
     if (path === "/legal-entities") {
@@ -158,6 +155,17 @@ function mockApi(o: Overrides = {}) {
       return Promise.resolve({
         data: days.slice((page - 1) * perPage, page * perPage),
         pagination: { page, per_page: perPage, total: days.length, total_pages: totalPages },
+        meta: { request_id: "r1" },
+      });
+    }
+    if (path === "/overtime") {
+      if (o.overtime instanceof Error) return Promise.reject(o.overtime);
+      const records = o.overtime ?? [];
+      const perPage = Number(query?.per_page ?? 500);
+      const page = Number(query?.page ?? 1);
+      return Promise.resolve({
+        data: records.slice((page - 1) * perPage, page * perPage),
+        pagination: { page, per_page: perPage, total: records.length, total_pages: Math.max(1, Math.ceil(records.length / perPage)) },
         meta: { request_id: "r1" },
       });
     }
@@ -545,7 +553,8 @@ describe("AttendanceDashboardPage", () => {
       mockApi({ days: [], employees: [stillActive, terminated] });
       render(<AttendanceDashboardPage />);
       expect(await findTotal(0)).toBeInTheDocument();
-      expect(kpi(/^Not checked in: 0\./)).toBeInTheDocument();
+      // Nobody can still come in on a past day, so the card is for today only.
+      expect(screen.queryByRole("button", { name: /^Not checked in:/ })).not.toBeInTheDocument();
     });
   });
 
@@ -1084,7 +1093,7 @@ describe("AttendanceDashboardPage", () => {
       expect(screen.queryByRole("heading", { name: /attendance periods/i })).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Company (periods)")).not.toBeInTheDocument();
       // No pointless lookups the manager can't make (the days themselves are the only list read).
-      expect(mockedGetList.mock.calls.map((c) => c[0]).filter((p) => p !== "/attendance/days")).toEqual([]);
+      expect(mockedGetList.mock.calls.map((c) => c[0]).filter((p) => p !== "/attendance/days" && p !== "/overtime")).toEqual([]);
     });
 
     it("knows a manager from their direct reports, before any team rows load, and says what the page covers", async () => {
@@ -1335,6 +1344,19 @@ describe("AttendanceDashboardPage", () => {
         // by `overtimeSummary`'s own range filter, both before and after the F6-1 fix.
         expect((await within(overtimeSection).findByText("Total detected")).nextSibling).toHaveTextContent("0h 30m");
         expect(within(overtimeSection).queryByText("1h 15m")).not.toBeInTheDocument();
+      });
+
+      it("counts the records beyond the first page of 500", async () => {
+        searchParams = new URLSearchParams("view=trends");
+        mockApi({
+          days: sampleDays(),
+          overtime: Array.from({ length: 660 }, (_, i) => ({
+            ...overtimeBase, id: `ot-${i}`, employee_id: "emp-1", attendance_date: TODAY, minutes_detected: 1,
+          })),
+        });
+        render(<AttendanceDashboardPage />);
+        const section = (await screen.findByRole("heading", { name: "Overtime" })).closest("[id='att-overtime']") as HTMLElement;
+        expect((await within(section).findByText("Total detected")).nextSibling).toHaveTextContent("11h 0m");
       });
     });
   });

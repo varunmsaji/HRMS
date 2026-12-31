@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hrms.core.audit.service import AuditService
 from hrms.core.auth.passwords import hash_password, is_password_strong_enough
 from hrms.core.config.settings import Settings, get_settings
-from hrms.core.db.locks import lock_calendar_policy_dependencies
+from hrms.core.db.locks import lock_calendar_policy_dependencies, lock_company_login_code
 from hrms.core.db.repositories.identity import IdentityRepository
 from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.base import ConflictError, NotFoundError, ValidationError
@@ -368,6 +368,7 @@ class OrganisationService:
         # trial clock; the clock starts when a platform admin approves it.
         needs_approval = self._settings.company_approval_required
         trial_ends_at = None if needs_approval else now + timedelta(days=TRIAL_PERIOD_DAYS)
+        await lock_company_login_code(self._session)
         company = await self._repo.insert_company(
             self._session,
             data={

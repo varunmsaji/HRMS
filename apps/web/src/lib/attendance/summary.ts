@@ -129,7 +129,9 @@ export function toKpiSet(k: SummaryKpis): KpiSet {
     weeklyOff: k.weekly_off,
     incomplete: k.incomplete,
     late: k.late,
-    notCheckedIn: k.not_checked_in,
+    // The home dashboard's figure. `not_checked_in` is wider (it adds shifts already over and people
+    // with no record, who are counted elsewhere), so it stands in only for an API without the new one.
+    notCheckedIn: k.not_in_yet ?? k.not_checked_in,
     checkedIn: k.checked_in,
     exceptions: k.exceptions,
     overtimeEmployees: k.overtime_employees,

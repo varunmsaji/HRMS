@@ -23,6 +23,7 @@ import { platformApi, type AuditEntry } from "@/lib/platform/api";
 const ACTIONS = [
   "COMPANY_APPROVED",
   "COMPANY_REJECTED",
+  "COMPANY_ACTIVATED",
   "COMPANY_SUSPENDED",
   "COMPANY_REACTIVATED",
   "COMPANY_TERMINATED",

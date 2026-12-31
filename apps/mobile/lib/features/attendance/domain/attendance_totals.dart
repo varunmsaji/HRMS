@@ -95,7 +95,8 @@ class TotalsKpis {
         weeklyOff: _i(j['weekly_off']),
         incomplete: _i(j['incomplete']),
         late: _i(j['late']),
-        notCheckedIn: _i(j['not_checked_in']),
+        // The home dashboard's figure; `not_checked_in` is wider and stands in only for an API without it.
+        notCheckedIn: _i(j['not_in_yet'] ?? j['not_checked_in']),
         checkedIn: _i(j['checked_in']),
         exceptions: _i(j['exceptions']),
         overtimeEmployees: _i(j['overtime_employees']),

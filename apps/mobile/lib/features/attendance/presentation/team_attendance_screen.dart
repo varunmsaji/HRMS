@@ -83,15 +83,11 @@ class TeamAttendanceScreen extends ConsumerStatefulWidget {
   /// [date] (`YYYY-MM-DD`), [bucket] (a status bucket such as `PRESENT`) and [flag] (one of
   /// [attendanceDayFlags]) open the list already narrowed, as the Insights summary tiles do.
   /// Unknown values are ignored.
-  const TeamAttendanceScreen({super.key, this.date, this.bucket, this.flag, this.missing});
+  const TeamAttendanceScreen({super.key, this.date, this.bucket, this.flag});
 
   final String? date;
   final String? bucket;
   final String? flag;
-
-  /// How many employees the figure that sent the user here counted but this list cannot show,
-  /// because they have no attendance row for the day yet (the "not checked in" figure counts them).
-  final int? missing;
 
   @override
   ConsumerState<TeamAttendanceScreen> createState() => _TeamAttendanceScreenState();
@@ -452,14 +448,6 @@ class _TeamAttendanceScreenState extends ConsumerState<TeamAttendanceScreen> {
                               ),
                             ),
                           if (_notCalculated.isNotEmpty) _notCalculatedNotice(context, permissions.contains(attendanceRecompute)),
-                          if (_flag == 'not_checked_in' && (widget.missing ?? 0) > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                '${widget.missing} more ${widget.missing == 1 ? 'employee has' : 'employees have'} no attendance record for this day yet. They are counted on Insights but cannot be listed here until the day is worked out.',
-                                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                              ),
-                            ),
                           if (_days.isNotEmpty) AttendanceSummaryCard(summary: summary, selectedBucket: _bucket, onBucketTap: (b) => setState(() {
                                 _bucket = b;
                                 _flag = null;

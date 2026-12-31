@@ -428,3 +428,49 @@ async def test_candidate_page_carries_the_company_name_and_uploaded_logo_only(
         assert await save_logo("https://cdn.example.com/logo.png") is None
     finally:
         await _teardown_with_tokens(company_id=company_id, user_id=user_id)
+
+
+async def _set_company_status(company_id: UUID, status: str) -> None:
+    async with get_session_factory()() as session:
+        await session.execute(
+            text("UPDATE company SET status = :s WHERE id = :cid"),
+            {"s": status, "cid": str(company_id)},
+        )
+        await session.commit()
+
+
+@pytest.mark.parametrize("company_status", ["SUSPENDED", "TERMINATED"])
+async def test_link_is_refused_while_the_company_is_not_operating(
+    client: AsyncClient, seeded_plan_catalogue: None, company_status: str
+) -> None:
+    headers, company_id, user_id = await _register_tenant(client)
+    try:
+        case = await _create_case(client, headers)
+        token = await _issue_token(company_id=company_id, case_id=UUID(case["id"]))
+        url = f"/v1/public/onboarding/{token}"
+
+        await _set_company_status(company_id, company_status)
+        responses = [
+            await client.get(url),
+            await client.patch(f"{url}/sections/personal_info", json={"first_name": "Asha"}),
+            await client.post(f"{url}/submit"),
+            await client.get(f"{url}/documents"),
+            await client.post(
+                f"{url}/documents",
+                data={"document_type": "PAN"},
+                files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")},
+            ),
+        ]
+        for response in responses:
+            assert response.status_code == 403, response.text
+            assert response.json()["error"]["code"] == "ONBOARDING_UNAVAILABLE"
+            # A new joiner is not told what happened to the company.
+            assert company_status.lower() not in response.json()["error"]["message"].lower()
+
+        # The refused visits changed nothing, and the same link works again afterwards.
+        await _set_company_status(company_id, "ACTIVE")
+        detail = await client.get(f"/v1/onboarding-cases/{case['id']}", headers=headers)
+        assert detail.json()["data"]["status"] == "INVITED"
+        assert (await client.get(url)).status_code == 200
+    finally:
+        await _teardown_with_tokens(company_id=company_id, user_id=user_id)

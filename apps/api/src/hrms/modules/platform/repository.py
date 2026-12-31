@@ -216,19 +216,28 @@ class PlatformRepository:
             )
         ).scalar_one()
 
-    async def trials_expiring_before(self, session: AsyncSession, cutoff: datetime) -> int:
-        return int(
-            (
-                await session.execute(
-                    select(func.count()).where(
-                        Company.status == "TRIAL",
-                        Company.trial_ends_at.is_not(None),
-                        Company.trial_ends_at <= cutoff,
-                        Company.deleted_at.is_(None),
-                    )
-                )
-            ).scalar_one()
+    @staticmethod
+    def _trial_ending_filter(after: datetime | None, until: datetime) -> list[Any]:
+        """Companies on trial whose end date is in `(after, until]` (`after=None`: no lower end)."""
+        conditions: list[Any] = [
+            Company.status == "TRIAL",
+            Company.trial_ends_at.is_not(None),
+            Company.trial_ends_at <= until,
+            Company.deleted_at.is_(None),
+        ]
+        if after is not None:
+            conditions.append(Company.trial_ends_at > after)
+        return conditions
+
+    async def count_trials_ending(
+        self, session: AsyncSession, *, after: datetime | None, until: datetime
+    ) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Company)
+            .where(*self._trial_ending_filter(after, until))
         )
+        return int((await session.execute(stmt)).scalar_one())
 
     async def add_audit(self, session: AsyncSession, **fields: Any) -> PlatformAuditLog:
         row = PlatformAuditLog(id=uuid4(), **fields)
@@ -285,18 +294,13 @@ class PlatformRepository:
         ).all()
         return [(d.date(), int(n)) for d, n in rows]
 
-    async def list_trials_expiring(
-        self, session: AsyncSession, cutoff: datetime, limit: int
+    async def list_trials_ending(
+        self, session: AsyncSession, *, after: datetime | None, until: datetime, limit: int
     ) -> list[tuple[Company, User | None]]:
         stmt = (
             select(Company, User)
             .outerjoin(User, User.id == Company.created_by)
-            .where(
-                Company.status == "TRIAL",
-                Company.trial_ends_at.is_not(None),
-                Company.trial_ends_at <= cutoff,
-                Company.deleted_at.is_(None),
-            )
+            .where(*self._trial_ending_filter(after, until))
             .order_by(Company.trial_ends_at.asc())
             .limit(limit)
         )

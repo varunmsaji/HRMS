@@ -424,6 +424,12 @@ export function isNotCheckedIn(day: AttendanceDay): boolean {
   return (bucket === "ABSENT" || bucket === "INCOMPLETE") && !day.actual_first_in;
 }
 
+/** "Not checked in" as every screen counts it: no punch yet and today's shift is still running (the
+ * API's `NOT_CHECKED_IN` day). Once the shift is over the day is absent or incomplete instead. */
+export function isNotInYet(day: AttendanceDay): boolean {
+  return day.display ? day.display.code === "NOT_CHECKED_IN" : isNotCheckedIn(day);
+}
+
 export function isWorkOnLeaveUnresolved(day: AttendanceDay): boolean {
   return day.work_on_leave_flagged && day.work_on_leave_resolution === null;
 }
@@ -445,7 +451,7 @@ export function matchesFlag(day: AttendanceDay, flag: DayFlag): boolean {
     case "work_on_leave":
       return isWorkOnLeaveUnresolved(day);
     case "not_checked_in":
-      return isNotCheckedIn(day);
+      return isNotInYet(day);
   }
 }
 
@@ -599,11 +605,13 @@ export function employeesWithoutRecord(
   date: string,
   /** Department / branch per employee — the same map the population filter used. */
   directory?: Map<string, GroupIds>,
+  /** `date` is over: someone who has left since still counts for it, as the API counts them. */
+  isPast = false,
 ): EmployeeLite[] {
   const seen = new Set(rowsOnFocus.map((day) => day.employee_id));
   return employees.filter((employee) => {
     if (seen.has(employee.id)) return false;
-    if (employee.is_active === false) return false;
+    if (employee.is_active === false && !(isPast && employee.employment_last_working_day)) return false;
     if (!isEmployedOn(employee, date)) return false;
     if (filters.employeeId && employee.id !== filters.employeeId) return false;
     if (filters.employeeStatus && employee.status !== filters.employeeStatus) return false;

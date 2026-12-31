@@ -44,7 +44,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import ColumnElement, and_, case, exists, func, literal, or_
 
 from hrms.modules.attendance.models import AttendanceDay, AttendanceRegularizationRequest
-from hrms.shared.timezone import resolve_zoneinfo
+from hrms.shared.timezone import TimezoneConfigurationError, resolve_zoneinfo
 
 NOT_EMPLOYED_STATUSES = ("NOT_JOINED", "EXITED")
 #: Statuses the engine gives a day with no (or an unfinished) punch pair.
@@ -220,11 +220,17 @@ def day_display(
     """`{code, label, tone, glyph, provisional}` for one stored day.
 
     `code` is the same bucket the dashboards count. `provisional` is true only for today's
-    open day whose shift has not ended, where the engine's verdict is not final yet.
+    open day whose shift has not ended, where the engine's verdict is not final yet. A day stored
+    with a timezone that no longer resolves (the engine marks it `CONFIG_ERROR`) must stay
+    readable: it has no "today", so it is simply not in progress.
     """
     now = now or datetime.now(UTC)
-    clock = DayClock.for_company(now.astimezone(resolve_zoneinfo(timezone)).date(), timezone, now)
-    in_progress = attendance_date == clock.today and (scheduled_end or clock.today_end) > now
+    try:
+        today = now.astimezone(resolve_zoneinfo(timezone)).date()
+        clock = DayClock.for_company(today, timezone, now)
+        in_progress = attendance_date == clock.today and (scheduled_end or clock.today_end) > now
+    except TimezoneConfigurationError:
+        in_progress = False
     code = python_day_bucket(
         status, calendar_day_type, has_punch=has_punch, in_progress=in_progress
     )

@@ -46,7 +46,7 @@ responses too.
 | --- | --- | --- |
 | 400 | Malformed request that is not schema validation | `BAD_REQUEST` |
 | 401 | Missing/invalid/expired credentials, revoked session. Carries `WWW-Authenticate: Bearer` | `UNAUTHORIZED`, `INVALID_TOKEN`, `INVALID_CREDENTIALS` |
-| 403 | Authenticated but not allowed (permission, data scope, unverified email, company lifecycle) | `PERMISSION_DENIED`, `FORBIDDEN`, `EMAIL_NOT_VERIFIED`, `COMPANY_PENDING_APPROVAL`, `COMPANY_SUSPENDED` (read-only: writes refused), `COMPANY_REJECTED`, `COMPANY_TERMINATED` (no access) |
+| 403 | Authenticated but not allowed (permission, data scope, unverified email, company lifecycle) | `PERMISSION_DENIED`, `FORBIDDEN`, `EMAIL_NOT_VERIFIED`, `COMPANY_PENDING_APPROVAL`, `COMPANY_SUSPENDED` (read-only: writes refused), `COMPANY_REJECTED`, `COMPANY_TERMINATED` (no access), `ONBOARDING_UNAVAILABLE` (public onboarding link of a company that is not operating) |
 | 404 | Unknown route, or resource absent / not visible to the caller's tenant | `NOT_FOUND`, module `*_NOT_FOUND` |
 | 405 | Wrong method. Carries `Allow` | `METHOD_NOT_ALLOWED` |
 | 409 | State conflict, duplicate, stale `If-Match` version | `CONFLICT`, `DUPLICATE_RESOURCE`, `STALE_RESOURCE`, `INVALID_COMPANY_TRANSITION`, module codes |

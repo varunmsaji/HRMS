@@ -27,12 +27,12 @@ import {
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError } from "@/lib/api/errors";
-import { buildTimeline, ownedPunchIds, payEffect, type BreakEventLite } from "@/lib/attendance/day-detail";
+import { buildTimeline, isDayInProgress, ownedPunchIds, payEffect, type BreakEventLite } from "@/lib/attendance/day-detail";
 import { employeeName as nameOf, type EmployeeLite } from "@/lib/attendance/dashboard";
 import type { AttendanceDay, Punch } from "@/lib/attendance/types";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { RegularizationRequest } from "@/lib/regularization/types";
-import { formatDateTime, formatMinutes, zoneLabel } from "@/lib/attendance/format";
+import { businessToday, formatDateTime, formatMinutes, zoneLabel } from "@/lib/attendance/format";
 import { formatCompanyDate } from "@/lib/dates/company-date";
 import { useCompanyDatePattern } from "@/lib/dates/use-company-date";
 import { usePermissions } from "@/lib/auth/use-permissions";
@@ -170,9 +170,22 @@ export default function AttendanceDayDetailPage() {
 
   // The punches the engine assigned to this day, so the change log shows this day's changes only.
   const changeLogPunchIds = useMemo(() => (day ? ownedPunchIds(day) : null), [day]);
+  // Re-checked every half minute while the shift runs, so a page left open stops saying "in progress"
+  // once the shift is over. A day that could not be calculated has no verdict to wait for (and its
+  // timezone may be the reason).
+  const [now, setNow] = useState(() => new Date());
+  const inProgress =
+    day !== null &&
+    day.attendance_status !== "CONFIG_ERROR" &&
+    isDayInProgress(day, businessToday(day.timezone), now);
+  useEffect(() => {
+    if (!inProgress) return;
+    const tick = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(tick);
+  }, [inProgress]);
   const timeline = useMemo(
-    () => (day && punches !== null ? buildTimeline(day, punches, breakEvents) : null),
-    [day, punches, breakEvents],
+    () => (day && punches !== null ? buildTimeline(day, punches, breakEvents, { inProgress }) : null),
+    [day, punches, breakEvents, inProgress],
   );
   const isOwnDay = Boolean(day && user?.employee_id && day.employee_id === user.employee_id);
   const canSeeTechnical = can("ATTENDANCE.RECOMPUTE") || can("ATTENDANCE.VIEW_ALL");
@@ -255,6 +268,7 @@ export default function AttendanceDayDetailPage() {
         <div className="space-y-6">
           <DaySummaryCard
             day={day}
+            inProgress={inProgress}
             employeeName={employee ? nameOf(employee, day.employee_id) : null}
             employeeCode={employee?.employee_code ?? null}
             shiftName={shiftName}
@@ -270,7 +284,11 @@ export default function AttendanceDayDetailPage() {
               <DayRegularization
                 requests={requests}
                 canRequest={requestMode !== null}
-                needsCorrection={day.missing_punch || day.is_late || day.is_early_out || day.attendance_status === "INCOMPLETE"}
+                needsCorrection={
+                  day.is_late ||
+                  day.is_early_out ||
+                  (!inProgress && (day.missing_punch || day.attendance_status === "INCOMPLETE"))
+                }
                 onRequest={() => setRegularizeOpen(true)}
               />
               <Card>

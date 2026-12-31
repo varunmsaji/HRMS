@@ -36,8 +36,14 @@ WHERE be.company_id = _co.company_id
 CREATE TEMP TABLE _plan ON COMMIT DROP AS
 SELECT d.id AS day_id, d.company_id, d.employee_id, d.attendance_date, d.timezone,
        sb.id AS shift_break_id, sb.name AS break_name,
-       (d.attendance_date + sb.start_time)::timestamp AS local_start,
-       extract(epoch FROM (sb.end_time - sb.start_time)) / 60 AS allowance_min,
+       -- As the engine places it: a clock time before the shift's own start is on the next day
+       -- (a night shift's 01:00 break), and an end at or before the start crosses midnight.
+       (d.attendance_date + sb.start_time)::timestamp
+         + CASE WHEN d.scheduled_start IS NOT NULL
+                 AND (d.attendance_date + sb.start_time) AT TIME ZONE d.timezone < d.scheduled_start
+                THEN interval '1 day' ELSE interval '0' END AS local_start,
+       extract(epoch FROM (sb.end_time - sb.start_time)) / 60
+         + CASE WHEN sb.end_time <= sb.start_time THEN 1440 ELSE 0 END AS allowance_min,
        abs(hashtext(d.id::text)) AS h
 FROM attendance_day d
 JOIN _co ON _co.company_id = d.company_id

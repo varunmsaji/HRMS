@@ -1,3 +1,4 @@
+import '../../../core/time.dart';
 import '../data/attendance_repository.dart';
 
 /// The day's punches and break events in one list — web `buildTimeline` in
@@ -79,9 +80,19 @@ List<Punch> punchesForDay(List<Punch> punches, AttendanceDay day) {
   return [for (final p in punches) if (owned.contains(p.id)) p];
 }
 
+/// True while today's shift is still running and the row's ABSENT / INCOMPLETE is only a placeholder
+/// (web `isDayInProgress`): an open check-in is a "missing punch" the moment it is calculated.
+bool isDayInProgress(AttendanceDay day, DateTime now) {
+  if (day.isLocked || !const {'ABSENT', 'INCOMPLETE'}.contains(day.attendanceStatus)) return false;
+  if (day.attendanceDate != businessToday(day.timezone, now: now)) return false;
+  final end = DateTime.tryParse('${day.raw['scheduled_end']}');
+  return end == null || end.isAfter(now);
+}
+
 /// One chronological list of the day's punches and break events; a day flagged with a missing
-/// punch ends with an explicit gap marker instead of silently stopping.
-List<TimelineItem> buildTimeline(AttendanceDay day, List<Punch> punches, List<BreakEvent> breakEvents) {
+/// punch ends with an explicit gap marker instead of silently stopping - unless the shift is still
+/// running ([inProgress]), when nothing is missing yet.
+List<TimelineItem> buildTimeline(AttendanceDay day, List<Punch> punches, List<BreakEvent> breakEvents, {bool inProgress = false}) {
   final dayPunches = punchesForDay(punches, day);
   final showSites = dayPunches.any((p) => p.workplaceName != null);
   final items = <TimelineItem>[
@@ -109,7 +120,7 @@ List<TimelineItem> buildTimeline(AttendanceDay day, List<Punch> punches, List<Br
   items.sort((a, b) => DateTime.parse(a.time!).compareTo(DateTime.parse(b.time!)));
   final punchesOnly = items.where((i) => i.kind == TimelineKind.punchIn || i.kind == TimelineKind.punchOut);
   final last = punchesOnly.isEmpty ? null : punchesOnly.last;
-  if (day.raw['missing_punch'] == true && (last == null || last.kind == TimelineKind.punchIn)) {
+  if (day.raw['missing_punch'] == true && !inProgress && (last == null || last.kind == TimelineKind.punchIn)) {
     items.add(const TimelineItem(key: 'missing-out', time: null, kind: TimelineKind.missingOut, label: 'Punch-out missing'));
   }
   return items;

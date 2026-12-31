@@ -93,41 +93,48 @@ async function loadEmployees(): Promise<EmployeeDirectory> {
   };
 }
 
-/** The API returns at most this many attendance days per page. */
-const DAYS_PAGE_SIZE = 500;
+/** The API returns at most this many attendance days or overtime records per page. */
+const LIST_PAGE_SIZE = 500;
 /** 10,000 rows (the same ceiling the mobile app uses); beyond it the dashboard says it is partial. */
-const DAYS_MAX_PAGES = 20;
+const LIST_MAX_PAGES = 20;
 
-export interface DaysCoverage {
+export interface ListCoverage {
   loaded: number;
   total: number;
   truncated: boolean;
 }
 
-interface DayList {
-  items: AttendanceDay[];
-  coverage: DaysCoverage;
+interface WindowList<T> {
+  items: T[];
+  coverage: ListCoverage;
 }
 
-/** Every attendance day in `window`, across all pages. The list is newest first, so reading only
- * the first page silently dropped the older days of the window from every trend and total once
+/** Every row of a dated list in `window`, across all pages. The lists are newest first, so reading
+ * only the first page silently dropped the older rows of the window from every trend and total once
  * a company had more than about 35 employees. */
-export async function loadDays(window: DateRange): Promise<DayList> {
-  const query = { date_from: window.from, date_to: window.to, per_page: DAYS_PAGE_SIZE };
-  const first = await apiClient.getList<AttendanceDay>("/attendance/days", { ...query, page: 1 });
+async function loadWindow<T>(path: string, window: DateRange): Promise<WindowList<T>> {
+  const query = { date_from: window.from, date_to: window.to, per_page: LIST_PAGE_SIZE };
+  const first = await apiClient.getList<T>(path, { ...query, page: 1 });
   const items = [...first.data];
   const totalPages = first.pagination?.total_pages ?? 1;
-  const lastPage = Math.min(totalPages, DAYS_MAX_PAGES);
+  const lastPage = Math.min(totalPages, LIST_MAX_PAGES);
   if (lastPage > 1) {
     const rest = await Promise.all(
-      Array.from({ length: lastPage - 1 }, (_, i) =>
-        apiClient.getList<AttendanceDay>("/attendance/days", { ...query, page: i + 2 }),
-      ),
+      Array.from({ length: lastPage - 1 }, (_, i) => apiClient.getList<T>(path, { ...query, page: i + 2 })),
     );
     for (const page of rest) items.push(...page.data);
   }
   const total = first.pagination?.total ?? items.length;
-  return { items, coverage: { loaded: items.length, total, truncated: totalPages > DAYS_MAX_PAGES } };
+  return { items, coverage: { loaded: items.length, total, truncated: totalPages > LIST_MAX_PAGES } };
+}
+
+export const loadDays = (window: DateRange) => loadWindow<AttendanceDay>("/attendance/days", window);
+export const loadOvertime = (window: DateRange) => loadWindow<OvertimeRecord>("/overtime", window);
+
+/** The rows of a loaded list as a section of their own. */
+function useItems<T>(list: Section<WindowList<T>>): Section<T[]> {
+  const { status, data, error, retry } = list;
+  return useMemo(() => ({ status, data: data?.items ?? null, error, retry }), [status, data, error, retry]);
 }
 
 export interface DashboardDataInput {
@@ -148,10 +155,12 @@ export interface DashboardData {
   summary: Section<AttendanceSummary>;
   days: Section<AttendanceDay[]>;
   /** How many of the window's attendance days were loaded; `null` until they have. */
-  daysCoverage: DaysCoverage | null;
+  daysCoverage: ListCoverage | null;
   employees: Section<EmployeeDirectory>;
   regularizations: Section<RegularizationRequest[]>;
   overtime: Section<OvertimeRecord[]>;
+  /** The same for the overtime records. */
+  overtimeCoverage: ListCoverage | null;
   periods: Section<AttendancePeriod[]>;
   entities: Section<LegalEntity[]>;
   shifts: Section<Shift[]>;
@@ -172,16 +181,8 @@ export function useDashboardData(input: DashboardDataInput): DashboardData {
     true,
   );
 
-  const dayList = useSection<DayList>(() => loadDays(window), `${window.from}|${window.to}`, true);
-  const days = useMemo<Section<AttendanceDay[]>>(
-    () => ({
-      status: dayList.status,
-      data: dayList.data?.items ?? null,
-      error: dayList.error,
-      retry: dayList.retry,
-    }),
-    [dayList.status, dayList.data, dayList.error, dayList.retry],
-  );
+  const dayList = useSection(() => loadDays(window), `${window.from}|${window.to}`, true);
+  const days = useItems(dayList);
   const employees = useSection<EmployeeDirectory>(loadEmployees, "employees", input.canListEmployees);
 
   const [coreSettled, setCoreSettled] = useState(false);
@@ -195,14 +196,8 @@ export function useDashboardData(input: DashboardDataInput): DashboardData {
     "regularizations",
     secondary,
   );
-  const overtime = useSection<OvertimeRecord[]>(
-    () =>
-      apiClient.get<OvertimeRecord[]>(
-        `/overtime?${new URLSearchParams({ date_from: range.from, date_to: range.to }).toString()}`,
-      ),
-    `${range.from}|${range.to}`,
-    secondary,
-  );
+  const overtimeList = useSection(() => loadOvertime(range), `${range.from}|${range.to}`, secondary);
+  const overtime = useItems(overtimeList);
   const periods = useSection<AttendancePeriod[]>(
     () =>
       apiClient.get<AttendancePeriod[]>(
@@ -231,6 +226,7 @@ export function useDashboardData(input: DashboardDataInput): DashboardData {
     employees,
     regularizations,
     overtime,
+    overtimeCoverage: overtimeList.data?.coverage ?? null,
     periods,
     entities,
     shifts,

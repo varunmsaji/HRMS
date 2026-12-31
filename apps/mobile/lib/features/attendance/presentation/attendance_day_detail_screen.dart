@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -75,9 +77,21 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
 
   AttendanceRepository get _repo => ref.read(attendanceRepositoryProvider);
 
+  /// Re-checks a running shift, so a screen left open stops saying "in progress" once it is over.
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && _day != null) setState(() {});
+    });
     _day = widget.initial;
     _load();
   }
@@ -205,7 +219,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
   List<Widget> _timelineSection(AttendanceDay day) {
     final punches = _punches;
     final theme = Theme.of(context);
-    final items = punches == null ? null : buildTimeline(day, punches, _breakEvents);
+    final items = punches == null ? null : buildTimeline(day, punches, _breakEvents, inProgress: isDayInProgress(day, DateTime.now()));
     (IconData, Color) look(TimelineKind k) => switch (k) {
           TimelineKind.punchIn => (Icons.login_rounded, statusColors(context, StatusKind.success).glyph),
           TimelineKind.punchOut => (Icons.logout_rounded, statusColors(context, StatusKind.info).glyph),
@@ -329,7 +343,9 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
     if (list.isEmpty && mode == null) return const [];
     final open = list.any((r) => r['status'] == 'SUBMITTED');
     final r = day.raw;
-    final needsCorrection = r['missing_punch'] == true || r['is_late'] == true || r['is_early_out'] == true || r['attendance_status'] == 'INCOMPLETE';
+    final needsCorrection = r['is_late'] == true ||
+        r['is_early_out'] == true ||
+        (!isDayInProgress(day, DateTime.now()) && (r['missing_punch'] == true || r['attendance_status'] == 'INCOMPLETE'));
     final theme = Theme.of(context);
     return [
       const EmployeeSectionHeader('Corrections'),
@@ -473,6 +489,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
       bool flag(String k) => r[k] == true;
       String s(String k) => (r[k] ?? '—').toString();
       String mins(String k) => formatMinutes(r[k] as int?);
+      final inProgress = isDayInProgress(day, DateTime.now());
       final flags = <(String, StatusKind)>[
         if (flag('is_late')) ('Late', StatusKind.warning),
         if (flag('is_early_out')) ('Early departure', StatusKind.warning),
@@ -481,7 +498,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
         if (flag('is_pending_approval')) ('Pending approval', StatusKind.warning),
         if (flag('worked_on_holiday')) ('Worked on holiday', StatusKind.info),
         if (flag('worked_on_weekly_off')) ('Worked on weekly off', StatusKind.info),
-        if (flag('missing_punch')) ('Missing punch', StatusKind.danger),
+        if (flag('missing_punch') && !inProgress) ('Missing punch', StatusKind.danger),
         if (flag('work_on_leave_flagged') && r['work_on_leave_resolution'] == null) ('Worked on leave — needs HR decision', StatusKind.warning),
         if (flag('work_on_leave_flagged') && r['work_on_leave_resolution'] == 'KEEP_LEAVE') ('Leave kept by HR', StatusKind.neutral),
         if (flag('is_core_hours_breach')) ('Core hours breach', StatusKind.warning),
@@ -504,7 +521,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
       ].join(' · ');
       final headerCaption = closed
           ? 'Worked · $punchLine'
-          : (day.actualFirstIn != null ? '$punchLine · no punch-out recorded' : (provisional ? null : 'No punches recorded'));
+          : (day.actualFirstIn != null ? (inProgress ? '$punchLine · shift in progress' : '$punchLine · no punch-out recorded') : (provisional ? null : 'No punches recorded'));
       body = RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -544,7 +561,7 @@ class _AttendanceDayDetailScreenState extends ConsumerState<AttendanceDayDetailS
             ]),
             ..._facts('Actual', [
               ('First in', formatClockOnDay(day.actualFirstIn, tz, day.attendanceDate)),
-              ('Last out', day.actualLastOut == null && flag('missing_punch') ? 'Missing' : formatClockOnDay(day.actualLastOut, tz, day.attendanceDate)),
+              ('Last out', day.actualLastOut == null && flag('missing_punch') && !inProgress ? 'Missing' : formatClockOnDay(day.actualLastOut, tz, day.attendanceDate)),
               ('Worked', closed ? mins('worked_minutes') : '—'),
               ('Late', _nonZero(mins('late_minutes'))),
               ('Early departure', _nonZero(mins('early_departure_minutes'))),

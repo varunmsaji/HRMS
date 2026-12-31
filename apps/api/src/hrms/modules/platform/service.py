@@ -19,6 +19,7 @@ from hrms.core.auth.passwords import (
     verify_password,
 )
 from hrms.core.config.settings import Settings, get_settings
+from hrms.core.db.locks import lock_platform_admin_status
 from hrms.core.db.models.identity import Company, User
 from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.auth import InvalidCredentialsError
@@ -74,6 +75,7 @@ class RequestInfo:
 _TRANSITIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "approve": (("PENDING_APPROVAL", "REJECTED"), "TRIAL"),
     "reject": (("PENDING_APPROVAL",), "REJECTED"),
+    "activate": (("TRIAL",), "ACTIVE"),
     "suspend": (("TRIAL", "ACTIVE"), "SUSPENDED"),
     "reactivate": (("SUSPENDED",), "ACTIVE"),
     "terminate": (("PENDING_APPROVAL", "REJECTED", "TRIAL", "ACTIVE", "SUSPENDED"), "TERMINATED"),
@@ -81,6 +83,7 @@ _TRANSITIONS: dict[str, tuple[tuple[str, ...], str]] = {
 _EVENT = {
     "approve": "approved",
     "reject": "rejected",
+    "activate": "activated",
     "suspend": "suspended",
     "reactivate": "reactivated",
     "terminate": "terminated",
@@ -191,7 +194,10 @@ class PlatformService:
             oldest_first=True,
         )
         trial_cutoff = now + timedelta(days=7)
-        trials = await self._repo.list_trials_expiring(self._session, trial_cutoff, 5)
+        trials = await self._repo.list_trials_ending(
+            self._session, after=now, until=trial_cutoff, limit=5
+        )
+        ended = await self._repo.list_trials_ending(self._session, after=None, until=now, limit=5)
         retention = await self._repo.list_retention_due(self._session, now + timedelta(days=30), 5)
         activity, _ = await self.list_audit(company_id=None, action=None, limit=8, offset=0)
         return DashboardData(
@@ -199,8 +205,11 @@ class PlatformService:
             total_companies=sum(counts.values()),
             pending_count=counts.get("PENDING_APPROVAL", 0),
             oldest_pending_since=await self._repo.oldest_pending_since(self._session),
-            trials_expiring_within_7_days=await self._repo.trials_expiring_before(
-                self._session, trial_cutoff
+            trials_expiring_within_7_days=await self._repo.count_trials_ending(
+                self._session, after=now, until=trial_cutoff
+            ),
+            trials_ended_count=await self._repo.count_trials_ending(
+                self._session, after=None, until=now
             ),
             registrations_last_30_days=series,
             registrations_total_30_days=sum(d.count for d in series),
@@ -208,6 +217,7 @@ class PlatformService:
             active_platform_admins=await self._repo.count_active_admins(self._session),
             pending=[_list_item(c, u) for c, u in pending_rows],
             trials_expiring=[_list_item(c, u) for c, u in trials],
+            trials_ended=[_list_item(c, u) for c, u in ended],
             retention_due=[_list_item(c, u) for c, u in retention],
             recent_activity=activity,
         )
@@ -323,6 +333,11 @@ class PlatformService:
                 days=self._settings.terminated_company_retention_days
             )
 
+        if target == "ACTIVE":
+            # The trial is over for good: a leftover end date would send the company back to TRIAL
+            # the next time it is suspended and reactivated.
+            values["trial_ends_at"] = None
+
         updated = await self._repo.transition_company(
             self._session, company_id=company_id, from_statuses=from_statuses, values=values
         )
@@ -330,10 +345,14 @@ class PlatformService:
             raise InvalidCompanyTransitionError(action, "changed concurrently")
 
         await set_rls_company_id(self._session, str(company_id))
-        if action == "approve":
+        if action == "approve" or target == "ACTIVE":
             sub = await self._repo.get_live_subscription(self._session, company_id)
             if sub is not None:
                 sub[0].trial_ends_at = values["trial_ends_at"]
+                if target == "ACTIVE":
+                    sub[0].status = "ACTIVE"
+                sub[0].version += 1
+                sub[0].updated_at = now
         # No session revocation: `get_current_user` / refresh / login consult the company status
         # on every request, so a REJECTED / TERMINATED company is locked out at once and its users
         # get the specific COMPANY_* error rather than a generic 401. It also keeps reject ->
@@ -496,6 +515,7 @@ class PlatformService:
         if status == "DISABLED" and admin.status == "ACTIVE":
             if admin.id == principal.admin_id:
                 raise CannotRemoveLastAdminError("You cannot disable your own account")
+            await lock_platform_admin_status(self._session)
             if await self._repo.count_active_admins(self._session) <= 1:
                 raise CannotRemoveLastAdminError("At least one platform admin must stay active")
             if (

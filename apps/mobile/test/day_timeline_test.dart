@@ -35,6 +35,16 @@ void main() {
     expect(items.last.label, 'Punch-out missing');
   });
 
+  test('nothing is missing while the shift is still running', () {
+    final running = _day(over: {'attendance_status': 'INCOMPLETE', 'missing_punch': true, 'timezone': 'UTC'});
+    final now = DateTime.parse('2026-08-10T16:59:00Z');
+    expect(isDayInProgress(running, now), isTrue);
+    expect(isDayInProgress(running, now.add(const Duration(minutes: 2))), isFalse);
+    expect(isDayInProgress(running, now.add(const Duration(days: 1))), isFalse);
+    final items = buildTimeline(running, [_punch('1', '2026-08-10T09:25:00Z', 'IN')], const [], inProgress: true);
+    expect(items.map((i) => i.kind), [TimelineKind.punchIn]);
+  });
+
   test('no gap marker when the last punch is an out', () {
     final items = buildTimeline(
       _day(over: {'missing_punch': true}),

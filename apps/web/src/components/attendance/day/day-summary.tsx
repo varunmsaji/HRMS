@@ -5,13 +5,15 @@ import Link from "next/link";
 
 import { AttendanceStatusBadge } from "@/components/attendance/attendance-status-badge";
 import { Badge } from "@/components/ui/badge";
-import { isDayInProgress, summarizeDay } from "@/lib/attendance/day-detail";
-import { businessToday, formatClockTime, formatMinutes } from "@/lib/attendance/format";
+import { summarizeDay } from "@/lib/attendance/day-detail";
+import { formatClockTime, formatMinutes } from "@/lib/attendance/format";
 import type { AttendanceDay } from "@/lib/attendance/types";
 import { cn } from "@/lib/utils";
 
 interface Props {
   day: AttendanceDay;
+  /** The shift is still running (`isDayInProgress`): the day has no verdict yet. */
+  inProgress: boolean;
   employeeName: string | null;
   employeeCode: string | null;
   shiftName: string | null;
@@ -45,9 +47,8 @@ function NavButton({ id, direction }: { id: string | null; direction: "prev" | "
 }
 
 /** What happened on this day, in plain words, with the key numbers and day-to-day navigation. */
-export function DaySummaryCard({ day, employeeName, employeeCode, shiftName, prevDayId, nextDayId }: Props) {
+export function DaySummaryCard({ day, inProgress, employeeName, employeeCode, shiftName, prevDayId, nextDayId }: Props) {
   const tz = day.timezone;
-  const inProgress = isDayInProgress(day, businessToday(tz), new Date());
   const summary = summarizeDay(day, { inProgress });
   return (
     <section aria-label="Day summary" className="rounded-2xl border border-border bg-surface p-6 shadow-elevation-1">
