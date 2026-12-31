@@ -73,8 +73,9 @@ export interface EmailLogItem {
 
 export type EmailFollowUp = "NEEDS_ATTENTION" | "RETRYING" | "TRIED_AGAIN" | "SENT_LATER";
 
-/** QUEUED: handed to the sending queue. SENT / FAILED: tried at once (emails with a new link). */
-export type EmailResendResult = "QUEUED" | "SENT" | "FAILED";
+/** QUEUED: handed to the sending queue. The others were tried at once (emails with a new link);
+ * LOGGED_ONLY: the development sender wrote it to the log and sent nothing. */
+export type EmailResendResult = "QUEUED" | "SENT" | "FAILED" | "LOGGED_ONLY";
 
 export interface EmailLogDetail extends EmailLogItem {
   text_body: string | null;

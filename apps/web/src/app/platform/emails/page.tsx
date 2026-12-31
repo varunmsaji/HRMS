@@ -48,6 +48,7 @@ const RESULT_NOTICE: Record<EmailResendResult, string> = {
   QUEUED: "The email is queued and will be sent shortly. Reload to see the result.",
   SENT: "A new email with a fresh link was accepted by the mail provider.",
   FAILED: "The new attempt failed too. Check the mail settings before trying again.",
+  LOGGED_ONLY: "Not sent: this server only writes emails to its log.",
 };
 
 function CompanyName({ email }: { email: EmailLogItem }) {

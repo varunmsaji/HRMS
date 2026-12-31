@@ -1,7 +1,8 @@
 """Platform console: which failed emails need attention, sending one again, and company names.
 
 `email_log` is append-only, so rows stay behind: every test uses its own recipient and compares the
-dashboard count before and after. Mail goes to the logging sender; nothing leaves the machine."""
+dashboard count before and after. `accepting_mail` stands in for a provider; nothing leaves the
+machine."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
@@ -13,12 +14,26 @@ from httpx import AsyncClient
 from sqlalchemy import text
 
 from hrms.core.db.session import get_session_factory
+from hrms.modules.onboarding.email_sender import _Recording
 from hrms.modules.platform.models import EmailLog, EmailOutbox
 
 pytestmark = pytest.mark.asyncio
 
 P = "/v1/platform"
 HIDDEN = "http://x/accept-invite/[token-hidden]"
+
+
+class _Accepting(_Recording):
+    provider = "test"
+
+    async def _deliver(self, **_: Any) -> None:
+        return None
+
+
+@pytest.fixture
+def accepting_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in ("identity.service", "onboarding.email_outbox"):
+        monkeypatch.setattr(f"hrms.modules.{module}.get_email_sender", lambda _s: _Accepting())
 
 
 def _address() -> str:
@@ -87,7 +102,7 @@ async def _audit_count(email_id: str) -> int:
 
 
 async def test_a_failed_email_is_sent_again_and_the_warning_clears(
-    client: AsyncClient, platform_admin: Any, make_tenant: Any
+    client: AsyncClient, platform_admin: Any, make_tenant: Any, accepting_mail: None
 ) -> None:
     tenant = await make_tenant()
     to = _address()
@@ -104,7 +119,7 @@ async def test_a_failed_email_is_sent_again_and_the_warning_clears(
     assert r.json()["data"] == {"result": "QUEUED"}
 
     newest, original = await _rows(client, platform_admin, to)
-    assert newest["status"] == "LOGGED_ONLY" and newest["kind"] == original["kind"]
+    assert newest["status"] == "ACCEPTED" and newest["kind"] == original["kind"]
     assert newest["company_name"] == tenant.name
     assert original["id"] == email_id and original["follow_up"] == "SENT_LATER"
     detail = await client.get(f"{P}/emails/{newest['id']}", headers=platform_admin.headers)
@@ -120,7 +135,9 @@ async def test_a_failed_email_is_sent_again_and_the_warning_clears(
     assert await _audit_count(email_id) == 1
 
 
-async def test_two_clicks_at_once_send_one_email(client: AsyncClient, platform_admin: Any) -> None:
+async def test_two_clicks_at_once_send_one_email(
+    client: AsyncClient, platform_admin: Any, accepting_mail: None
+) -> None:
     for _ in range(5):  # the window is short, so try it several times
         to = _address()
         email_id = await _log(to)
@@ -211,7 +228,7 @@ async def _tokens(table: str, user_id: UUID) -> int:
 
 
 async def test_a_password_reset_gets_a_new_link(
-    client: AsyncClient, platform_admin: Any, make_tenant: Any
+    client: AsyncClient, platform_admin: Any, make_tenant: Any, accepting_mail: None
 ) -> None:
     tenant = await make_tenant()
     email_id = await _log(tenant.email, kind="identity.forgot_password", body=HIDDEN)
@@ -221,11 +238,11 @@ async def test_a_password_reset_gets_a_new_link(
     assert r.json()["data"] == {"result": "SENT"}
     assert await _tokens("password_reset_token", tenant.user_id) == before + 1
     newest = (await _rows(client, platform_admin, tenant.email))[0]
-    assert newest["kind"] == "identity.forgot_password" and newest["status"] == "LOGGED_ONLY"
+    assert newest["kind"] == "identity.forgot_password" and newest["status"] == "ACCEPTED"
 
 
 async def test_a_verification_email_gets_a_new_link_only_while_unverified(
-    client: AsyncClient, platform_admin: Any, make_tenant: Any
+    client: AsyncClient, platform_admin: Any, make_tenant: Any, accepting_mail: None
 ) -> None:
     kind = "identity.send_verification_email"
     waiting = await make_tenant(verified=False)
@@ -246,6 +263,25 @@ async def test_a_verification_email_gets_a_new_link_only_while_unverified(
 
     unknown = await _log(_address(), kind=kind, body=HIDDEN)
     assert (await _resend(client, platform_admin, unknown)).status_code == 409
+
+
+async def test_an_email_that_was_only_logged_still_needs_sending(
+    client: AsyncClient, platform_admin: Any, make_tenant: Any
+) -> None:
+    """The suite's own sender is the logging one, which sends nothing."""
+    to = _address()
+    before = await _failed_count(client, platform_admin)
+    email_id = await _log(to)
+    for _ in range(2):
+        assert (await _resend(client, platform_admin, email_id)).status_code == 200
+    (row,) = await _rows(client, platform_admin, to, status="NEEDS_ATTENTION")
+    assert row["id"] == email_id and row["follow_up"] == "NEEDS_ATTENTION"
+    assert await _failed_count(client, platform_admin) == before + 1
+
+    tenant = await make_tenant()
+    reset_id = await _log(tenant.email, kind="identity.forgot_password", body=HIDDEN)
+    r = await _resend(client, platform_admin, reset_id)
+    assert r.status_code == 200 and r.json()["data"] == {"result": "LOGGED_ONLY"}
 
 
 async def test_a_new_link_that_also_fails_is_reported(

@@ -72,7 +72,8 @@ class EmailLogDetail(EmailLogItem):
 
 
 class EmailResendOut(BaseModel):
-    #: QUEUED: handed to the sending queue; SENT / FAILED: tried at once (emails with a new link).
+    #: QUEUED: handed to the sending queue. The others were tried at once (emails with a new link);
+    #: LOGGED_ONLY means the development sender wrote it to the log and sent nothing.
     result: ResendResult
 
 

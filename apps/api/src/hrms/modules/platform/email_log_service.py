@@ -38,7 +38,7 @@ UNRESOLVED_WINDOW = timedelta(days=7)
 PASSWORD_RESET_KIND = "identity.forgot_password"  # noqa: S105 - the name of an email, not a secret
 VERIFICATION_KIND = "identity.send_verification_email"
 
-ResendResult = Literal["QUEUED", "SENT", "FAILED"]
+ResendResult = Literal["QUEUED", "SENT", "FAILED", "LOGGED_ONLY"]
 
 
 class FollowUp(StrEnum):
@@ -54,7 +54,9 @@ _Later = aliased(EmailLog)
 
 
 def _later(*extra: ColumnElement[bool]) -> ColumnElement[bool]:
+    """A newer real attempt exists. A LOGGED_ONLY row (development sender) sent nothing."""
     return exists().where(
+        _Later.status != "LOGGED_ONLY",
         func.lower(_Later.recipient) == func.lower(EmailLog.recipient),
         _Later.kind.is_not_distinct_from(EmailLog.kind),
         _Later.subject == EmailLog.subject,
@@ -94,7 +96,7 @@ async def follow_ups(session: AsyncSession, rows: list[EmailLog]) -> dict[UUID, 
     result = await session.execute(
         select(
             EmailLog.id,
-            _later(_Later.status != "FAILED").label("sent"),
+            _later(_Later.status == "ACCEPTED").label("sent"),
             _retrying().label("retrying"),
             _later().label("tried"),
         ).where(EmailLog.id.in_(failed))
@@ -203,7 +205,9 @@ class EmailResendService:
             .limit(1)
         )
         status = newest.scalar_one_or_none()
-        return "FAILED" if status is None or status == "FAILED" else "SENT"
+        if status == "ACCEPTED":
+            return "SENT"
+        return "LOGGED_ONLY" if status == "LOGGED_ONLY" else "FAILED"
 
     async def _enqueue_copy(self, row: EmailLog) -> None:
         # Numbered, because an earlier resend may have ended without leaving a log row (a failure
