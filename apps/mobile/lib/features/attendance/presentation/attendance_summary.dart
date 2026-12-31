@@ -61,6 +61,14 @@ bool isNotCheckedIn(AttendanceDay d) {
   return (b == 'ABSENT' || b == 'INCOMPLETE') && d.actualFirstIn == null;
 }
 
+/// "Not checked in" as every screen counts it (web `isNotInYet`): no punch yet and today's shift is
+/// still running, the API's `NOT_CHECKED_IN` day. Once the shift is over the day is absent or
+/// incomplete instead.
+bool isNotInYet(AttendanceDay d) {
+  final display = d.raw['display'];
+  return display is Map ? display['code'] == 'NOT_CHECKED_IN' : isNotCheckedIn(d);
+}
+
 /// The Present figure on Insights counts everyone attending (present, remote, on duty), so its
 /// drill is this group of buckets, not `PRESENT` alone. Web's `isAttending`.
 const attendingBucketKey = 'ATTENDING';
@@ -89,7 +97,7 @@ const attendanceDayFlags = {
 
 bool matchesDayFlag(AttendanceDay d, String flag) => switch (flag) {
       'late' => isLateDay(d),
-      'not_checked_in' => isNotCheckedIn(d),
+      'not_checked_in' => isNotInYet(d),
       'overtime' => hasOvertimeDay(d),
       _ => true,
     };
@@ -112,7 +120,7 @@ class AttendanceSummary {
       employed++;
       if (d.actualFirstIn != null) checkedIn++;
       if (isLateDay(d)) late++;
-      if (isNotCheckedIn(d)) notCheckedIn++;
+      if (isNotInYet(d)) notCheckedIn++;
       if (hasAttendanceException(d)) exceptions++;
       final ot = (d.raw['ot_minutes_detected'] as num?)?.toInt() ?? 0;
       if (ot > 0) {
@@ -165,7 +173,8 @@ class AttendanceSummaryCard extends StatelessWidget {
       ('Absent', '${summary.count('ABSENT')}', Colors.red),
       ('On leave', '${summary.count('LEAVE')}', Colors.purple),
       ('Late', '${summary.late}', Colors.orange),
-      ('Not checked in', '${summary.notCheckedIn}', Colors.red),
+      // Only today has people who may still come in.
+      if (summary.notCheckedIn > 0) ('Not checked in', '${summary.notCheckedIn}', Colors.red),
       ('Needs attention', '${summary.exceptions}', Colors.deepOrange),
       ('Overtime', summary.overtimeEmployees == 0 ? '0' : '${summary.overtimeEmployees} · ${_hm(summary.overtimeMinutes)}', null),
     ];

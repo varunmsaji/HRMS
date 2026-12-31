@@ -228,12 +228,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened.last, '/app/team-attendance?date=$today&flag=late');
 
-    // Not checked in counts employees with no record yet (the fixture has one); the list says so.
     router.go('/');
     await tester.pumpAndSettle();
     await tester.tap(tile('Not checked in'));
     await tester.pumpAndSettle();
-    expect(opened.last, '/app/team-attendance?date=$today&flag=not_checked_in&missing=1');
+    expect(opened.last, '/app/team-attendance?date=$today&flag=not_checked_in');
 
     router.go('/');
     await tester.pumpAndSettle();

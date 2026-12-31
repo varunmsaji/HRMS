@@ -131,6 +131,12 @@ describe("buildTimeline", () => {
     expect(items[items.length - 1].kind).toBe("MISSING_OUT");
   });
 
+  it("has no gap marker while the shift is still running", () => {
+    const punches = [punch("1", "2026-08-10T09:25:00Z", "IN")];
+    const items = buildTimeline(day({ missing_punch: true }), punches, [], { inProgress: true });
+    expect(items.map((i) => i.kind)).toEqual(["IN"]);
+  });
+
   it("shows exactly the punches the backend owns for the day", () => {
     const owned = day({ computation_snapshot: { inputs: { punch_ids: ["1", "3"] } } });
     const kept = punchesForDay(

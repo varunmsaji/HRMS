@@ -19,6 +19,7 @@ from hrms.core.auth.passwords import (
     verify_password,
 )
 from hrms.core.config.settings import Settings, get_settings
+from hrms.core.db.locks import lock_platform_admin_status
 from hrms.core.db.models.identity import Company, User
 from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.auth import InvalidCredentialsError
@@ -496,6 +497,7 @@ class PlatformService:
         if status == "DISABLED" and admin.status == "ACTIVE":
             if admin.id == principal.admin_id:
                 raise CannotRemoveLastAdminError("You cannot disable your own account")
+            await lock_platform_admin_status(self._session)
             if await self._repo.count_active_admins(self._session) <= 1:
                 raise CannotRemoveLastAdminError("At least one platform admin must stay active")
             if (

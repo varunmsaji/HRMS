@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -253,6 +253,29 @@ describe("AttendanceDayDetailPage", () => {
 
     const recompute = await screen.findByRole("button", { name: /recompute/i });
     expect(recompute).toBeDisabled();
+  });
+
+  it("says in progress while the shift runs, then reports the missing punch once it ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: new Date("2026-08-10T17:59:00Z") });
+    try {
+      mockDayAndProjections({ ...sampleDay, attendance_status: "INCOMPLETE", missing_punch: true, actual_last_out: null });
+      render(<AttendanceDayDetailPage />);
+      expect(await screen.findByText("In progress")).toBeInTheDocument();
+      expect(screen.queryByText("Missing punch")).not.toBeInTheDocument();
+      expect(screen.queryByText("Punch-out missing")).not.toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(90_000));
+      expect(screen.queryByText("In progress")).not.toBeInTheDocument();
+      expect(screen.getByText("Missing punch")).toBeInTheDocument();
+      expect(screen.getByText("Punch-out missing")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens a day whose timezone no longer resolves", async () => {
+    mockDayAndProjections({ ...sampleDay, attendance_status: "CONFIG_ERROR", timezone: "Mars/Phobos" });
+    render(<AttendanceDayDetailPage />);
+    expect(await screen.findByText(/could not be calculated/)).toBeInTheDocument();
   });
 
   it("shows the pay effect in words and keeps the technical details for HR", async () => {

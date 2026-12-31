@@ -48,10 +48,13 @@ async def main() -> None:
         days = [
             (r["employee_id"], r["attendance_date"])
             for r in await db.fetch(
+                # The day the punch was on before the seed moved it: overtime on an evening shift
+                # can end after midnight, on the next date.
                 """SELECT d.employee_id, d.attendance_date
                    FROM punch p JOIN attendance_day d
                      ON d.employee_id = p.employee_id AND d.company_id = p.company_id
-                    AND (p.punch_time AT TIME ZONE d.timezone)::date = d.attendance_date
+                    AND ((p.raw_payload #>> '{mock_overtime_seed,original_time}')::timestamptz
+                         AT TIME ZONE d.timezone)::date = d.attendance_date
                    WHERE p.company_id = $1 AND p.raw_payload ? 'mock_overtime_seed'
                      AND NOT d.is_locked""",
                 company_id,
@@ -103,7 +106,8 @@ async def main() -> None:
             # person the record names for that stage.
             for _ in range(3):
                 row = await db.fetchrow(
-                    """SELECT o.status, o.version, o.approval_stage, u.email AS manager_email
+                    """SELECT o.status, o.version, o.approval_stage, o.approval_chain,
+                              u.email AS manager_email
                        FROM overtime_record o
                        LEFT JOIN employee m ON m.id = o.resolved_approver_manager_id
                        LEFT JOIN "user" u ON u.id = m.user_id
@@ -117,8 +121,14 @@ async def main() -> None:
                 api = await api_for(email or ADMIN_EMAIL)
                 if api is None:
                     break
+                # Only the last stage may approve fewer minutes; a manager before HR just approves.
+                final = not (
+                    row["approval_chain"] == "MANAGER_THEN_HR"
+                    and row["approval_stage"] == "MANAGER"
+                )
+                sent = body if final else {k: v for k, v in body.items() if k != "minutes_approved"}
                 try:
-                    await api.call("POST", path, version=row["version"], json=body)
+                    await api.call("POST", path, version=row["version"], json=sent)
                 except RuntimeError as exc:
                     log(f"  left pending ({r['id']}): {str(exc)[:120]}")
                     break

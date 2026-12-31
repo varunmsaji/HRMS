@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { platformApi } from "@/lib/platform/api";
@@ -39,6 +39,29 @@ describe("platform system logs page", () => {
         expect.objectContaining({ channel: "all", q: "ERR-1A2B3C4D" }),
       ),
     );
+  });
+
+  it("ignores the answer to an earlier filter that arrives late", async () => {
+    type Reply = Awaited<ReturnType<typeof platformApi.logEntries>>;
+    const reply = (event: string, next_before: string): Reply => ({
+      channel: "x",
+      entries: [{ timestamp: "2026-12-30T10:00:00Z", level: "error", event }],
+      next_before,
+      truncated: false,
+    });
+    let answerOld: (r: Reply) => void = () => {};
+    vi.mocked(platformApi.logEntries).mockImplementation((q) =>
+      q.level === "error"
+        ? Promise.resolve(reply("new-filter-row", "new-cursor"))
+        : new Promise<Reply>((resolve) => (answerOld = resolve)),
+    );
+    render(<PlatformLogsPage />);
+    await waitFor(() => expect(platformApi.logEntries).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText("Level"), { target: { value: "error" } });
+    expect(await screen.findByText(/new-filter-row/)).toBeInTheDocument();
+    await act(async () => answerOld(reply("old-filter-row", "old-cursor")));
+    expect(screen.getByText(/new-filter-row/)).toBeInTheDocument();
+    expect(screen.queryByText(/old-filter-row/)).not.toBeInTheDocument();
   });
 
   it("runs the search it was linked to", async () => {

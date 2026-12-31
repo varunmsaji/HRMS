@@ -274,8 +274,8 @@ function AttendanceDashboard() {
   // Listed for any focus date, not only today: on a past date an employed person with no row is a
   // day that was never calculated, and HR needs to see it rather than have them silently missing.
   const noRecord = useMemo(
-    () => (employees ? employeesWithoutRecord(focusRows, employees, filters, range.to, directoryMap) : []),
-    [employees, focusRows, filters, range.to, directoryMap],
+    () => (employees ? employeesWithoutRecord(focusRows, employees, filters, range.to, directoryMap, !focusIsToday) : []),
+    [employees, focusRows, filters, range.to, directoryMap, focusIsToday],
   );
 
   // Needs Attention's whole-range items ("27 days · 22 employees") must drill into the same
@@ -295,7 +295,7 @@ function AttendanceDashboard() {
       day,
     }));
     // "No record yet" employees have no `attendance_date` and only ever apply to the focus date.
-    const showNoRecord = !rangeScoped && !filters.bucket && (!filters.flag || filters.flag === "not_checked_in");
+    const showNoRecord = !rangeScoped && !filters.bucket && !filters.flag;
     if (showNoRecord) {
       for (const employee of noRecord) rows.push({ id: `no-record-${employee.id}`, employeeId: employee.id, day: null });
     }
@@ -597,6 +597,11 @@ function AttendanceDashboard() {
           {data.daysCoverage?.truncated ? (
             <p role="note" className="text-xs text-foreground-muted">
               {`Totals and charts count every attendance record, but the employee lists and heatmap show the most recent ${data.daysCoverage.loaded.toLocaleString()} of ${data.daysCoverage.total.toLocaleString()} in this range. Choose a shorter range to list them all.`}
+            </p>
+          ) : null}
+          {data.overtimeCoverage?.truncated ? (
+            <p role="note" className="text-xs text-foreground-muted">
+              {`Overtime figures cover the most recent ${data.overtimeCoverage.loaded.toLocaleString()} of ${data.overtimeCoverage.total.toLocaleString()} overtime records in this range. Choose a shorter range to count them all.`}
             </p>
           ) : null}
           {data.employees.status === "error" || (data.employees.data?.truncated ?? false) ? (

@@ -45,24 +45,38 @@ function lowercaseMeridiem(s: string): string {
   return s.replace(/\b(AM|PM)\b/i, (m) => m.toLowerCase());
 }
 
+/** The zone to show a stored time in. A day can carry a timezone that no longer resolves (the API
+ * marks it `CONFIG_ERROR`); `Intl` throws on one, which would take the whole page down, so the time
+ * is shown in UTC and labelled as such. */
+function displayZone(tz: string): string {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
+  } catch {
+    return "UTC";
+  }
+}
+
 export function formatClockTime(iso: string | null | undefined, tz: string): string {
   if (!iso) return "—";
+  const zone = displayZone(tz);
   const time = new Date(iso).toLocaleTimeString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: tz,
+    timeZone: zone,
   });
-  return `${lowercaseMeridiem(time)} ${zoneLabel(tz)}`;
+  return `${lowercaseMeridiem(time)} ${zoneLabel(zone)}`;
 }
 
 export function formatDateTime(iso: string | null | undefined, tz: string): string {
   if (!iso) return "—";
+  const zone = displayZone(tz);
   const value = new Date(iso).toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: tz,
+    timeZone: zone,
   });
-  return `${lowercaseMeridiem(value)} ${zoneLabel(tz)}`;
+  return `${lowercaseMeridiem(value)} ${zoneLabel(zone)}`;
 }
 
 /** `TZ-06`/`NEW-02` (execution gate §4, §9, §13) — the one correct replacement for the deleted

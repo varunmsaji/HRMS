@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Fragment, Suspense, useCallback, useEffect, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
@@ -69,8 +69,12 @@ function LogsView() {
       .catch((e) => setError(describeApiError(e)));
   }, []);
 
+  // Only the newest request may fill the page: an older one that answers late would show the rows
+  // (and the "Load older" position) of the previous filter under the new controls.
+  const latest = useRef(0);
   const load = useCallback(
     async (before?: string) => {
+      const request = ++latest.current;
       setLoading(true);
       setError(null);
       try {
@@ -82,14 +86,15 @@ function LogsView() {
           before,
           limit: 100,
         });
+        if (request !== latest.current) return;
         setEntries((prev) => (before ? [...prev, ...r.entries] : r.entries));
         setNextBefore(r.next_before);
         setTruncated(r.truncated);
         if (!before) setOpen(null);
       } catch (e) {
-        setError(describeApiError(e));
+        if (request === latest.current) setError(describeApiError(e));
       } finally {
-        setLoading(false);
+        if (request === latest.current) setLoading(false);
       }
     },
     [channel, level, applied],

@@ -1,14 +1,18 @@
+import asyncio
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from hrms.core.db.locks import lock_company_login_code
 from hrms.core.db.models.identity import Company, User
 from hrms.core.db.session import get_session_factory
 from hrms.modules.identity.schemas import CompanySummary, TokenResponseData
 from hrms.modules.identity.service import IdentityService
+
+from .test_registration_flow import _cleanup
 
 VALID_PASSWORD = "CorrectHorse9"
 
@@ -83,3 +87,50 @@ async def test_registration_atomicity_rollback_on_late_failure(
             .all()
         )
         assert users == [], "User must not survive a failure later in the transaction"
+
+
+@pytest.mark.asyncio
+async def test_similar_names_registering_together_both_succeed(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """Both names shorten to the same company code. Held at the lock and let go together, the
+    second must see the first one's code and take the next, not fail on the unique index."""
+    base = uuid4().hex[:6].upper()
+    payloads = [_payload(name=f"{base} {suffix}") for suffix in ("North", "South")]
+    factory = get_session_factory()
+    async with factory() as holder:
+        await lock_company_login_code(holder)
+        both = [
+            asyncio.create_task(client.post("/v1/companies/register", json=p)) for p in payloads
+        ]
+        for _ in range(200):
+            waiting = await holder.execute(
+                text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+            )
+            if waiting.scalar_one() >= 2:
+                break
+            await asyncio.sleep(0.02)
+        else:
+            raise AssertionError("the registrations never reached the lock")
+        await holder.rollback()
+    responses = await asyncio.gather(*both)
+    try:
+        assert [r.status_code for r in responses] == [201, 201], [r.text for r in responses]
+        async with factory() as session:
+            codes = (
+                await session.execute(
+                    select(Company.login_code).where(Company.name.like(f"{base} %"))
+                )
+            ).scalars()
+            assert sorted(codes) == [base, f"{base}2"]
+    finally:
+        for payload, response in zip(payloads, responses, strict=True):
+            if response.status_code != 201:
+                continue
+            async with factory() as session:
+                user_id = (
+                    await session.execute(
+                        select(User.id).where(User.email == payload["admin_email"])
+                    )
+                ).scalar_one()
+            await _cleanup(company_id=UUID(response.json()["data"]["company_id"]), user_id=user_id)

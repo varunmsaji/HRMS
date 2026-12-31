@@ -174,16 +174,21 @@ export function buildKpis(
       count: kpi.late,
       delta: change(kpi.late, compare?.kpi.late, "down"),
     }),
-    mk({
-      key: "not_checked_in",
-      label: "Not checked in",
-      value: String(kpi.notCheckedIn),
-      context: "Expected to work, no IN punch",
-      icon: CircleDashed,
-      tone: "warning",
-      drill: { flag: "not_checked_in" },
-      count: kpi.notCheckedIn,
-    }),
+    // Only today has people who may still come in; on a past day they are absent or incomplete.
+    ...(focusLabel === "today"
+      ? [
+          mk({
+            key: "not_checked_in",
+            label: "Not checked in",
+            value: String(kpi.notCheckedIn),
+            context: "Shift not yet over, no IN punch",
+            icon: CircleDashed,
+            tone: "warning",
+            drill: { flag: "not_checked_in" },
+            count: kpi.notCheckedIn,
+          }),
+        ]
+      : []),
     // Work from home is shown only when the engine actually produced such days (R-B05): it never
     // does today, so an always-zero tile only made people ask where the remote staff were.
     ...(kpi.remote > 0
