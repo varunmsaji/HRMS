@@ -145,6 +145,11 @@ async def make_tenant(
 
     yield _make
     for company_id, user_id in created:
+        async with get_session_factory()() as session:
+            await session.execute(
+                text("DELETE FROM password_reset_token WHERE user_id = :i"), {"i": str(user_id)}
+            )
+            await session.commit()
         await _cleanup(company_id=company_id, user_id=user_id)
 
 

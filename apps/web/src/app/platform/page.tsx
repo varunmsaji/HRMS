@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Building2, Clock, Lock, ShieldCheck, UserPlus } from "lucide-react";
+import { AlertTriangle, Building2, Clock, Lock, MailWarning, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
@@ -66,6 +66,7 @@ export default function PlatformDashboardPage() {
   if (!dash) return <p className="text-sm text-foreground-muted">Loading…</p>;
 
   const max = Math.max(1, ...dash.registrations_last_30_days.map((d) => d.count));
+  const failedEmails = dash.failed_emails_count ?? 0;
   const totalForBars = Math.max(1, dash.total_companies);
 
   return (
@@ -85,6 +86,21 @@ export default function PlatformDashboardPage() {
         <Kpi icon={<UserPlus className="h-4 w-4" />} label="New in 30 days" value={dash.registrations_total_30_days} />
         <Kpi icon={<Lock className="h-4 w-4" />} label="Locked company admins" value={dash.locked_company_admins} highlight={dash.locked_company_admins > 0} href="/platform/companies" />
       </div>
+
+      {failedEmails > 0 ? (
+        <Card className="border-danger">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex items-start gap-3">
+              <MailWarning className="mt-0.5 h-5 w-5 shrink-0 text-danger" aria-hidden />
+              <div>
+                <p className="font-medium">{failedEmails === 1 ? "1 email was not sent" : `${failedEmails} emails were not sent`}</p>
+                <p className="text-xs text-foreground-muted">In the last 7 days, and nothing is trying again.</p>
+              </div>
+            </div>
+            <Link href="/platform/emails?status=NEEDS_ATTENTION" className="text-sm text-primary hover:underline">View failed emails</Link>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {dash.trials_ended_count > 0 ? (
         <Card className="border-warning">

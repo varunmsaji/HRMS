@@ -25,9 +25,10 @@ from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.auth import InvalidCredentialsError
 from hrms.core.observability.logging import get_logger, safe_log
 from hrms.core.observability.security_events import security_event
-from hrms.core.tenancy.context import current_request_id
+from hrms.core.tenancy.context import TenantContext, current_request_id, tenant_scope
 from hrms.modules.onboarding.email_sender import get_email_sender, log_email_failure
 from hrms.modules.organisation.service import TRIAL_PERIOD_DAYS
+from hrms.modules.platform.email_log_service import count_unresolved
 from hrms.modules.platform.email_templates import build_status_email
 from hrms.modules.platform.exceptions import (
     AdminAlreadyVerifiedError,
@@ -173,7 +174,7 @@ class PlatformService:
         await self._audit(principal.admin_id, principal.username, "PLATFORM_LOGOUT", info=info)
 
     # ---- queries -------------------------------------------------------------------------
-    async def dashboard(self) -> DashboardData:
+    async def dashboard(self, *, include_emails: bool = False) -> DashboardData:
         now = datetime.now(UTC)
         counts = await self._repo.status_counts(self._session)
         since = (now - timedelta(days=29)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -211,6 +212,7 @@ class PlatformService:
             trials_ended_count=await self._repo.count_trials_ending(
                 self._session, after=None, until=now
             ),
+            failed_emails_count=(await count_unresolved(self._session) if include_emails else None),
             registrations_last_30_days=series,
             registrations_total_30_days=sum(d.count for d in series),
             locked_company_admins=await self._repo.count_locked_company_admins(self._session),
@@ -582,9 +584,10 @@ class PlatformService:
         if admin is not None and admin.email:
             if admin.email_verified_at is not None:
                 raise AdminAlreadyVerifiedError()
-            await IdentityService(self._session, self._settings).send_verification_email(
-                user_id=admin.id, email=admin.email, first_name=admin.first_name
-            )
+            with tenant_scope(TenantContext(company_id=company.id)):
+                await IdentityService(self._session, self._settings).send_verification_email(
+                    user_id=admin.id, email=admin.email, first_name=admin.first_name
+                )
             await self._audit(
                 principal.admin_id,
                 principal.username,
@@ -638,9 +641,10 @@ class PlatformService:
                     company.retention_until.date().isoformat() if company.retention_until else None
                 ),
             )
-            await get_email_sender(self._settings).send(
-                to=admin.email, subject=subject, html_body=html, text_body=text
-            )
+            with tenant_scope(TenantContext(company_id=company.id)):  # names it in the email log
+                await get_email_sender(self._settings).send(
+                    to=admin.email, subject=subject, html_body=html, text_body=text
+                )
         except Exception as exc:  # noqa: BLE001 — see docstring
             log_email_failure(f"company_{event}", exc, company_id=str(company.id))
             safe_log(_logger.warning, "platform.notification_failed", notification=event)

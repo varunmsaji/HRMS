@@ -95,8 +95,9 @@ async def me(principal: Principal) -> DataEnvelope[PlatformMe]:
 
 
 @router.get("/dashboard")
-async def dashboard(_p: Principal, service: Service) -> DataEnvelope[DashboardData]:
-    return DataEnvelope(data=await service.dashboard(), meta=_meta())  # type: ignore[arg-type]
+async def dashboard(principal: Principal, service: Service) -> DataEnvelope[DashboardData]:
+    data = await service.dashboard(include_emails=principal.role == "SUPER_ADMIN")
+    return DataEnvelope(data=data, meta=_meta())  # type: ignore[arg-type]
 
 
 @router.get("/companies")

@@ -15,6 +15,7 @@ from hrms.core.db.repositories.identity import IdentityRepository
 from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.base import ConflictError, NotFoundError, ValidationError
 from hrms.core.rbac.types import DataScopeLevel
+from hrms.core.tenancy.context import TenantContext, tenant_scope
 from hrms.modules.employee.permissions import (
     EMPLOYEE_PERMISSIONS,
     EMPLOYEE_VIEW_ALL,
@@ -924,9 +925,10 @@ class OrganisationService:
         # link is used (`IdentityService.login`). Issued after the session so a delivery failure
         # (best-effort — see the method's own docstring) never turns a successful registration
         # into an error response.
-        await self._identity.send_verification_email(
-            user_id=user_id, email=admin_email, first_name=body.admin_first_name
-        )
+        with tenant_scope(TenantContext(company_id=company_id)):  # names it in the email log
+            await self._identity.send_verification_email(
+                user_id=user_id, email=admin_email, first_name=body.admin_first_name
+            )
         return tokens
 
     async def get_company_profile(self, company_id: UUID) -> CompanyProfileRead:

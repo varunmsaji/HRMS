@@ -99,8 +99,12 @@ _LINK_TOKEN = re.compile(
 )
 
 
+#: What replaces the secret. An `email_log` body containing it cannot be sent again as it is.
+HIDDEN_TOKEN = "[token-hidden]"  # noqa: S105 - a placeholder
+
+
 def _mask_tokens(value: str) -> str:
-    return _LINK_TOKEN.sub(r"\1[token-hidden]", value)
+    return _LINK_TOKEN.sub(rf"\1{HIDDEN_TOKEN}", value)
 
 
 #: Set by `queue_email_after_commit` while it delivers, so a deferred email is still named after
