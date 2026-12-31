@@ -1,7 +1,12 @@
 """Module-specific AppError subclasses for the account-invite module — defined locally, following
 the same per-module-owns-its-own-error-shapes convention `onboarding/exceptions.py` states."""
 
-from hrms.core.errors.base import ConflictError, NotFoundError, ValidationError
+from hrms.core.errors.base import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
 
 
 class AccountInviteInvalidError(NotFoundError):
@@ -13,6 +18,21 @@ class AccountInviteInvalidError(NotFoundError):
     code = "NOT_FOUND"
 
     def __init__(self, message: str = "Resource not found") -> None:
+        super().__init__(message)
+
+
+class AccountInviteUnavailableError(PermissionDeniedError):
+    """The invite is genuine, but its company is not operating (suspended, closed or not approved).
+    The reader is not a user of the company yet, so the message does not say what happened to it."""
+
+    code = "ACCOUNT_INVITE_UNAVAILABLE"
+
+    def __init__(
+        self,
+        message: str = (
+            "This invitation is not available right now. Please contact the company's HR team."
+        ),
+    ) -> None:
         super().__init__(message)
 
 
