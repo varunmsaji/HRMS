@@ -111,13 +111,17 @@ class DashboardData(BaseModel):
     total_companies: int
     pending_count: int
     oldest_pending_since: datetime | None
+    #: Trials still running that end within 7 days.
     trials_expiring_within_7_days: int
+    #: Trials past their end date. Nothing is restricted: a platform admin decides what to do.
+    trials_ended_count: int
     registrations_last_30_days: list[DayCount]
     registrations_total_30_days: int
     locked_company_admins: int
     active_platform_admins: int
     pending: list["CompanyListItem"]
     trials_expiring: list["CompanyListItem"]
+    trials_ended: list["CompanyListItem"]
     retention_due: list["CompanyListItem"]
     recent_activity: list["PlatformAuditEntry"]
 

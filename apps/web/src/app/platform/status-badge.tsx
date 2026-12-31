@@ -17,3 +17,7 @@ export function StatusBadge({ status }: { status: CompanyStatus }) {
     </Badge>
   );
 }
+
+export function TrialEndedBadge() {
+  return <Badge variant="warning">Trial ended</Badge>;
+}

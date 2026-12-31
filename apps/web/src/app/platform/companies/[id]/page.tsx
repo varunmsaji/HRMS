@@ -15,6 +15,7 @@ import {
   type CompanyStatus,
   type PlanItem,
 } from "@/lib/platform/api";
+import { trialEnded } from "@/lib/platform/trial";
 
 import { ACTION_COPY, ActionDialog, type DialogAction } from "../../action-dialog";
 import { StatusBadge } from "../../status-badge";
@@ -22,7 +23,7 @@ import { StatusBadge } from "../../status-badge";
 const ALLOWED: Record<CompanyStatus, DialogAction[]> = {
   PENDING_APPROVAL: ["approve", "reject", "terminate"],
   REJECTED: ["approve", "terminate"],
-  TRIAL: ["suspend", "terminate"],
+  TRIAL: ["activate", "suspend", "terminate"],
   ACTIVE: ["suspend", "terminate"],
   SUSPENDED: ["reactivate", "terminate"],
   TERMINATED: [],
@@ -99,6 +100,12 @@ export default function CompanyDetailPage() {
         </div>
       </div>
 
+      {trialEnded(company) ? (
+        <p role="status" className="rounded-md border border-warning px-4 py-3 text-sm">
+          The trial ended on {new Date(company.trial_ends_at!).toLocaleDateString()}. The company still has full access.
+          Make it active, extend the trial or suspend it.
+        </p>
+      ) : null}
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       {notice ? <p role="status" className="text-sm text-success">{notice}</p> : null}
 
@@ -159,12 +166,14 @@ export default function CompanyDetailPage() {
                   <Input className="flex-1" inputMode="numeric" placeholder="Seat limit override (blank = plan default)" value={seats} onChange={(e) => setSeats(e.target.value)} aria-label="Seat limit override" />
                   <Button size="sm" disabled={!seatsDirty || seatsInvalid} onClick={() => run("Seat limit updated.", () => platformApi.patchSubscription(id, { seat_limit_override: seatsValue }))}>Save</Button>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-foreground-muted">Extend trial:</span>
-                  {[7, 14, 30].map((d) => (
-                    <Button key={d} size="sm" variant="outline" onClick={() => run(`Trial extended by ${d} days.`, () => platformApi.patchSubscription(id, { extend_trial_days: d }))}>+{d} days</Button>
-                  ))}
-                </div>
+                {company.status === "TRIAL" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-foreground-muted">Extend trial:</span>
+                    {[7, 14, 30].map((d) => (
+                      <Button key={d} size="sm" variant="outline" onClick={() => run(`Trial extended by ${d} days.`, () => platformApi.patchSubscription(id, { extend_trial_days: d }))}>+{d} days</Button>
+                    ))}
+                  </div>
+                ) : null}
               </>
             ) : (
               <p className="text-foreground-muted">No subscription.</p>

@@ -6,7 +6,7 @@ A platform super admin approves new companies and manages their lifecycle. Desig
 ## Company lifecycle
 
 ```
-register ─► PENDING_APPROVAL ─approve─► TRIAL ◄─► ACTIVE ─suspend─► SUSPENDED ─reactivate─► TRIAL/ACTIVE
+register ─► PENDING_APPROVAL ─approve─► TRIAL ─activate─► ACTIVE ─suspend─► SUSPENDED ─reactivate─► TRIAL/ACTIVE
                  │ reject                                       any non-terminal ─terminate─► TERMINATED
                  ▼
              REJECTED ─approve─► TRIAL
@@ -23,9 +23,15 @@ register ─► PENDING_APPROVAL ─approve─► TRIAL ◄─► ACTIVE ─susp
 Enforced in `core/auth/company_access.py`, evaluated on **every** request (`get_current_user`), on
 sign-in and on token refresh — a status change takes effect on the user's next request, not when
 their token expires. `/v1/auth/*` writes (sign-out, refresh) stay allowed in read-only mode.
+Public onboarding links are refused (403 `ONBOARDING_UNAVAILABLE`, reads included) unless the company
+is `TRIAL` or `ACTIVE`; they work again after reactivation.
 Scheduled jobs already skip companies that are not `TRIAL`/`ACTIVE`.
 The trial clock (14 days) starts at **approval**. `reactivate` returns to `TRIAL` if the trial has
-not ended, otherwise `ACTIVE`. `reject` / `suspend` / `terminate` require a reason (shown to the
+not ended, otherwise `ACTIVE`. `activate` ends the trial and makes the company `ACTIVE`; there is no
+way back to a trial, and the company can no longer change its currency.
+**Nothing is restricted when a trial ends** (decided 31 December 2026): the company keeps full access
+and the console shows it as "Trial ended" until a platform admin makes it active, extends the trial or
+suspends it. `reject` / `suspend` / `terminate` require a reason (shown to the
 company, kept in the audit log); `terminate` also requires typing the company name.
 
 ## Creating a super admin
@@ -45,13 +51,13 @@ until it is, restrict `/v1/platform` and `/platform` at the reverse proxy (IP al
 ## Using it
 
 - Web (`/platform`): **Dashboard** (KPIs, 30-day registrations chart, companies by status, approval
-  queue with inline Approve/Reject, trials ending ≤ 7 days, terminated companies whose retention ends
+  queue with inline Approve/Reject, ended trials with Make active/Suspend, trials ending ≤ 7 days, terminated companies whose retention ends
   within 30 days, recent activity) · **Companies** (filter by status, search, pagination) · company
   detail (lifecycle actions with reasons, plan change, seat override, trial extension, unlock admin,
   resend verification email, per-company history) · **Platform admins** (list, add, disable/enable,
   reset password) · **Audit log** (filter by action).
 - API (platform token only): `POST /v1/platform/auth/login`, `GET /dashboard`, `GET /companies`,
-  `GET /companies/{id}`, `POST /companies/{id}/{approve|reject|suspend|reactivate|terminate}`,
+  `GET /companies/{id}`, `POST /companies/{id}/{approve|reject|activate|suspend|reactivate|terminate}`,
   `PATCH /companies/{id}/subscription` (`plan_code`, `extend_trial_days`, `seat_limit_override`),
   `POST /companies/{id}/admin/unlock`, `POST /companies/{id}/admin/resend-verification`,
   `GET /plans`, `GET|POST /admins`, `POST /admins/{id}/{disable|enable|reset-password}`, `GET /audit-log`.
@@ -78,7 +84,7 @@ Every platform action writes `platform_audit_log` (actor, action, company, reaso
 status, IP, request id). It is append-only: a trigger rejects UPDATE/DELETE for every role, and the
 runtime role has no UPDATE/DELETE/TRUNCATE grant. The company's own `audit_log` also gets a
 `COMPANY_STATUS_CHANGED_BY_PLATFORM` row. Logs: `security.platform.*` events. Company admins get a
-best-effort email on approve/reject/suspend/reactivate/terminate (a failed email never undoes the change).
+best-effort email on approve/reject/activate/suspend/reactivate/terminate (a failed email never undoes the change).
 
 ## Deviations from the plan, and known gaps
 
@@ -91,7 +97,7 @@ best-effort email on approve/reject/suspend/reactivate/terminate (a failed email
 - **Not built:** MFA; forced password reset for a company admin (only *unlock*); retention **purge**
   (nothing deletes terminated data — `retention_until` is recorded for a future, deliberate job);
   email to platform admins about new registrations (platform admins have no email address — check the
-  *awaiting approval* queue); per-plan feature gating beyond what subscription already does; public
-  onboarding-token endpoints of a suspended company are not blocked.
+  *awaiting approval* queue); per-plan feature gating beyond what subscription already does; account
+  invitation links (`/v1/public/account-invites`) of a suspended or closed company are not blocked.
 - Tests that call the tenant API from non-platform suites run with `COMPANY_APPROVAL_REQUIRED=false`
   (set in `tests/conftest.py`); the platform suite turns it on.

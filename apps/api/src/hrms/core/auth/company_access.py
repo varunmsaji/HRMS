@@ -20,6 +20,8 @@ from hrms.core.errors.company import (
 READ_ONLY_STATUSES = frozenset({"PENDING_APPROVAL", "SUSPENDED"})
 #: Statuses whose users get no access.
 BLOCKED_STATUSES = frozenset({"REJECTED", "TERMINATED"})
+#: Statuses with full access.
+OPERATING_STATUSES = frozenset({"TRIAL", "ACTIVE"})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 #: Writes under these prefixes stay allowed in read-only mode (sign-out, token refresh, ...).
 _WRITE_ALLOWED_PREFIXES = ("/v1/auth/",)

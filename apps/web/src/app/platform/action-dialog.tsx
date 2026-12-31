@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
 import { platformApi } from "@/lib/platform/api";
 
-export type DialogAction = "approve" | "reject" | "suspend" | "reactivate" | "terminate";
+export type DialogAction = "approve" | "reject" | "activate" | "suspend" | "reactivate" | "terminate";
 
 export const ACTION_COPY: Record<
   DialogAction,
@@ -24,6 +24,7 @@ export const ACTION_COPY: Record<
 > = {
   approve: { label: "Approve", help: "Starts the trial and gives the company full access.", reasonRequired: false },
   reject: { label: "Reject", help: "The company is told why and can no longer sign in.", reasonRequired: true, destructive: true },
+  activate: { label: "Make active", help: "Ends the trial and keeps full access. The company can no longer change its currency, and it cannot go back to a trial.", reasonRequired: false },
   suspend: { label: "Suspend", help: "Read-only grace mode: users can sign in and view data, but cannot change anything.", reasonRequired: true, destructive: true },
   reactivate: { label: "Reactivate", help: "Restores full access.", reasonRequired: false },
   terminate: { label: "Terminate", help: "Closes the company. Nobody can sign in; data is kept for the retention period.", reasonRequired: true, destructive: true },
@@ -77,7 +78,7 @@ export function ActionDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{copy.label} {company.name}</DialogTitle>
+          <DialogTitle>{action === "activate" ? `Make ${company.name} active` : `${copy.label} ${company.name}`}</DialogTitle>
           <DialogDescription>{copy.help}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">

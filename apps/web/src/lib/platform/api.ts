@@ -154,13 +154,17 @@ export interface Dashboard {
   total_companies: number;
   pending_count: number;
   oldest_pending_since: string | null;
+  /** Trials still running that end within 7 days. */
   trials_expiring_within_7_days: number;
+  /** Trials past their end date; the company keeps full access until someone acts. */
+  trials_ended_count: number;
   registrations_last_30_days: { day: string; count: number }[];
   registrations_total_30_days: number;
   locked_company_admins: number;
   active_platform_admins: number;
   pending: CompanyListItem[];
   trials_expiring: CompanyListItem[];
+  trials_ended: CompanyListItem[];
   retention_due: CompanyListItem[];
   recent_activity: AuditEntry[];
 }

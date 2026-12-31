@@ -6,6 +6,7 @@ from html import escape
 _SUBJECTS = {
     "approved": "Your company has been approved",
     "rejected": "Your company registration was not approved",
+    "activated": "Your company is now active",
     "suspended": "Your company has been suspended",
     "reactivated": "Your company has been reactivated",
     "terminated": "Your company account has been closed",
@@ -14,6 +15,7 @@ _SUBJECTS = {
 _BODIES = {
     "approved": "Your company {company} has been approved. You now have full access.",
     "rejected": "Your registration for {company} was not approved.",
+    "activated": "The trial for {company} is complete and your company is now active.",
     "suspended": (
         "Your company {company} has been suspended. Your team can still view data, but changes "
         "are disabled until it is reactivated."

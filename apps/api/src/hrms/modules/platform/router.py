@@ -148,6 +148,21 @@ async def reject_company(
     return DataEnvelope(data=data, meta=_meta())  # type: ignore[arg-type]
 
 
+@router.post("/companies/{company_id}/activate")
+async def activate_company(
+    company_id: UUID,
+    body: OptionalReasonRequest,
+    request: Request,
+    principal: Principal,
+    service: Service,
+) -> DataEnvelope[CompanyDetail]:
+    """End the trial and make the company a regular, active one."""
+    data = await service.change_status(
+        "activate", company_id, principal, _info(request), reason=body.reason
+    )
+    return DataEnvelope(data=data, meta=_meta())  # type: ignore[arg-type]
+
+
 @router.post("/companies/{company_id}/suspend")
 async def suspend_company(
     company_id: UUID, body: ReasonRequest, request: Request, principal: Principal, service: Service
