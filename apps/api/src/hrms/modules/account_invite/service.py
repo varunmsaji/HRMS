@@ -13,8 +13,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.core.audit.service import AuditService
+from hrms.core.auth.company_access import OPERATING_STATUSES
 from hrms.core.auth.passwords import hash_password, is_password_strong_enough, verify_password
 from hrms.core.config.settings import Settings, get_settings
+from hrms.core.db.models.identity import Company
 from hrms.core.db.repositories.identity import IdentityRepository
 from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.auth import AccountLockedError, InvalidCredentialsError
@@ -25,6 +27,7 @@ from hrms.modules.account_invite.email_templates import LoginDetails, build_acco
 from hrms.modules.account_invite.exceptions import (
     AccountCreationConflictError,
     AccountInviteInvalidError,
+    AccountInviteUnavailableError,
     BranchAccessNotApplicableError,
     BranchAccessRequiredError,
     EmployeeAlreadyHasAccountError,
@@ -344,13 +347,10 @@ class AccountInviteService:
 
     async def resolve(self, raw_token: str) -> PublicAccountInviteRead:
         """`GET /public/account-invites/{token}` — shown before the accept form. Deliberately
-        raises the same `AccountInviteInvalidError` (404) for every failure mode, identical
-        reasoning to `OnboardingTokenService.resolve_and_touch`."""
-        invite = await self._get_live_invite(raw_token)
-        await set_rls_company_id(self._session, str(invite.company_id))
-        company = await self._identity_repo.get_company_by_id(self._session, invite.company_id)
-        if company is None:
-            raise AccountInviteInvalidError()
+        raises the same `AccountInviteInvalidError` (404) for any token that is not live, for the
+        same reason as `OnboardingTokenService.resolve_and_touch`. A live one whose company is not
+        operating is a 403 (`AccountInviteUnavailableError`)."""
+        invite, company = await self._get_live_invite(raw_token)
         existing_user = await self._identity_repo.get_user_by_email(self._session, invite.email)
         return PublicAccountInviteRead(
             email=invite.email,
@@ -388,8 +388,7 @@ class AccountInviteService:
         # Row-locked: concurrent accepts of one token serialise here, so the loser re-reads the
         # row after the winner commits, sees `accepted_at`, and gets the same 404 as any replay —
         # instead of racing into the unique index on `user.email`.
-        invite = await self._get_live_invite(raw_token, lock=True)
-        await set_rls_company_id(self._session, str(invite.company_id))
+        invite, _ = await self._get_live_invite(raw_token, lock=True)
 
         role = await self._repo.get_role_by_code(
             self._session, company_id=invite.company_id, code=invite.role_code
@@ -563,7 +562,10 @@ class AccountInviteService:
             audit_action="ACCOUNT_INVITE_LOGIN",
         )
 
-    async def _get_live_invite(self, raw_token: str, *, lock: bool = False) -> AccountInvite:
+    async def _get_live_invite(
+        self, raw_token: str, *, lock: bool = False
+    ) -> tuple[AccountInvite, Company]:
+        """The live invite for this token and its company, with the tenant context set."""
         token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
         invite = await self._repo.get_by_hash(self._session, token_hash=token_hash, for_update=lock)
         if invite is None:
@@ -575,7 +577,17 @@ class AccountInviteService:
             or invite.expires_at <= now
         ):
             raise AccountInviteInvalidError()
-        return invite
+
+        # Checked here, before `accept` looks at the password: a wrong one is counted and committed,
+        # so a later check would let the link lock accounts. Nothing is revoked, so the same link
+        # works again once the company is reactivated.
+        await set_rls_company_id(self._session, str(invite.company_id))
+        company = await self._identity_repo.get_company_by_id(self._session, invite.company_id)
+        if company is None:
+            raise AccountInviteInvalidError()
+        if company.status not in OPERATING_STATUSES:
+            raise AccountInviteUnavailableError()
+        return invite, company
 
     async def list_users(
         self, company_id: UUID, *, page: PageParams | None = None

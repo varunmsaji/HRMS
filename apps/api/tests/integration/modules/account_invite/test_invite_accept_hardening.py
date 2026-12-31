@@ -3,10 +3,10 @@ existing-account handling and the email-delivery failure path."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import select, text
 from tests.integration.branch_access_support import make_branch
 
@@ -474,6 +474,101 @@ async def test_concurrent_accepts_of_one_token_create_exactly_one_account(
                 .all()
             )
             assert len(memberships) == 1
+    finally:
+        await teardown(tenant)
+
+
+# ---------------------------------------------------------------- company not operating
+
+
+async def _set_company_status(company_id: UUID, status: str) -> None:
+    await set_sql("UPDATE company SET status = :s WHERE id = :cid", s=status, cid=company_id)
+
+
+def _assert_unavailable(response: Response, company_status: str) -> None:
+    assert response.status_code == 403, response.text
+    error = response.json()["error"]
+    assert error["code"] == "ACCOUNT_INVITE_UNAVAILABLE"
+    # The invitee is not told what happened to the company.
+    assert company_status.lower() not in error["message"].lower()
+
+
+@pytest.mark.parametrize(
+    "company_status", ["PENDING_APPROVAL", "SUSPENDED", "REJECTED", "TERMINATED"]
+)
+async def test_invite_is_refused_while_the_company_is_not_operating(
+    client: AsyncClient, seeded_plan_catalogue: None, company_status: str
+) -> None:
+    tenant = await register_tenant(client)
+    try:
+        await reset_auth_rate_limit()
+        email = _email("blocked")
+        url = f"/v1/public/account-invites/{await _invite(client, tenant, email)}"
+
+        await _set_company_status(tenant.company_id, company_status)
+        _assert_unavailable(await client.get(url), company_status)
+        _assert_unavailable(
+            await client.post(f"{url}/accept", json={"password": VALID_PASSWORD}), company_status
+        )
+        async with get_session_factory()() as session:
+            users = (await session.execute(select(User).where(User.email == email))).scalars().all()
+        assert users == []
+
+        # Nothing was used up: the same link works once the company is active again.
+        await _set_company_status(tenant.company_id, "ACTIVE")
+        assert (await client.get(url)).status_code == 200
+        accept = await client.post(f"{url}/accept", json={"password": VALID_PASSWORD})
+        assert accept.status_code == 201, accept.text
+    finally:
+        await teardown(tenant)
+
+
+async def test_refused_invite_does_not_check_or_lock_an_existing_account(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    a = await register_tenant(client)
+    b = await register_tenant(client)
+    try:
+        await reset_auth_rate_limit()
+        member = await onboard(client, a, "EMPLOYEE")
+        b.emails.append(member.email)
+        url = f"/v1/public/account-invites/{await _invite(client, b, member.email)}/accept"
+
+        await _set_company_status(b.company_id, "SUSPENDED")
+        for password in ("Wrong-password-1", member.password):
+            _assert_unavailable(await client.post(url, json={"password": password}), "SUSPENDED")
+
+        async with get_session_factory()() as session:
+            user = (
+                await session.execute(select(User).where(User.id == member.user_id))
+            ).scalar_one()
+            memberships = (
+                await session.execute(
+                    text("SELECT company_id FROM login_lookup_user_companies(CAST(:u AS uuid))"),
+                    {"u": str(member.user_id)},
+                )
+            ).all()
+        assert user.failed_login_count == 0
+        assert [str(m.company_id) for m in memberships] == [str(a.company_id)]
+    finally:
+        await teardown_all(a, b)
+
+
+async def test_dead_invite_stays_a_404_while_the_company_is_suspended(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    tenant = await register_tenant(client)
+    try:
+        await reset_auth_rate_limit()
+        email = _email("dead")
+        revoked = await _invite(client, tenant, email)
+        await _invite(client, tenant, email)  # revokes the first
+
+        await _set_company_status(tenant.company_id, "SUSPENDED")
+        url = f"/v1/public/account-invites/{revoked}"
+        assert (await client.get(url)).status_code == 404
+        accept = await client.post(f"{url}/accept", json={"password": VALID_PASSWORD})
+        assert accept.status_code == 404
     finally:
         await teardown(tenant)
 

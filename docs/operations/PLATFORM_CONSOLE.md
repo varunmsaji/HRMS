@@ -23,8 +23,9 @@ register ─► PENDING_APPROVAL ─approve─► TRIAL ─activate─► ACTIVE
 Enforced in `core/auth/company_access.py`, evaluated on **every** request (`get_current_user`), on
 sign-in and on token refresh — a status change takes effect on the user's next request, not when
 their token expires. `/v1/auth/*` writes (sign-out, refresh) stay allowed in read-only mode.
-Public onboarding links are refused (403 `ONBOARDING_UNAVAILABLE`, reads included) unless the company
-is `TRIAL` or `ACTIVE`; they work again after reactivation.
+Public onboarding links (403 `ONBOARDING_UNAVAILABLE`) and account invitation links (403
+`ACCOUNT_INVITE_UNAVAILABLE`) are refused, reads included, unless the company is `TRIAL` or `ACTIVE`;
+they work again after reactivation, if they have not expired by then.
 Scheduled jobs already skip companies that are not `TRIAL`/`ACTIVE`.
 The trial clock (14 days) starts at **approval**. `reactivate` returns to `TRIAL` if the trial has
 not ended, otherwise `ACTIVE`. `activate` ends the trial and makes the company `ACTIVE`; there is no
@@ -105,7 +106,6 @@ best-effort email on approve/reject/activate/suspend/reactivate/terminate (a fai
 - **Not built:** MFA; forced password reset for a company admin (only *unlock*); retention **purge**
   (nothing deletes terminated data — `retention_until` is recorded for a future, deliberate job);
   email to platform admins about new registrations (platform admins have no email address — check the
-  *awaiting approval* queue); per-plan feature gating beyond what subscription already does; account
-  invitation links (`/v1/public/account-invites`) of a suspended or closed company are not blocked.
+  *awaiting approval* queue); per-plan feature gating beyond what subscription already does.
 - Tests that call the tenant API from non-platform suites run with `COMPANY_APPROVAL_REQUIRED=false`
   (set in `tests/conftest.py`); the platform suite turns it on.
