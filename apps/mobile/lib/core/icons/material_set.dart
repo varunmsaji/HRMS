@@ -36,6 +36,7 @@ class MaterialIconSet implements AppIconSet {
       AppIcon.corrections => Icons.edit_note,
       AppIcon.overtime => Icons.alarm_on_outlined,
       AppIcon.attendanceChanges => Icons.history,
+      AppIcon.faceEnrollment => Icons.face_retouching_natural,
       AppIcon.leaveBalances => Icons.account_balance_wallet_outlined,
       AppIcon.payroll => Icons.payments_outlined,
       AppIcon.attendancePeriods => Icons.lock_clock_outlined,

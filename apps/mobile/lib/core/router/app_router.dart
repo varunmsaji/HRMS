@@ -29,6 +29,7 @@ import '../../features/attendance/presentation/shift_board_screen.dart';
 import '../../features/attendance/presentation/workforce_roster_screen.dart';
 import '../../features/attendance/presentation/attendance_calendar_screen.dart';
 import '../../features/attendance/presentation/attendance_changes_screen.dart';
+import '../../features/attendance/presentation/face_enrollment_roster_screen.dart';
 import '../../features/attendance/presentation/my_calendar_screen.dart';
 import '../../features/attendance/presentation/my_sites_screen.dart';
 import '../../features/attendance/presentation/roster/my_roster_screen.dart';
@@ -41,6 +42,7 @@ import '../auth/surface.dart';
 import '../nav/nav_entries.dart';
 import '../theme/employee_theme_scope.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
+import '../../features/employees/presentation/employee_route_screen.dart';
 import '../../features/employees/presentation/employees_screen.dart';
 import '../../features/leave/presentation/leave_application_detail_screen.dart';
 import '../../features/leave/presentation/leave_applications_screen.dart';
@@ -208,6 +210,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/app/me/calendar', builder: (context, state) => const EmployeeThemeScope(child: MyCalendarScreen())),
       GoRoute(path: '/app/attendance/face-setup', builder: (context, state) => const EmployeeThemeScope(child: FaceSetupScreen())),
+      GoRoute(path: '/app/employees/:id', builder: (context, state) => EmployeeRouteScreen(employeeId: state.pathParameters['id']!)),
       GoRoute(path: '/app/company', builder: (context, state) => const CompanyProfileScreen()),
       GoRoute(path: '/app/branches', builder: (context, state) => ResourceListScreen(config: branchResource())),
       GoRoute(path: '/app/departments', builder: (context, state) => ResourceListScreen(config: departmentResource)),
@@ -234,6 +237,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/app/attendance-geofences', builder: (context, state) => const GeofencesScreen()),
       GoRoute(path: '/app/attendance/changes', builder: (context, state) => const AttendanceChangesScreen()),
+      GoRoute(path: '/app/attendance/face-enrollment', builder: (context, state) => const FaceEnrollmentRosterScreen()),
       GoRoute(path: '/app/attendance/calendar', builder: (context, state) => const AttendanceCalendarScreen()),
       GoRoute(path: '/app/attendance-insights', builder: (context, state) => const AttendanceInsightsScreen()),
       GoRoute(path: '/app/rosters', builder: (context, state) => const RostersScreen()),

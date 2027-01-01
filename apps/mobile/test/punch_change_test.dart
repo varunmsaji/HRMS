@@ -98,6 +98,19 @@ class _PagedApi extends FakeApiClient {
   }
 }
 
+/// A change is added after page 1 was read, so page 2 starts with page 1's last entry.
+class _ShiftedApi extends FakeApiClient {
+  int reads = 0;
+
+  @override
+  Future<ListEnvelope<T>> getList<T>(String path, {required T Function(dynamic) parseItem, PageQuery? query, Map<String, dynamic>? filters, bool authenticated = true}) async {
+    reads++;
+    final names = switch (reads) { 1 => ['A'], 2 => ['A', 'B'], _ => ['New', 'A'] };
+    Map<String, dynamic> row(String n) => {'id': 'c-$n', 'kind': 'ADDED', 'employee_id': 'e-1', 'employee_name': 'Person $n', 'direction': 'IN', 'punch_time': '2026-10-01T03:30:00Z', 'source': 'ADMIN', 'changed_at': '2026-10-02T05:00:00Z'};
+    return ListEnvelope(data: [for (final n in names) parseItem(row(n))], pagination: PaginationMeta(page: query!.page!, perPage: 25, total: reads == 1 ? 2 : 3, totalPages: 2), meta: ResponseMeta(requestId: 'r'));
+  }
+}
+
 void main() {
   setUpAll(tzdata.initializeTimeZones);
 
@@ -334,6 +347,26 @@ void main() {
       hold.complete();
       await tester.pumpAndSettle();
       expect(find.text('Person 2'), findsNothing);
+    });
+    testWidgets('an entry pushed onto the next page is not repeated, and the new one can be loaded', (tester) async {
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _ShiftedApi();
+      await tester.pumpWidget(ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api), fakeAuth(const [attendanceView])],
+        child: MaterialApp(theme: AppTheme.employee, home: AttendanceChangesScreen(now: DateTime.utc(2026, 10, 15, 6))),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Person A'), findsOneWidget);
+      expect(find.text('Person B'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+
+      await tester.tap(find.text('Show newer changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Person New'), findsOneWidget);
     });
     testWidgets('a new range asks again', (tester) async {
       final api = await pump(tester, const []);

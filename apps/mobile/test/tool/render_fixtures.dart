@@ -68,6 +68,19 @@ Map<String, dynamic> _leave(String id, String type, String status, String from, 
     });
 
 Map<String, List<Map<String, dynamic>>> renderLists() => {
+      '/attendance/face-enrollment/roster': [
+        for (final (i, n) in ['Aarav Mehta', 'Sophia Lin'].indexed)
+          {
+            'employee_id': 'e-${i + 1}',
+            'employee_code': 'E-${i + 1}',
+            'employee_name': n,
+            'enrollment_state': 'PENDING_APPROVAL',
+            'has_login': true,
+            'window_expires_at': null,
+            'tries_used_up': false,
+            'submitted_at': '2026-10-0${i + 1}T05:00:00Z',
+          },
+      ],
       '/employees': [
         for (final (i, n) in [('Aarav', 'Mehta'), ('Rohan', 'Kapoor'), ('Sophia', 'Lin'), ('Marcus', 'Klein')].indexed)
           mk('employee.EmployeeRead', {

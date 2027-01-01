@@ -101,6 +101,7 @@ const navQuickLinks = NavGroup('Quick links', [
   NavEntry('Onboarding', AppIcon.onboarding, '/app/onboarding', anyOf: [onboardingView, onboardingCreate, onboardingReview, onboardingActivate]),
   NavEntry('Team Attendance', AppIcon.teamAttendance, '/app/team-attendance', anyOf: _teamView),
   NavEntry('Attendance Changes', AppIcon.attendanceChanges, '/app/attendance/changes', anyOf: [attendanceViewAll, attendancePunchOnBehalf], allOf: [attendanceView]),
+  NavEntry('Face Enrollment', AppIcon.faceEnrollment, '/app/attendance/face-enrollment', anyOf: [attendanceFaceEnrollmentManage]),
   // Also reads /employees (EMPLOYEE.VIEW_ALL) and /attendance/days (ATTENDANCE.VIEW).
   NavEntry('Attendance Calendar', AppIcon.attendanceCalendar, '/app/attendance/calendar', anyOf: [attendanceViewAll], allOf: attendanceCalendarReads),
   NavEntry('Attendance Insights', AppIcon.attendanceInsights, '/app/attendance-insights', anyOf: _teamView),
@@ -203,12 +204,18 @@ final Map<String, NavEntry> _guardTable = {
       if (e.guarded) e.route: e,
 };
 
+/// One employee's own page (`/app/employees/<id>`), reached from a notification.
+final _oneEmployee = RegExp(r'^/app/employees/[^/]+$');
+
 /// Where to send [user] instead of [location], or null to let them through. Applies only to the
 /// administrator destinations in the menu table; tabs, `/app/more`, and the employee screens are
 /// never redirected. UX only: the API answers 403 regardless.
 String? guardRedirect(String location, UserProfile? user, {required String landing, bool payroll = kPayrollInRelease}) {
   if (user == null) return null;
   if (!payroll && isPayrollRoute(location)) return landing;
+  // Reading one employee needs EMPLOYEE.VIEW only: a reporting manager has no employee list but may
+  // open the people who report to them.
+  if (_oneEmployee.hasMatch(location) && user.permissions.contains(employeeView)) return null;
   for (final entry in _guardTable.entries) {
     if (location == entry.key || location.startsWith('${entry.key}/')) {
       return entry.value.allowedFor(user.permissions) ? null : landing;

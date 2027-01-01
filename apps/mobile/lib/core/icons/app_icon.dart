@@ -29,6 +29,7 @@ enum AppIcon {
   payroll,
   attendancePeriods,
   attendanceChanges,
+  faceEnrollment,
 
   // Settings destinations.
   companyProfile,

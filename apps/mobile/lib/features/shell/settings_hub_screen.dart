@@ -207,6 +207,7 @@ const _quickLinkSections = <(String, List<String>)>[
       '/app/my-sites',
       '/app/team-attendance',
       '/app/attendance/changes',
+      '/app/attendance/face-enrollment',
       '/app/attendance/calendar',
       '/app/attendance-insights',
       '/app/schedule',

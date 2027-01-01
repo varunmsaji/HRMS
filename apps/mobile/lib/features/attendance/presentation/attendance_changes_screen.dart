@@ -43,6 +43,7 @@ class _AttendanceChangesScreenState extends ConsumerState<AttendanceChangesScree
 
   List<PunchChange>? _items;
   int _page = 1;
+  int _total = 0;
   bool _hasMore = false;
   bool _loadingMore = false;
   ApiError? _error;
@@ -73,6 +74,8 @@ class _AttendanceChangesScreenState extends ConsumerState<AttendanceChangesScree
     _to = to;
   }
 
+  static String _keyOf(PunchChange c) => '${c.kind}-${c.id}';
+
   Future<void> _load({bool more = false}) async {
     final request = more ? _request : ++_request;
     final page = more ? _page + 1 : 1;
@@ -94,8 +97,12 @@ class _AttendanceChangesScreenState extends ConsumerState<AttendanceChangesScree
           );
       if (!mounted || request != _request) return;
       setState(() {
-        _items = [if (more) ...?_items, ...env.data];
+        // A change made since the first page moves the rest down by one, so the next page can begin
+        // with an entry already on screen.
+        final shown = {if (more) for (final c in _items ?? const <PunchChange>[]) _keyOf(c)};
+        _items = [if (more) ...?_items, for (final c in env.data) if (!shown.contains(_keyOf(c))) c];
         _page = page;
+        _total = env.pagination?.total ?? _items!.length;
         _hasMore = env.pagination?.hasNext ?? false;
         _loadingMore = false;
       });
@@ -207,7 +214,10 @@ class _AttendanceChangesScreenState extends ConsumerState<AttendanceChangesScree
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
           for (final change in items) _card(context, change),
-          if (_hasMore) OutlinedButton(onPressed: _loadingMore ? null : () => _load(more: true), child: Text(_loadingMore ? 'Loading…' : 'Load more')),
+          if (_hasMore) OutlinedButton(onPressed: _loadingMore ? null : () => _load(more: true), child: Text(_loadingMore ? 'Loading…' : 'Load more'))
+          // Every page is loaded, so what is missing was added at the top since: start again there.
+          else if (items.length < _total)
+            OutlinedButton(onPressed: _load, child: const Text('Show newer changes')),
         ],
       ),
     );

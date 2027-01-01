@@ -10,6 +10,7 @@ import '../domain/attendance_filters.dart';
 import '../domain/attendance_totals.dart';
 import '../domain/pattern_alerts.dart';
 import '../domain/day_timeline.dart';
+import '../domain/face_roster.dart';
 import '../domain/mark_day.dart';
 import '../domain/punch_location.dart';
 
@@ -668,6 +669,24 @@ class AttendanceRepository {
         '${_face(employeeId)}/reject',
         body: {'note': (note == null || note.isEmpty) ? null : note, if (reasonCode != null) 'reason_code': reasonCode},
         parse: (_) {},
+      );
+  /// Whose enrollment is not finished: [view] picks the list, one page at a time.
+  Future<({List<FaceRosterEntry> items, int total})> listFaceRoster(FaceRosterView view, {int page = 1, int perPage = 50}) async {
+    final env = await _client.getList(
+      '/attendance/face-enrollment/roster',
+      query: PageQuery(page: page, perPage: perPage),
+      filters: {'view': view.code},
+      parseItem: (d) => FaceRosterEntry.fromJson(d as Map<String, dynamic>),
+    );
+    return (items: env.data, total: env.pagination?.total ?? env.data.length);
+  }
+
+  /// Opens enrollment for several people (at most 100). The server answers person by person, so
+  /// some can open while others are refused.
+  Future<FaceBulkOpenResult> openFaceEnrollmentWindows(List<String> employeeIds) => _client.post(
+        '/attendance/face-enrollment/windows',
+        body: {'employee_ids': employeeIds},
+        parse: (d) => FaceBulkOpenResult.fromJson(d as Map<String, dynamic>),
       );
   Future<void> revokeFaceProfile(String employeeId) => _client.delete(_face(employeeId), parse: (_) {});
 

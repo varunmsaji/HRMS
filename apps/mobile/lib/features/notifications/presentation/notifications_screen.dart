@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/state/auth_controller.dart';
+import '../../../core/nav/nav_entries.dart';
 import '../../../core/api/api_error.dart';
 import '../../../core/widgets/stitch_widgets.dart';
 import '../../../core/widgets/ui.dart';
@@ -91,7 +93,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   Future<void> _open(AppNotification n) async {
-    final path = safeNotificationPath(n.actionUrl);
+    final path = safeNotificationPath(n.actionUrl, type: n.type, canSeeTeam: menuAllows(teamAttendancePath, ref.read(authControllerProvider).user?.permissions ?? const []));
     final repo = ref.read(notificationRepositoryProvider);
     if (!n.isRead) {
       // Persist "read" first (best effort) so the badge is right when the user comes back.

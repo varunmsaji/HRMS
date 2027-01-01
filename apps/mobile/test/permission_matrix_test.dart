@@ -28,7 +28,7 @@ const _hrAdmin = [
 ];
 
 const _companyAdmin = [
-  dashboardCompanyView, ..._hrAdmin, attendanceRosterManage, attendancePolicyManage, attendanceLock, attendanceUnlock, attendanceRecompute,
+  dashboardCompanyView, ..._hrAdmin, attendanceRosterManage, attendancePolicyManage, attendanceLock, attendanceUnlock, attendanceRecompute, attendanceFaceEnrollmentManage,
   orgCompanyManage, orgLegalEntityManage, orgBranchManage, orgDepartmentManage, orgDesignationManage, orgGradeManage, orgShiftManage,
   leaveTypeManage, leavePolicyManage, leaveCombinationRuleManage, leaveYearSettingManage, leaveStatutoryMinimumManage,
   settingsUserManage, settingsRoleManage, payrollStatutoryManage, payrollRunApprove,
@@ -122,6 +122,8 @@ void main() {
         expect(menu, isNot(contains(r)), reason: r);
         expect(appRedirect(_auth(_reportingManager), r), '/app/home', reason: r);
       }
+      // One of their people, from a notification: the API decides who they may read.
+      expect(appRedirect(_auth(_reportingManager), '/app/employees/e-9'), isNull);
     });
   });
 

@@ -69,6 +69,7 @@ GoRouter _router() => GoRouter(
         GoRoute(path: '/login', builder: (c, s) => _screen('login')),
         GoRoute(path: '/app/home', builder: (c, s) => _screen('home')),
         GoRoute(path: '/app/employees', builder: (c, s) => _screen('employee list')),
+        GoRoute(path: '/app/employees/:id', builder: (c, s) => _screen('employee ${s.pathParameters['id']}')),
         GoRoute(path: '/app/regularizations/:id', builder: (c, s) => _screen('regularization ${s.pathParameters['id']}')),
         GoRoute(path: '/app/notifications', builder: (c, s) => _screen('notifications')),
       ],
@@ -163,14 +164,14 @@ void main() {
     expect(find.text('regularization now'), findsOneWidget);
   });
 
-  testWidgets('the probation-ending notification opens the employee list', (tester) async {
+  testWidgets('the probation-ending notification opens that employee', (tester) async {
     final h = await _pump(tester, auth: _signedIn());
     h.push.taps.add(const PushTap(
       notificationId: 'n-4',
       actionUrl: '/app/employees/3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44',
     ));
     await tester.pumpAndSettle();
-    expect(find.text('employee list'), findsOneWidget);
+    expect(find.text('employee 3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44'), findsOneWidget);
     expect(h.repo.read, ['n-4']);
   });
 

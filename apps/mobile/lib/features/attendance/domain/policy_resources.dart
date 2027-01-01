@@ -223,10 +223,11 @@ const shiftIdentitySpec = FormSpec(name: 'shift', label: 'Shift', fields: [
   _active,
 ]);
 
-/// Shift types a user may pick. SPLIT stays valid on the wire and in stored data (an existing split
-/// shift still displays; the dropdown keeps its current value), but it is not offered for new
-/// configuration until its calculation rules are verified.
-const shiftTypeOptions = ['FIXED', 'FLEXIBLE'];
+/// Shift types a user may pick, as on web (`SELECTABLE_SHIFT_VERSION_TYPES`). FLEXIBLE (withdrawn for
+/// now by product choice) and SPLIT (until its calculation rules are verified) stay valid on the wire
+/// and in stored data: an existing one still displays and can be edited, because the dropdown keeps
+/// its current value.
+const shiftTypeOptions = ['FIXED'];
 
 FormSpec shiftVersionSpec() => FormSpec(name: 'shift_version', label: 'Shift version', fields: [
       const FieldSpec('effective_from', 'Effective from', kind: FieldKind.date),

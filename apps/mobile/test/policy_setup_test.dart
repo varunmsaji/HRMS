@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hrms_mobile/core/forms/form_spec.dart';
+import 'package:hrms_mobile/core/forms/spec_form.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_setup_configs.dart';
+import 'package:hrms_mobile/features/attendance/domain/policy_resources.dart';
 import 'package:hrms_mobile/features/attendance/domain/policy_setup_config.dart';
 import 'package:hrms_mobile/features/attendance/presentation/policy_setup_screen.dart';
 import 'package:hrms_mobile/features/leave/domain/leave_setup_config.dart';
@@ -231,5 +233,24 @@ void main() {
     expect(rules['end_time'], '06:00');
     expect(rules['is_night_shift'], true);
     expect(rules.containsKey('window_start'), isFalse);
+  });
+
+  testWidgets('a new shift is Fixed only, as on web', (tester) async {
+    final api = _api();
+    await _pump(tester, api, shiftSetup);
+    expect(find.text('Flexible hours'), findsNothing);
+    expect(shiftTypeOptions, ['FIXED']);
+    await tester.tap(find.text('Start from scratch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fixed'), findsWidgets);
+    expect(find.textContaining('Window start', findRichText: true), findsNothing);
+  });
+
+  testWidgets('an existing Flexible shift keeps its type when edited', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: SpecForm(spec: shiftVersionSpec(), values: {'shift_type': 'FLEXIBLE'}, errors: const {}, onChanged: () {}))),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Flexible'), findsOneWidget);
   });
 }
