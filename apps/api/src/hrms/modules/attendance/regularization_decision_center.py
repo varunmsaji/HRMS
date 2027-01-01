@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hrms.core.config.settings import get_settings
+from hrms.modules.employee.placement_sql import placement_join
 from hrms.shared.business_time import business_today
 
 RegularizationTab = Literal["pending", "approved", "declined"]
@@ -188,7 +189,7 @@ async def build_regularization_decision_center(
                        ON ad.company_id = r.company_id AND ad.employee_id = r.employee_id
                       AND ad.attendance_date = r.attendance_date
                 LEFT JOIN shift s ON s.id = coalesce(r.requested_shift_id, ad.shift_id)
-                LEFT JOIN employee_assignment a ON a.employee_id = e.id AND a.effective_to IS NULL
+                {placement_join("e.id")}
                 LEFT JOIN designation dg ON dg.id = a.designation_id
                 LEFT JOIN department d ON d.id = a.department_id
                 WHERE r.company_id = :cid AND r.status = ANY(:statuses) {scope}

@@ -118,6 +118,10 @@ class UserProfile(BaseModel):
     # Platform console: the company's lifecycle status (`PENDING_APPROVAL`, `TRIAL`, `ACTIVE`,
     # `SUSPENDED`, ...). Clients show a read-only banner for `PENDING_APPROVAL` / `SUSPENDED`.
     company_status: str = "ACTIVE"
+    # True when the user adds people only through onboarding, for the branches assigned to them
+    # (HR administrators and branch managers). Clients use it to ask for a branch up front and to
+    # leave out direct employee creation, which the API refuses them. Display only: the API checks.
+    branch_restricted: bool = False
 
 
 class MeResponseData(BaseModel):

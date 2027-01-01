@@ -15,6 +15,8 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hrms.modules.employee.placement_sql import placement_join
+
 DecisionTab = Literal["pending", "approved", "declined"]
 
 _TAB_STATUSES: dict[str, tuple[str, ...]] = {
@@ -233,7 +235,7 @@ async def build_decision_center(
                 FROM leave_application la
                 JOIN employee e ON e.id = la.employee_id
                 JOIN leave_type lt ON lt.id = la.leave_type_id
-                LEFT JOIN employee_assignment a ON a.employee_id = e.id AND a.effective_to IS NULL
+                {placement_join("e.id")}
                 LEFT JOIN designation dg ON dg.id = a.designation_id
                 LEFT JOIN department d ON d.id = a.department_id
                 WHERE la.company_id = :cid AND la.status = ANY(:statuses) {scope}
@@ -256,11 +258,11 @@ async def build_decision_center(
                     SELECT la.id AS app_id, {_NAME.format(a="oe")} AS name,
                            o.start_date, o.end_date, o.status
                     FROM leave_application la
-                    JOIN employee_assignment a
-                      ON a.employee_id = la.employee_id AND a.effective_to IS NULL
-                     AND a.department_id IS NOT NULL
+                    {placement_join("la.employee_id")}
                     JOIN employee_assignment a2
-                      ON a2.department_id = a.department_id AND a2.effective_to IS NULL
+                      ON a2.department_id = a.department_id AND a2.deleted_at IS NULL
+                     AND a2.effective_from <= :today
+                     AND (a2.effective_to IS NULL OR a2.effective_to >= :today)
                      AND a2.employee_id <> la.employee_id
                     JOIN leave_application o
                       ON o.employee_id = a2.employee_id AND o.status IN ('SUBMITTED', 'APPROVED')
@@ -270,7 +272,7 @@ async def build_decision_center(
                     ORDER BY o.start_date, name
                     """
                 ),
-                {"ids": ids},
+                {"ids": ids, "today": today},
             )
         ).all():
             clashes.setdefault(r.app_id, []).append(
@@ -286,13 +288,15 @@ async def build_decision_center(
                         """
                         SELECT a.department_id, count(*) AS n
                         FROM employee_assignment a JOIN employee e ON e.id = a.employee_id
-                        WHERE a.effective_to IS NULL AND a.department_id = ANY(:d)
+                        WHERE a.department_id = ANY(:d) AND a.deleted_at IS NULL
+                          AND a.effective_from <= :today
+                          AND (a.effective_to IS NULL OR a.effective_to >= :today)
                           AND e.deleted_at IS NULL AND e.is_active
                           AND e.status IN ('ACTIVE', 'PROBATION')
                         GROUP BY a.department_id
                         """
                     ),
-                    {"d": dept_ids},
+                    {"d": dept_ids, "today": today},
                 )
             ).all():
                 sizes[r.department_id] = int(r.n)

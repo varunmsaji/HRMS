@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { ReferenceListNotice } from "@/components/common/reference-list-notice";
 import { AssignmentChangeDialog } from "@/components/employee/assignment-change-dialog";
 import { EffectiveDateBadge } from "@/components/employee/effective-date-badge";
 import { CompanyDate } from "@/components/common/company-date";
@@ -12,6 +13,7 @@ import { useToast } from "@/components/common/toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiClient } from "@/lib/api/client";
+import { referenceLists } from "@/lib/api/reference-lists";
 import { useEmployeeDirectory } from "@/lib/employee/use-employee-directory";
 import { useEmployeeNames } from "@/lib/employee/use-employee-names";
 import { ApiError, describeApiError } from "@/lib/api/errors";
@@ -23,7 +25,6 @@ import type { Assignment, AssignmentChangeType } from "@/lib/employee/types";
 import { CHANGE_TYPE_LABELS } from "@/lib/employee/validate-assignment";
 import type { Grade } from "@/lib/grade/types";
 import type { Shift } from "@/lib/shift/types";
-import { reportedFallback } from "@/lib/observability/report-client-error";
 
 interface AssignmentPanelProps {
   employeeId: string;
@@ -35,6 +36,7 @@ interface ReferenceData {
   designations: Designation[];
   grades: Grade[];
   shifts: Shift[];
+  failed: string[];
 }
 
 export function AssignmentPanel({ employeeId }: AssignmentPanelProps) {
@@ -53,17 +55,18 @@ export function AssignmentPanel({ employeeId }: AssignmentPanelProps) {
     setLoading(true);
     setError(null);
     try {
+      const lists = referenceLists({ readOnly: true });
       const [assignmentData, branches, departments, designations, grades, shifts] = await Promise.all([
         apiClient.get<Assignment[]>(`/employees/${employeeId}/assignments`),
-        apiClient.get<Branch[]>("/branches").catch(reportedFallback([])),
-        apiClient.get<Department[]>("/departments").catch(reportedFallback([])),
-        apiClient.get<Designation[]>("/designations").catch(reportedFallback([])),
-        apiClient.get<Grade[]>("/grades").catch(reportedFallback([])),
-        apiClient.get<Shift[]>("/shifts").catch(reportedFallback([])),
+        lists.load<Branch>("/branches", "branches"),
+        lists.load<Department>("/departments", "departments"),
+        lists.load<Designation>("/designations", "designations"),
+        lists.load<Grade>("/grades", "grades"),
+        lists.load<Shift>("/shifts", "shifts"),
       ]);
 
       setAssignments(assignmentData);
-      setRefs({ branches, departments, designations, grades, shifts });
+      setRefs({ branches, departments, designations, grades, shifts, failed: lists.failed });
     } catch (err) {
       setAssignments(null);
       setError(
@@ -140,6 +143,7 @@ export function AssignmentPanel({ employeeId }: AssignmentPanelProps) {
 
       {!loading && !error && assignments ? (
         <>
+          <ReferenceListNotice failed={refs?.failed} onRetry={() => void load()} />
           <Card>
             <CardContent className="pt-6">
               <div className="flex flex-wrap items-center justify-between gap-2">

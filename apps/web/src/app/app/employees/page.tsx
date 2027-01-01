@@ -58,7 +58,7 @@ function DetailPlaceholder() {
 
 export default function EmployeesPage() {
   const { toast } = useToast();
-  const { can } = usePermissions();
+  const { can, branchRestricted } = usePermissions();
   const router = useRouter();
   const [employees, setEmployees] = useState<Employee[] | null>(null);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -220,7 +220,9 @@ export default function EmployeesPage() {
     setStateFilter("");
   }
 
-  const canCreate = can("EMPLOYEE.CREATE");
+  // Someone limited to their branches adds people through onboarding, which records the branch.
+  const canCreate = can("EMPLOYEE.CREATE") && !branchRestricted;
+  const canOnboard = branchRestricted === true && can("ONBOARDING.CREATE");
   const totalCount = pagination?.total ?? employees?.length ?? 0;
 
   return (
@@ -247,6 +249,14 @@ export default function EmployeesPage() {
                   <Link href="/app/employees/new">
                     <UserPlus className="h-4 w-4" aria-hidden="true" />
                     Add Employee
+                  </Link>
+                </Button>
+              ) : null}
+              {canOnboard ? (
+                <Button asChild>
+                  <Link href="/app/onboarding">
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    Start Onboarding
                   </Link>
                 </Button>
               ) : null}
@@ -351,11 +361,19 @@ export default function EmployeesPage() {
             <EmptyState
               icon={Users}
               title="No employees yet."
-              description="Add your first employee to start building the directory. You can enter their job, pay, bank, statutory and family details in one go."
+              description={
+                canOnboard
+                  ? "Start an onboarding case to add the first person to one of your branches."
+                  : "Add your first employee to start building the directory. You can enter their job, pay, bank, statutory and family details in one go."
+              }
               action={
                 canCreate ? (
                   <Button asChild>
                     <Link href="/app/employees/new">Add Employee</Link>
+                  </Button>
+                ) : canOnboard ? (
+                  <Button asChild>
+                    <Link href="/app/onboarding">Start Onboarding</Link>
                   </Button>
                 ) : undefined
               }

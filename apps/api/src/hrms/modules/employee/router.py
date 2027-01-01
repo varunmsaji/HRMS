@@ -173,7 +173,9 @@ async def get_directory_rows(
     service: Annotated[EmployeeService, Depends(get_employee_service)],
     ids: Annotated[list[UUID], Query(max_length=200)],
 ) -> ListEnvelope[DirectoryRow]:
-    visible = await service.resolve_visible_employee_ids(tenant.company_id, scope, user.employee_id)
+    visible = await service.resolve_visible_employee_ids(
+        tenant.company_id, scope, user.employee_id, include_former=True
+    )
     data = await directory_rows(service._session, tenant.company_id, ids, visible)  # noqa: SLF001
     return ListEnvelope(
         data=data,

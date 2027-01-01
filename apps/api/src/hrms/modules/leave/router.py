@@ -546,7 +546,11 @@ async def create_leave_ledger_adjustment(
     # DEF-B10-01 - scope check before the idempotency wrapper: a denied request (first attempt
     # or replay) stores nothing and mutates nothing.
     await service.ensure_can_adjust_balance(
-        tenant.company_id, body.employee_id, scope=scope, caller_employee_id=user.employee_id
+        tenant.company_id,
+        body.employee_id,
+        scope=scope,
+        caller_employee_id=user.employee_id,
+        actor_user_id=tenant.user_id,
     )
     result = await run_idempotent(
         session,
@@ -590,7 +594,11 @@ async def create_leave_ledger_encashment(
     # DEF-B10-01 - scope check before the idempotency wrapper: a denied request (first attempt
     # or replay) stores nothing and mutates nothing.
     await service.ensure_can_adjust_balance(
-        tenant.company_id, body.employee_id, scope=scope, caller_employee_id=user.employee_id
+        tenant.company_id,
+        body.employee_id,
+        scope=scope,
+        caller_employee_id=user.employee_id,
+        actor_user_id=tenant.user_id,
     )
     result = await run_idempotent(
         session,
@@ -766,7 +774,7 @@ async def get_leave_decision_center(
     from hrms.modules.employee.service import EmployeeService
 
     visible = await EmployeeService(session).resolve_visible_employee_ids(
-        tenant.company_id, scope, user.employee_id
+        tenant.company_id, scope, user.employee_id, include_former=True
     )
     data = await build_decision_center(session, tenant.company_id, visible, tab=tab)
     return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))

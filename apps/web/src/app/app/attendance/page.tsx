@@ -187,8 +187,8 @@ function AttendanceDashboard() {
     filters,
     legalEntityId: filters.legalEntityId,
     canListEmployees: can("EMPLOYEE.VIEW_ALL"),
-    canListShifts: can("ORG.SHIFT.MANAGE"),
-    canListEntities: can("ORG.LEGAL_ENTITY.MANAGE"),
+    canListShifts: canAny(["ORG.SHIFT.MANAGE", "EMPLOYEE.VIEW_ALL"]),
+    canListEntities: canAny(["ORG.LEGAL_ENTITY.MANAGE", "EMPLOYEE.VIEW_ALL"]),
     loadOperational: canViewAll || canAny(["ATTENDANCE.REGULARIZATION_APPROVE", "ATTENDANCE.OVERTIME_APPROVE"]),
   });
 

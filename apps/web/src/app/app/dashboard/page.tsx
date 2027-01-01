@@ -14,17 +14,18 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useApiResource } from "@/hooks/use-api-resource";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useEmployeeMode } from "@/lib/auth/use-employee-mode";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import { businessToday } from "@/lib/attendance/format";
 import { rememberCompanyDateFormat } from "@/lib/dates/use-company-date";
 import type { CompanyDashboardSummary, CompanyProfile } from "@/lib/company/types";
 import { describeApiError } from "@/lib/api/errors";
 
-/** People with an employee record but no company-dashboard permission get their own workday view. */
+/** People who do not run the company or its HR get their own workday view. */
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { can } = usePermissions();
-  if (user?.employee_id && !can("DASHBOARD.COMPANY.VIEW")) {
+  const employeeMode = useEmployeeMode();
+  if (user?.employee_id && employeeMode) {
     return (
       <EmployeeDashboard
         employeeId={user.employee_id}
@@ -38,6 +39,9 @@ export default function DashboardPage() {
 
 function CompanyDashboard() {
   const { session, user } = useAuth();
+  const { can, branchRestricted } = usePermissions();
+  // The company profile and the setup steps belong to whoever may edit them; HR is refused both.
+  const canManageCompany = can("ORG.COMPANY.MANAGE");
   const timezone = user?.company_timezone ?? "Asia/Kolkata";
 
   const {
@@ -51,10 +55,10 @@ function CompanyDashboard() {
     loading: profileLoading,
     error: profileError,
     retry: retryProfile,
-  } = useApiResource<CompanyProfile>("/companies/current");
+  } = useApiResource<CompanyProfile>(canManageCompany ? "/companies/current" : null);
 
   // The same live checklist the Settings and Setup pages show, so the counts agree everywhere.
-  const checklist = useSetupChecklist();
+  const checklist = useSetupChecklist({ enabled: canManageCompany });
 
   useEffect(() => {
     if (profile?.locale?.date_format) rememberCompanyDateFormat(profile.locale.date_format);
@@ -118,6 +122,16 @@ function CompanyDashboard() {
               <Button asChild size="sm" className="shrink-0">
                 <Link href="/app/setup">Open setup</Link>
               </Button>
+            </div>
+          ) : null}
+
+          {branchRestricted && dashboard.branch_count === 0 ? (
+            <div
+              role="status"
+              className="rounded-2xl border border-warning-border bg-warning-subtle/60 p-4 text-sm text-foreground"
+            >
+              No branch is assigned to you yet, so there is nobody to show here. Ask your Company
+              Admin to assign your branches.
             </div>
           ) : null}
 

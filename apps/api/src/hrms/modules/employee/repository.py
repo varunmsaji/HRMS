@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, literal, or_, select, text, update
+from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -489,6 +489,33 @@ class EmploymentRepository:
         )
         return (await session.execute(stmt)).scalar_one_or_none()
 
+    async def list_former_employee_ids(
+        self, session: AsyncSession, *, company_id: UUID, employee_ids: set[UUID], as_of: date
+    ) -> set[UUID]:
+        """Of `employee_ids`: deactivated, or with an employment that ended before `as_of` and none
+        covering it. An employee with no employment record at all is not "former"."""
+        own = (
+            Employment.company_id == company_id,
+            Employment.employee_id == Employee.id,
+            Employment.deleted_at.is_(None),
+        )
+        ended = select(Employment.id).where(*own, Employment.last_working_day < as_of).exists()
+        covering = (
+            select(Employment.id)
+            .where(
+                *own,
+                Employment.joining_date <= as_of,
+                or_(Employment.last_working_day.is_(None), Employment.last_working_day >= as_of),
+            )
+            .exists()
+        )
+        stmt = select(Employee.id).where(
+            Employee.company_id == company_id,
+            Employee.id.in_(employee_ids),
+            or_(Employee.is_active.is_(False), and_(ended, ~covering)),
+        )
+        return set((await session.execute(stmt)).scalars().all())
+
     async def list_elapsed_termination_logins(
         self, session: AsyncSession, *, company_id: UUID, as_of: date
     ) -> list[tuple[UUID, UUID]]:
@@ -595,11 +622,43 @@ class EmployeeAssignmentRepository:
         )
         return int((await session.execute(stmt)).scalar_one())
 
+    @staticmethod
+    def placement_condition(
+        *, company_id: UUID, as_of: date, include_former: bool = False
+    ) -> ColumnElement[bool]:
+        """Keeps one assignment row per employee: where the person is placed on `as_of`.
+
+        That is the row covering `as_of`; for someone who has not started yet, their first
+        upcoming row. `effective_to IS NULL` is *not* the same thing: a recorded transfer leaves
+        the future row open, and a recorded last working day closes the row while the person is
+        still at work, so reading the open row moved access on the day HR typed the change
+        instead of the day it takes effect.
+
+        `include_former` also keeps the last row of people whose placements have all ended.
+        Data scopes leave them out by default, because the same set authorises writes."""
+        row = aliased(EmployeeAssignment)  # its own alias, or it correlates with the caller's
+        ended = func.coalesce(row.effective_to < as_of, False)
+        stmt = select(row.id).where(
+            row.company_id == company_id,
+            row.deleted_at.is_(None),
+        )
+        if not include_former:
+            stmt = stmt.where(ended.is_(False))
+        # Not-yet-ended rows cannot overlap, so the earliest of them is the one covering `as_of`,
+        # or the next one due. Of ended rows, the latest.
+        stmt = stmt.distinct(row.employee_id).order_by(
+            row.employee_id,
+            ended,
+            case((ended.is_(False), row.effective_from)),
+            row.effective_from.desc(),
+        )
+        return EmployeeAssignment.id.in_(stmt)
+
     async def get_direct_report_ids(
-        self, session: AsyncSession, *, company_id: UUID, manager_employee_id: UUID
+        self, session: AsyncSession, *, company_id: UUID, manager_employee_id: UUID, as_of: date
     ) -> set[UUID]:
-        """`REPORTEES` resolution — employees whose *current* assignment row
-        (`effective_to IS NULL`) reports to `manager_employee_id`. One level only; a report's own
+        """`REPORTEES` resolution — employees whose placement on `as_of`
+        (`placement_condition`) reports to `manager_employee_id`. One level only; a report's own
         reports are not included (`docs/architecture/RBAC_DATA_SCOPE_DECISIONS.md` Decision D).
         Does not include `manager_employee_id` itself — `REPORTEES` never implies `SELF`
         (`25_EMPLOYEE_RBAC_DATA_SCOPE_IMPLEMENTATION_PLAN.md` §5)."""
@@ -607,7 +666,7 @@ class EmployeeAssignmentRepository:
             EmployeeAssignment.company_id == company_id,
             EmployeeAssignment.reporting_manager_id == manager_employee_id,
             EmployeeAssignment.deleted_at.is_(None),
-            EmployeeAssignment.effective_to.is_(None),
+            self.placement_condition(company_id=company_id, as_of=as_of),
         )
         return set((await session.execute(stmt)).scalars().all())
 
@@ -616,18 +675,19 @@ class EmployeeAssignmentRepository:
         *,
         company_id: UUID,
         manager_employee_id: UUID,
+        as_of: date,
         visible_employee_ids: frozenset[UUID] | None,
         include_inactive: bool,
     ) -> list[Any]:
         """Shared by the page query and its COUNT so `total` can never disagree with the rows.
         "Direct report" is exactly what `get_direct_report_ids` (the `REPORTEES` scope) means —
-        the employee's *current* assignment row names this manager — narrowed by the caller's own
+        the employee's placement on `as_of` names this manager — narrowed by the caller's own
         visible set, so a page can only ever hold rows the caller could read individually."""
         conditions: list[Any] = [
             EmployeeAssignment.company_id == company_id,
             EmployeeAssignment.reporting_manager_id == manager_employee_id,
             EmployeeAssignment.deleted_at.is_(None),
-            EmployeeAssignment.effective_to.is_(None),
+            EmployeeAssignmentRepository.placement_condition(company_id=company_id, as_of=as_of),
             Employee.company_id == company_id,
             Employee.deleted_at.is_(None),
         ]
@@ -643,6 +703,7 @@ class EmployeeAssignmentRepository:
         *,
         company_id: UUID,
         manager_employee_id: UUID,
+        as_of: date,
         visible_employee_ids: frozenset[UUID] | None,
         include_inactive: bool,
         limit: int,
@@ -658,6 +719,7 @@ class EmployeeAssignmentRepository:
                 *self._direct_report_conditions(
                     company_id=company_id,
                     manager_employee_id=manager_employee_id,
+                    as_of=as_of,
                     visible_employee_ids=visible_employee_ids,
                     include_inactive=include_inactive,
                 )
@@ -674,6 +736,7 @@ class EmployeeAssignmentRepository:
         *,
         company_id: UUID,
         manager_employee_id: UUID,
+        as_of: date,
         visible_employee_ids: frozenset[UUID] | None,
         include_inactive: bool,
     ) -> int:
@@ -685,6 +748,7 @@ class EmployeeAssignmentRepository:
                 *self._direct_report_conditions(
                     company_id=company_id,
                     manager_employee_id=manager_employee_id,
+                    as_of=as_of,
                     visible_employee_ids=visible_employee_ids,
                     include_inactive=include_inactive,
                 )
@@ -698,6 +762,7 @@ class EmployeeAssignmentRepository:
         *,
         company_id: UUID,
         manager_employee_id: UUID,
+        as_of: date,
         max_depth: int = REPORTEE_TREE_MAX_DEPTH,
     ) -> set[UUID]:
         """`REPORTEE_TREE` resolution — the transitive closure of `get_direct_report_ids`,
@@ -707,27 +772,22 @@ class EmployeeAssignmentRepository:
         cycle is silently truncated at `max_depth`, not rejected
         (`docs/architecture/RBAC_DATA_SCOPE_DECISIONS.md` Decision D; no write-time cycle guard
         exists yet, tracked as a known limitation). Every level is additionally filtered by
-        `company_id` and "current" (`effective_to IS NULL`), matching `get_direct_report_ids`.
+        `company_id` and the placement on `as_of`, matching `get_direct_report_ids`.
         Does not include `manager_employee_id` itself, same as `get_direct_report_ids`."""
-        base = select(
-            EmployeeAssignment.employee_id.label("employee_id"),
-            literal(1).label("depth"),
-        ).where(
-            EmployeeAssignment.company_id == company_id,
-            EmployeeAssignment.reporting_manager_id == manager_employee_id,
-            EmployeeAssignment.deleted_at.is_(None),
-            EmployeeAssignment.effective_to.is_(None),
+        placed = (
+            select(
+                EmployeeAssignment.employee_id.label("employee_id"),
+                EmployeeAssignment.reporting_manager_id.label("manager_id"),
+            )
+            .where(self.placement_condition(company_id=company_id, as_of=as_of))
+            .cte(name="placed")
+        )
+        base = select(placed.c.employee_id, literal(1).label("depth")).where(
+            placed.c.manager_id == manager_employee_id
         )
         tree = base.cte(name="reportee_tree", recursive=True)
-        child = aliased(EmployeeAssignment, name="ea_child")
-        recursive_step = select(
-            child.employee_id.label("employee_id"),
-            (tree.c.depth + 1).label("depth"),
-        ).where(
-            child.company_id == company_id,
-            child.reporting_manager_id == tree.c.employee_id,
-            child.deleted_at.is_(None),
-            child.effective_to.is_(None),
+        recursive_step = select(placed.c.employee_id, (tree.c.depth + 1).label("depth")).where(
+            placed.c.manager_id == tree.c.employee_id,
             tree.c.depth < max_depth,
         )
         tree = tree.union_all(recursive_step)
@@ -735,11 +795,10 @@ class EmployeeAssignmentRepository:
         return set((await session.execute(stmt)).scalars().all())
 
     async def get_branch_colleague_ids(
-        self, session: AsyncSession, *, company_id: UUID, branch_id: UUID
+        self, session: AsyncSession, *, company_id: UUID, branch_id: UUID, as_of: date
     ) -> set[UUID]:
-        """`BRANCH` resolution — employees whose *current* assignment row (`effective_to IS
-        NULL`) has `branch_id` equal to the caller's own current branch. Same "current row only,
-        no `as_of` support yet" posture as `get_direct_report_ids`
+        """`BRANCH` resolution — employees whose placement on `as_of` has `branch_id` equal to
+        the caller's own branch. Same rule as `get_direct_report_ids`
         (`docs/architecture/RBAC_DATA_SCOPE_DECISIONS.md` Decision C, `BRANCH` extension).
         Deliberately does not exclude the caller themself — unlike `REPORTEES` (a manager is
         never their own report), a branch manager *is* a colleague of their own branch, and
@@ -749,23 +808,31 @@ class EmployeeAssignmentRepository:
             EmployeeAssignment.company_id == company_id,
             EmployeeAssignment.branch_id == branch_id,
             EmployeeAssignment.deleted_at.is_(None),
-            EmployeeAssignment.effective_to.is_(None),
+            self.placement_condition(company_id=company_id, as_of=as_of),
         )
         return set((await session.execute(stmt)).scalars().all())
 
     async def get_employee_ids_in_branches(
-        self, session: AsyncSession, *, company_id: UUID, branch_ids: frozenset[UUID]
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        branch_ids: frozenset[UUID],
+        as_of: date,
+        include_former: bool = False,
     ) -> set[UUID]:
-        """`ASSIGNED_BRANCHES` resolution — employees whose *current* assignment (`effective_to IS
-        NULL`, not deleted) is at one of `branch_ids`. An employee with no current branch is in
-        none of them. Same current-row-only posture as `get_branch_colleague_ids`."""
+        """`ASSIGNED_BRANCHES` resolution — employees whose placement on `as_of` is at one of
+        `branch_ids`. An employee with no branch is in none of them. `include_former` adds people
+        whose last placement was there (`placement_condition`)."""
         if not branch_ids:
             return set()
         stmt = select(EmployeeAssignment.employee_id).where(
             EmployeeAssignment.company_id == company_id,
             EmployeeAssignment.branch_id.in_(branch_ids),
             EmployeeAssignment.deleted_at.is_(None),
-            EmployeeAssignment.effective_to.is_(None),
+            self.placement_condition(
+                company_id=company_id, as_of=as_of, include_former=include_former
+            ),
         )
         return set((await session.execute(stmt)).scalars().all())
 
@@ -780,20 +847,45 @@ class EmployeeAssignmentRepository:
         )
         return (await session.execute(stmt)).scalar_one_or_none()
 
-    async def current_branch_ids(
-        self, session: AsyncSession, *, company_id: UUID, employee_ids: Iterable[UUID]
+    async def get_placement(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        employee_id: UUID,
+        as_of: date,
+        include_former: bool = False,
+    ) -> EmployeeAssignment | None:
+        """One employee's placement on `as_of` (`placement_condition`): who is responsible for
+        them that day. Use `get_current_assignment` only for the open end of the chain, which is
+        what a new change continues from."""
+        stmt = select(EmployeeAssignment).where(
+            EmployeeAssignment.employee_id == employee_id,
+            self.placement_condition(
+                company_id=company_id, as_of=as_of, include_former=include_former
+            ),
+        )
+        return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def placement_branch_ids(
+        self,
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        employee_ids: Iterable[UUID],
+        as_of: date,
+        include_former: bool = False,
     ) -> dict[UUID, UUID | None]:
-        """The current assignment's branch for each given employee, in one query. An employee
-        with no current assignment is absent; one with an assignment but no branch maps to
-        `None`."""
+        """The branch of each given employee's placement on `as_of`, in one query. An employee
+        with no placement is absent; one placed without a branch maps to `None`."""
         ids = list(employee_ids)
         if not ids:
             return {}
         stmt = select(EmployeeAssignment.employee_id, EmployeeAssignment.branch_id).where(
-            EmployeeAssignment.company_id == company_id,
             EmployeeAssignment.employee_id.in_(ids),
-            EmployeeAssignment.deleted_at.is_(None),
-            EmployeeAssignment.effective_to.is_(None),
+            self.placement_condition(
+                company_id=company_id, as_of=as_of, include_former=include_former
+            ),
         )
         return {employee_id: branch_id for employee_id, branch_id in await session.execute(stmt)}
 

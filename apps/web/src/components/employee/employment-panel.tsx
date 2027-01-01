@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { ReferenceListNotice } from "@/components/common/reference-list-notice";
 import { CompanyDate } from "@/components/common/company-date";
 import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/ui/native-select";
 import { apiClient } from "@/lib/api/client";
+import { referenceLists } from "@/lib/api/reference-lists";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import {
@@ -42,7 +44,6 @@ import {
   type TerminateFormValues,
 } from "@/lib/employee/validate-employment";
 import type { LegalEntity } from "@/lib/legal-entity/types";
-import { reportedFallback } from "@/lib/observability/report-client-error";
 import { DateInput } from "@/components/ui/date-input";
 
 interface EmploymentPanelProps {
@@ -68,6 +69,7 @@ export function EmploymentPanel({ employeeId }: EmploymentPanelProps) {
   const [terminateErrors, setTerminateErrors] = useState<Partial<Record<"lastWorkingDay", string>>>({});
   const [terminating, setTerminating] = useState(false);
 
+  const [failedLists, setFailedLists] = useState<string[]>([]);
   const [editOpen, setEditOpen] = useState(false);
   const [editValues, setEditValues] = useState<EmploymentCorrectionValues>({
     legalEntityId: "",
@@ -81,12 +83,14 @@ export function EmploymentPanel({ employeeId }: EmploymentPanelProps) {
     setLoading(true);
     setError(null);
     try {
+      const lists = referenceLists({ readOnly: true });
       const [employmentData, legalEntityData] = await Promise.all([
         apiClient.get<Employment[]>(`/employees/${employeeId}/employments`),
-        apiClient.get<LegalEntity[]>("/legal-entities").catch(reportedFallback([])),
+        lists.load<LegalEntity>("/legal-entities", "companies"),
       ]);
       setEmployments(employmentData);
       setLegalEntities(legalEntityData);
+      setFailedLists(lists.failed);
     } catch (err) {
       setEmployments(null);
       setError(
@@ -306,6 +310,7 @@ export function EmploymentPanel({ employeeId }: EmploymentPanelProps) {
 
       {!loading && !error && employments ? (
         <>
+          <ReferenceListNotice failed={failedLists} onRetry={() => void load()} />
           <Card>
             <CardContent className="pt-6">
               <div className="flex flex-wrap items-center justify-between gap-2">

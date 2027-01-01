@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { ReferenceListNotice } from "@/components/common/reference-list-notice";
 import { AssignmentForm } from "@/components/employee/assignment-form";
 import { ConcurrencyConflictBanner } from "@/components/employee/concurrency-conflict-banner";
 import { ManagerChangeImpactDialog } from "@/components/employee/manager-change-impact-dialog";
@@ -18,7 +19,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
-import { ApiError, describeApiError, describeLifecycleError, getFieldError } from "@/lib/api/errors";
+import { referenceLists } from "@/lib/api/reference-lists";
+import { ApiError, describeApiError, describeLifecycleError, describeRefusal, getFieldError } from "@/lib/api/errors";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import type { Branch } from "@/lib/branch/types";
 import type { Department } from "@/lib/department/types";
@@ -34,7 +36,6 @@ import {
 } from "@/lib/employee/validate-assignment";
 import type { Grade } from "@/lib/grade/types";
 import type { Shift } from "@/lib/shift/types";
-import { reportedFallback } from "@/lib/observability/report-client-error";
 
 interface ReferenceData {
   branches: Branch[];
@@ -42,6 +43,7 @@ interface ReferenceData {
   designations: Designation[];
   grades: Grade[];
   shifts: Shift[];
+  failed: string[];
 }
 
 interface AssignmentChangeDialogProps {
@@ -97,16 +99,17 @@ export function AssignmentChangeDialog({
     setLoading(true);
     setLoadError(null);
     try {
+      const lists = referenceLists();
       const [assignmentData, branches, departments, designations, grades, shifts] = await Promise.all([
         apiClient.get<Assignment[]>(`/employees/${employeeId}/assignments`),
-        apiClient.get<Branch[]>("/branches").catch(reportedFallback([])),
-        apiClient.get<Department[]>("/departments").catch(reportedFallback([])),
-        apiClient.get<Designation[]>("/designations").catch(reportedFallback([])),
-        apiClient.get<Grade[]>("/grades").catch(reportedFallback([])),
-        apiClient.get<Shift[]>("/shifts").catch(reportedFallback([])),
+        lists.load<Branch>("/branches", "branches"),
+        lists.load<Department>("/departments", "departments"),
+        lists.load<Designation>("/designations", "designations"),
+        lists.load<Grade>("/grades", "grades"),
+        lists.load<Shift>("/shifts", "shifts"),
       ]);
       setAssignments(assignmentData);
-      setRefs({ branches, departments, designations, grades, shifts });
+      setRefs({ branches, departments, designations, grades, shifts, failed: lists.failed });
       return assignmentData.find((item) => item.effective_to === null) ?? null;
     } catch (err) {
       setAssignments(null);
@@ -261,7 +264,7 @@ export function AssignmentChangeDialog({
         if (err.status === 403) {
           setImpactReview(null);
           onOpenChange(false);
-          toast({ title: "You don't have permission to do that", variant: "danger" });
+          toast({ title: describeRefusal(err), variant: "danger" });
           return;
         }
       }
@@ -305,7 +308,8 @@ export function AssignmentChangeDialog({
             />
           ) : null}
           {ready ? (
-            <div className="max-h-[60vh] overflow-y-auto pr-1">
+            <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+              <ReferenceListNotice failed={refs?.failed} onRetry={() => void load()} />
               <AssignmentForm
                 values={values}
                 errors={errors}

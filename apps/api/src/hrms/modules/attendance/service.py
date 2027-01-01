@@ -39,6 +39,7 @@ from hrms.core.observability.security_events import security_event
 from hrms.core.rbac.types import DataScope, DataScopeLevel
 from hrms.modules.attendance import calculation as calc
 from hrms.modules.attendance.break_repository import BreakEventRepository
+from hrms.modules.attendance.departed_approvers import approver_has_left, working_approver
 from hrms.modules.attendance.exceptions import (
     AttendanceDayLockedError,
     AttendancePeriodClosedError,
@@ -2263,6 +2264,8 @@ async def _resolve_visible_employee_ids(
     company_id: UUID,
     scope: DataScope | None,
     caller_employee_id: UUID | None,
+    *,
+    include_former: bool = False,
 ) -> frozenset[UUID] | None:
     """Local, function-scoped import — same cross-module-seam convention as
     `_check_seat_limit`/`_validate_legal_entity_ownership` elsewhere in this codebase.
@@ -2274,7 +2277,7 @@ async def _resolve_visible_employee_ids(
 
     employee_service = EmployeeService(session)
     return await employee_service.resolve_visible_employee_ids(
-        company_id, scope, caller_employee_id
+        company_id, scope, caller_employee_id, include_former=include_former
     )
 
 
@@ -5697,6 +5700,9 @@ class AttendanceDayService:
                         company_id, employee_id, target_date
                     )
                     resolved_manager_id = assignment.reporting_manager_id if assignment else None
+                resolved_manager_id = await working_approver(
+                    self._session, company_id, employee_id, resolved_manager_id
+                )
                 approval_stage = "MANAGER" if resolved_manager_id is not None else "HR"
                 approver_unresolved = resolved_manager_id is None
                 # A recompute must not undo the manager's step of a two-step chain. If the minutes
@@ -6308,7 +6314,13 @@ class RegularizationRequestService:
             assignment = await assignment_service.get_assignment_as_of(
                 company_id, employee_id, body.attendance_date
             )
-            resolved_manager_id = assignment.reporting_manager_id if assignment else None
+            # The manager on the attendance date, unless they have since left.
+            resolved_manager_id = await working_approver(
+                self._session,
+                company_id,
+                employee_id,
+                assignment.reporting_manager_id if assignment else None,
+            )
             # §14: "Resolution failure (no manager): route to HR, audit
             # APPROVER_UNRESOLVED. Never auto-approve on failure."
             approval_stage = "MANAGER" if resolved_manager_id is not None else "HR"
@@ -6387,7 +6399,7 @@ class RegularizationRequestService:
                 actor_user_id=None,
                 actor_employee_id=None,
                 stage="MANAGER",
-                comment="No manager resolved as of the attendance date; routed to HR",
+                comment="No working manager for the attendance date; routed to HR",
             )
 
         read = await self._read(row, company_id=company_id)
@@ -6527,7 +6539,7 @@ class RegularizationRequestService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> RegularizationRequestRead:
-        row = await self._get_reviewable(
+        row, stage = await self._get_reviewable(
             company_id, request_id, scope=scope, caller_employee_id=caller_employee_id
         )
         return await self._approve_internal(
@@ -6539,6 +6551,7 @@ class RegularizationRequestService:
             expected_version=expected_version,
             ip_address=ip_address,
             user_agent=user_agent,
+            stage=stage,
         )
 
     @logged_operation("attendance.regularization.reject")
@@ -6555,7 +6568,7 @@ class RegularizationRequestService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> RegularizationRequestRead:
-        row = await self._get_reviewable(
+        row, stage = await self._get_reviewable(
             company_id, request_id, scope=scope, caller_employee_id=caller_employee_id
         )
         now = datetime.now(UTC)
@@ -6583,7 +6596,7 @@ class RegularizationRequestService:
             action="REJECTED",
             actor_user_id=actor_user_id,
             actor_employee_id=caller_employee_id,
-            stage=row.approval_stage,
+            stage=stage,
             comment=body.rejection_reason or body.reviewer_comment,
         )
         read = await self._read(updated, company_id=company_id)
@@ -6628,7 +6641,8 @@ class RegularizationRequestService:
         *,
         scope: DataScope,
         caller_employee_id: UUID | None,
-    ) -> AttendanceRegularizationRequest:
+    ) -> tuple[AttendanceRegularizationRequest, str]:
+        """The request and the stage it is being decided at."""
         row = await self._repo.get(self._session, company_id=company_id, request_id=request_id)
         if row is None:
             raise RegularizationRequestNotFoundError()
@@ -6638,7 +6652,14 @@ class RegularizationRequestService:
         if caller_employee_id is not None and row.employee_id == caller_employee_id:
             raise RegularizationSelfApprovalNotAllowedError()
 
-        if row.approval_stage == "MANAGER":
+        # The manager step of a request whose manager has left is HR's to decide, in one step.
+        stage = row.approval_stage
+        if stage == "MANAGER" and await approver_has_left(
+            self._session, company_id, row.resolved_approver_manager_id
+        ):
+            stage = "HR"
+
+        if stage == "MANAGER":
             # §14: "MANAGER -> reporting_manager_id as of the attendance date" — identity match
             # against the snapshot, not merely "any REPORTEES-scoped grant" (defence in depth:
             # the caller must also hold the permission at all, enforced at the router).
@@ -6652,7 +6673,7 @@ class RegularizationRequestService:
                     "HR-stage approval requires a company-wide REGULARIZATION_APPROVE grant, "
                     "or the employee's branch among your assigned branches"
                 )
-        return row
+        return row, stage
 
     async def _stale_error(
         self, company_id: UUID, request_id: UUID
@@ -6677,11 +6698,11 @@ class RegularizationRequestService:
         expected_version: int,
         ip_address: str | None,
         user_agent: str | None,
+        stage: str | None = None,
     ) -> RegularizationRequestRead:
+        """`stage` is the one `_get_reviewable` found; `None` is the automatic approval."""
         now = datetime.now(UTC)
-        is_final_stage = not (
-            row.approval_chain == "MANAGER_THEN_HR" and row.approval_stage == "MANAGER"
-        )
+        is_final_stage = not (row.approval_chain == "MANAGER_THEN_HR" and stage == "MANAGER")
         values: dict[str, Any] = (
             {
                 "status": "APPROVED",
@@ -6744,7 +6765,7 @@ class RegularizationRequestService:
             action="APPROVED",
             actor_user_id=actor_user_id,
             actor_employee_id=actor_employee_id,
-            stage=row.approval_stage,
+            stage=stage,
             comment=reviewer_comment,
         )
         approved_read = await self._read(updated, company_id=company_id)
@@ -7140,7 +7161,7 @@ class RegularizationRequestService:
         if row is None:
             raise RegularizationRequestNotFoundError()
         visible_ids = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
+            self._session, company_id, scope, caller_employee_id, include_former=True
         )
         if visible_ids is not None and row.employee_id not in visible_ids:
             raise RegularizationRequestNotFoundError()
@@ -7160,7 +7181,7 @@ class RegularizationRequestService:
         request_type: str | None = None,
     ) -> tuple[list[RegularizationRequestRead], int]:
         visible_ids = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
+            self._session, company_id, scope, caller_employee_id, include_former=True
         )
         rows, total = await self._repo.page_filtered(
             self._session,
@@ -7255,7 +7276,7 @@ class OvertimeRecordService:
         if row is None:
             raise OvertimeRecordNotFoundError()
         visible_ids = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
+            self._session, company_id, scope, caller_employee_id, include_former=True
         )
         if visible_ids is not None and row.employee_id not in visible_ids:
             raise OvertimeRecordNotFoundError()
@@ -7274,7 +7295,7 @@ class OvertimeRecordService:
         status: str | None = None,
     ) -> tuple[list[OvertimeRecordRead], int]:
         visible_ids = await _resolve_visible_employee_ids(
-            self._session, company_id, scope, caller_employee_id
+            self._session, company_id, scope, caller_employee_id, include_former=True
         )
         rows, total = await self._repo.page_filtered(
             self._session,
@@ -7295,7 +7316,8 @@ class OvertimeRecordService:
         *,
         scope: DataScope,
         caller_employee_id: UUID | None,
-    ) -> OvertimeRecord:
+    ) -> tuple[OvertimeRecord, str]:
+        """The request and the stage it is being decided at."""
         row = await self._repo.get_by_id(self._session, company_id=company_id, record_id=record_id)
         if row is None:
             raise OvertimeRecordNotFoundError()
@@ -7305,7 +7327,14 @@ class OvertimeRecordService:
         if caller_employee_id is not None and row.employee_id == caller_employee_id:
             raise OvertimeSelfApprovalNotAllowedError()
 
-        if row.approval_stage == "MANAGER":
+        # The manager step of a request whose manager has left is HR's to decide, in one step.
+        stage = row.approval_stage
+        if stage == "MANAGER" and await approver_has_left(
+            self._session, company_id, row.resolved_approver_manager_id
+        ):
+            stage = "HR"
+
+        if stage == "MANAGER":
             if caller_employee_id is None or caller_employee_id != row.resolved_approver_manager_id:
                 raise OvertimeApproverMismatchError()
         else:  # HR
@@ -7314,7 +7343,7 @@ class OvertimeRecordService:
                     "HR-stage approval requires a company-wide OVERTIME_APPROVE grant, "
                     "or the employee's branch among your assigned branches"
                 )
-        return row
+        return row, stage
 
     async def _lock_day_first(self, company_id: UUID, record_id: UUID) -> None:
         """Phase 4 lock order. `AttendanceDayService._calculate` locks the attendance-day row
@@ -7387,7 +7416,7 @@ class OvertimeRecordService:
         user_agent: str | None = None,
     ) -> OvertimeRecordRead:
         await self._lock_day_first(company_id, record_id)
-        row = await self._get_reviewable(
+        row, stage = await self._get_reviewable(
             company_id, record_id, scope=scope, caller_employee_id=caller_employee_id
         )
         # WD-30 — OT approve/reject writes `AttendanceDay.ot_minutes_approved`/
@@ -7398,9 +7427,7 @@ class OvertimeRecordService:
             self._session, company_id, row.attendance_date, employee_id=row.employee_id
         )
         now = datetime.now(UTC)
-        is_final_stage = not (
-            row.approval_chain == "MANAGER_THEN_HR" and row.approval_stage == "MANAGER"
-        )
+        is_final_stage = not (row.approval_chain == "MANAGER_THEN_HR" and stage == "MANAGER")
         minutes_approved = self._minutes_to_approve(row, body, is_final_stage=is_final_stage)
         values: dict[str, Any] = (
             {
@@ -7467,7 +7494,7 @@ class OvertimeRecordService:
             action="APPROVED",
             actor_user_id=actor_user_id,
             actor_employee_id=caller_employee_id,
-            stage=row.approval_stage,
+            stage=stage,
             comment=body.reviewer_comment,
         )
         await self._day_repo.mark_ot_approved(
@@ -7546,7 +7573,7 @@ class OvertimeRecordService:
         user_agent: str | None = None,
     ) -> OvertimeRecordRead:
         await self._lock_day_first(company_id, record_id)
-        row = await self._get_reviewable(
+        row, stage = await self._get_reviewable(
             company_id, record_id, scope=scope, caller_employee_id=caller_employee_id
         )
         # WD-30 — OT approve/reject writes `AttendanceDay.ot_minutes_approved`/
@@ -7584,7 +7611,7 @@ class OvertimeRecordService:
             action="REJECTED",
             actor_user_id=actor_user_id,
             actor_employee_id=caller_employee_id,
-            stage=row.approval_stage,
+            stage=stage,
             comment=body.rejection_reason or body.reviewer_comment,
         )
         # A rejected overtime record cannot become a payroll fact (mirrors WD-28's identical

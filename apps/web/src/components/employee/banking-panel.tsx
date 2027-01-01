@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
-import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
+import { ApiError, describeApiError, describeRefusal, getFieldError } from "@/lib/api/errors";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import type { Bank } from "@/lib/employee/types";
 import {
@@ -138,7 +138,7 @@ export function BankingPanel({ employeeId }: BankingPanelProps) {
         }
         if (err.status === 403) {
           setCreateOpen(false);
-          toast({ title: "You don't have permission to do that", variant: "danger" });
+          toast({ title: describeRefusal(err), variant: "danger" });
           return;
         }
       }

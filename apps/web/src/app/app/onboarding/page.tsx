@@ -4,6 +4,7 @@ import { Search, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { ReferenceListNotice } from "@/components/common/reference-list-notice";
 import { CompanyDate } from "@/components/common/company-date";
 import { EmployeeIdentityCell } from "@/components/employee/employee-identity";
 import { EmptyState } from "@/components/common/empty-state";
@@ -39,6 +40,7 @@ import {
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { isAbortError, useLatestRequest } from "@/hooks/use-latest-request";
 import { apiClient } from "@/lib/api/client";
+import { referenceLists } from "@/lib/api/reference-lists";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
 import type { PaginationMeta } from "@/lib/api/types";
 import { initialQueryValue } from "@/lib/dashboard/overview";
@@ -77,6 +79,7 @@ interface ReferenceData {
   branches: Branch[];
   departments: Department[];
   designations: Designation[];
+  failed: string[];
 }
 
 function candidateName(onboardingCase: OnboardingCase): string {
@@ -85,16 +88,9 @@ function candidateName(onboardingCase: OnboardingCase): string {
     .join(" ");
 }
 
-/** Reference lists (branches, departments…) are best-effort: a failure leaves them empty, but a
- * cancellation must still propagate so an obsolete load is dropped, not half-applied. */
-function swallowExceptAbort(error: unknown): never[] {
-  if (isAbortError(error)) throw error;
-  return [];
-}
-
 export default function OnboardingPage() {
   const { toast } = useToast();
-  const { can } = usePermissions();
+  const { can, branchRestricted } = usePermissions();
   const router = useRouter();
   const [cases, setCases] = useState<OnboardingCase[] | null>(null);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -135,6 +131,7 @@ export default function OnboardingPage() {
       setLoading(true);
       setError(null);
       try {
+        const lists = referenceLists({ signal: request.signal });
         // GET /v1/onboarding-cases supports server-side `status` filtering and bounded pagination.
         const [{ data, pagination: meta }, branches, departments, designations] = await Promise.all(
           [
@@ -143,15 +140,15 @@ export default function OnboardingPage() {
               { page: targetPage, status: targetStatus || undefined },
               { signal: request.signal },
             ),
-            apiClient.get<Branch[]>("/branches", { signal: request.signal }).catch(swallowExceptAbort),
-            apiClient.get<Department[]>("/departments", { signal: request.signal }).catch(swallowExceptAbort),
-            apiClient.get<Designation[]>("/designations", { signal: request.signal }).catch(swallowExceptAbort),
+            lists.load<Branch>("/branches", "branches"),
+            lists.load<Department>("/departments", "departments"),
+            lists.load<Designation>("/designations", "designations"),
           ],
         );
         if (!request.isCurrent()) return;
         setCases(data);
         setPagination(meta);
-        setRefs({ branches, departments, designations });
+        setRefs({ branches, departments, designations, failed: lists.failed });
       } catch (err) {
         if (isAbortError(err) || !request.isCurrent()) return;
         setCases(null);
@@ -188,13 +185,15 @@ export default function OnboardingPage() {
   }, [cases, searchQuery]);
 
   function openCreate() {
-    setFormValues(EMPTY_ONBOARDING_CASE_FORM_VALUES);
+    // With a single branch to choose there is nothing to choose.
+    const onlyBranch = branchRestricted && refs?.branches.length === 1 ? refs.branches[0].id : "";
+    setFormValues({ ...EMPTY_ONBOARDING_CASE_FORM_VALUES, branchId: onlyBranch });
     setFormErrors({});
     setCreateOpen(true);
   }
 
   async function handleCreate() {
-    const clientErrors = validateOnboardingCaseForm(formValues);
+    const clientErrors = validateOnboardingCaseForm(formValues, { branchRequired: branchRestricted });
     if (Object.keys(clientErrors).length > 0) {
       setFormErrors(clientErrors);
       return;
@@ -226,9 +225,9 @@ export default function OnboardingPage() {
         });
         return;
       }
-      if (err instanceof ApiError && err.status === 403) {
-        setCreateOpen(false);
-        toast({ title: "You don't have permission to start onboarding", variant: "danger" });
+      if (err instanceof ApiError && err.code === "BRANCH_NOT_ASSIGNED") {
+        // The form stays open: choosing another branch is all that is needed.
+        setFormErrors({ branchId: describeApiError(err) });
         return;
       }
       if (
@@ -500,6 +499,14 @@ export default function OnboardingPage() {
             <DialogTitle>Start Onboarding</DialogTitle>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto pr-1">
+            {refs && refs.failed.length > 0 ? (
+              <div className="mb-4">
+                <ReferenceListNotice
+                  failed={refs.failed}
+                  onRetry={() => void load(page, statusFilter)}
+                />
+              </div>
+            ) : null}
             <OnboardingCaseForm
               values={formValues}
               errors={formErrors}
@@ -508,6 +515,7 @@ export default function OnboardingPage() {
               departments={refs?.departments ?? []}
               designations={refs?.designations ?? []}
               idPrefix="create-"
+              branchRequired={branchRestricted}
             />
           </div>
           <DialogFooter>

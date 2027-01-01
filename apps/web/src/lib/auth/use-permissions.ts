@@ -22,6 +22,8 @@ export function usePermissions() {
       permissions,
       can: (code: string) => permissions.has(code),
       canAny: (codes: string[]) => codes.some((code) => permissions.has(code)),
+      /** Adds people only through onboarding, and only for their assigned branches. */
+      branchRestricted: user?.branch_restricted === true,
     };
   }, [user]);
 }

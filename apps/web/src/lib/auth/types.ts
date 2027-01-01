@@ -34,6 +34,8 @@ export interface UserProfile {
    * read-only (writes answer 403 `COMPANY_PENDING_APPROVAL` / `COMPANY_SUSPENDED`). Absent on
    * older API versions — treat as active. */
   company_status?: string;
+  /** The user adds people only through onboarding, for the branches assigned to them. */
+  branch_restricted?: boolean;
 }
 
 export interface MeResponseData {

@@ -21,6 +21,12 @@ from hrms.modules.identity.schemas import (
     build_meta,
     to_public_token_response,
 )
+from hrms.modules.organisation.access import (
+    OrgReader,
+    chosen_branches,
+    dashboard_branches,
+    org_reader,
+)
 from hrms.modules.organisation.calendar_impact import (
     HOLIDAY_CHANGE_TYPES,
     CalendarImpactService,
@@ -57,7 +63,6 @@ from hrms.modules.organisation.my_work_profile import (
     get_my_work_profile_service,
 )
 from hrms.modules.organisation.permissions import (
-    DASHBOARD_COMPANY_VIEW,
     ORG_BRANCH_MANAGE,
     ORG_CALENDAR_MANAGE,
     ORG_COMPANY_MANAGE,
@@ -131,6 +136,7 @@ from hrms.modules.organisation.schemas import (
     WorkCalendarCreate,
     WorkCalendarRead,
     WorkCalendarUpdate,
+    legal_entity_summary,
 )
 from hrms.modules.organisation.service import OrganisationService
 from hrms.modules.organisation.setup_checklist import (
@@ -257,29 +263,30 @@ async def get_subscription_summary(
 @router.get("/dashboards/company", status_code=status.HTTP_200_OK)
 async def get_company_dashboard(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(DASHBOARD_COMPANY_VIEW))],
+    allowed: Annotated[frozenset[UUID] | None, Depends(dashboard_branches)],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
 ) -> DataEnvelope[CompanyDashboardSummary]:
-    data = await service.get_dashboard_summary(tenant.company_id)
+    data = await service.get_dashboard_summary(tenant.company_id, branch_ids=allowed)
     return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
 
 
 @router.get("/dashboards/company/insights", status_code=status.HTTP_200_OK)
 async def get_company_dashboard_insights(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(DASHBOARD_COMPANY_VIEW))],
+    allowed: Annotated[frozenset[UUID] | None, Depends(dashboard_branches)],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
     growth_months: Annotated[int, Query(ge=3, le=12)] = 6,
     leave_scope: LeaveScope = "month",
     branch_id: Annotated[UUID | None, Query()] = None,
 ) -> DataEnvelope[CompanyDashboardInsights]:
-    """Company-wide by default; `branch_id` narrows every card to the people in that branch."""
+    """Everyone the caller's dashboard covers by default; `branch_id` narrows every card to the
+    people in that branch."""
     data = await build_company_insights(
         service._session,  # noqa: SLF001 - read-only aggregation on the request's session
         tenant.company_id,
         growth_months=growth_months,
         leave_scope=leave_scope,
-        branch_id=branch_id,
+        branch_ids=chosen_branches(allowed, branch_id),
     )
     return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
 
@@ -287,10 +294,14 @@ async def get_company_dashboard_insights(
 @router.get("/legal-entities", status_code=status.HTTP_200_OK)
 async def list_legal_entities(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(ORG_LEGAL_ENTITY_MANAGE))],
+    reader: Annotated[OrgReader, Depends(org_reader(ORG_LEGAL_ENTITY_MANAGE))],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
 ) -> ListEnvelope[LegalEntityRead]:
+    """Someone who only reads the list (HR choosing an employer) gets names, not the company's
+    registration numbers or signatory."""
     data = await service.list_legal_entities(tenant.company_id)
+    if not reader.can_manage:
+        data = [legal_entity_summary(entity) for entity in data]
     return ListEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
 
 
@@ -371,10 +382,12 @@ async def deactivate_legal_entity(
 @router.get("/branches", status_code=status.HTTP_200_OK)
 async def list_branches(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(ORG_BRANCH_MANAGE))],
+    reader: Annotated[OrgReader, Depends(org_reader(ORG_BRANCH_MANAGE))],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
 ) -> ListEnvelope[BranchRead]:
     data = await service.list_branches(tenant.company_id)
+    if reader.branch_ids is not None:
+        data = [branch for branch in data if branch.id in reader.branch_ids]
     return ListEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
 
 
@@ -455,7 +468,7 @@ async def deactivate_branch(
 @router.get("/departments", status_code=status.HTTP_200_OK)
 async def list_departments(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(ORG_DEPARTMENT_MANAGE))],
+    _reader: Annotated[OrgReader, Depends(org_reader(ORG_DEPARTMENT_MANAGE))],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
 ) -> ListEnvelope[DepartmentRead]:
     data = await service.list_departments(tenant.company_id)
@@ -539,7 +552,7 @@ async def deactivate_department(
 @router.get("/designations", status_code=status.HTTP_200_OK)
 async def list_designations(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(ORG_DESIGNATION_MANAGE))],
+    _reader: Annotated[OrgReader, Depends(org_reader(ORG_DESIGNATION_MANAGE))],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
 ) -> ListEnvelope[DesignationRead]:
     data = await service.list_designations(tenant.company_id)
@@ -623,7 +636,7 @@ async def deactivate_designation(
 @router.get("/grades", status_code=status.HTTP_200_OK)
 async def list_grades(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(ORG_GRADE_MANAGE))],
+    _reader: Annotated[OrgReader, Depends(org_reader(ORG_GRADE_MANAGE))],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
 ) -> ListEnvelope[GradeRead]:
     data = await service.list_grades(tenant.company_id)
@@ -707,7 +720,7 @@ async def deactivate_grade(
 @router.get("/shifts", status_code=status.HTTP_200_OK)
 async def list_shifts(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
-    _scope: Annotated[object, Depends(require_permission(ORG_SHIFT_MANAGE))],
+    _reader: Annotated[OrgReader, Depends(org_reader(ORG_SHIFT_MANAGE))],
     service: Annotated[OrganisationService, Depends(get_organisation_service)],
 ) -> ListEnvelope[ShiftRead]:
     data = await service.list_shifts(tenant.company_id)

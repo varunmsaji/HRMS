@@ -31,6 +31,7 @@ from .manager_change_support import (
     submit_leave,
     submit_regularization,
     teardown_world,
+    today_is,
 )
 from .test_employee_assignment import _register_tenant
 
@@ -246,13 +247,12 @@ async def test_pending_requests_survive_manager_removal_and_new_ones_route_to_hr
 # --- An approver who can no longer act -------------------------------------------------------
 
 
-async def test_when_the_approver_leaves_leave_can_be_reassigned_but_attendance_requests_cannot(
+async def test_when_the_approver_leaves_leave_is_reassigned_and_hr_decides_attendance_requests(
     client: AsyncClient, seeded_plan_catalogue: None
 ) -> None:
-    """Characterization of an existing gap. Leave has an HR "reassign approver" action for a
-    stage whose approver can no longer act. Regularization and Overtime have nothing equivalent:
-    HR (company-wide approve grant) is refused at the MANAGER stage, so the request waits for a
-    person who is gone."""
+    """Leave has an HR "reassign approver" action for a stage whose approver can no longer act.
+    Regularization and Overtime need none: HR (company-wide approve grant) decides the MANAGER
+    stage itself once the named manager is gone, and not before."""
     headers, company_id, user_id = await _register_tenant(client)
     try:
         world = await build_world(client, headers)
@@ -260,6 +260,11 @@ async def test_when_the_approver_leaves_leave_can_be_reassigned_but_attendance_r
         leave = await submit_leave(client, headers, world, LEAVE_BEFORE)
         reg = await submit_regularization(client, headers, world, REG_BEFORE)
         ot = await detect_overtime(client, headers, world)
+
+        for kind, request in (("reg", reg), ("ot", ot)):
+            refused = await approve(client, headers, kind, request)
+            assert refused.status_code == 403, (kind, refused.text)
+            assert refused.json()["error"]["code"].endswith("APPROVER_MISMATCH")
 
         live = await client.get(f"/v1/employees/{a}", headers=headers)
         left = await client.delete(
@@ -269,9 +274,8 @@ async def test_when_the_approver_leaves_leave_can_be_reassigned_but_attendance_r
         assert left.status_code == 200, left.text
 
         for kind, request in (("reg", reg), ("ot", ot)):
-            refused = await approve(client, headers, kind, request)
-            assert refused.status_code == 403, (kind, refused.text)
-            assert refused.json()["error"]["code"].endswith("APPROVER_MISMATCH")
+            decided = await approve(client, headers, kind, request)
+            assert decided.status_code == 200, (kind, decided.text)
 
         # Leave: the current approver is ineligible, so HR may hand the stage to someone else.
         b_headers = await manager_headers(company_id, b)
@@ -291,15 +295,13 @@ async def test_when_the_approver_leaves_leave_can_be_reassigned_but_attendance_r
 # --- Notice period ---------------------------------------------------------------------------
 
 
-async def test_notice_period_employee_drops_out_of_the_managers_view_but_requests_remain_decidable(
-    client: AsyncClient, seeded_plan_catalogue: None
+async def test_notice_period_employee_stays_in_the_managers_view_until_the_last_day(
+    client: AsyncClient, seeded_plan_catalogue: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Characterization of the previously-suspected defect.
-
-    Recording a termination with a *future* last working day closes the employee's assignment
-    immediately. Everything that decides "is this my report?" from the current assignment then
-    stops matching, although the person is still employed. The approval itself keeps working
-    because it compares the caller to the snapshotted approver, not to the reporting tree.
+    """Recording a termination with a *future* last working day closes the employee's assignment
+    immediately, but they stay on the team until that day. Afterwards the manager can no longer
+    open their records; a request already waiting for that manager can still be decided, because
+    approval compares the caller to the snapshotted approver, not to the reporting tree.
     """
     headers, company_id, user_id = await _register_tenant(client)
     try:
@@ -329,8 +331,13 @@ async def test_notice_period_employee_drops_out_of_the_managers_view_but_request
         )
         assert terminated.status_code == 200, terminated.text
 
-        # Reproduced: the employee is gone from A's team and A can no longer open any record,
-        # although 2026-12-31 is two months away.
+        today_is(monkeypatch, "2026-12-31")
+        team = await client.get(f"/v1/employees/{a}/direct-reports", headers=a_headers)
+        assert e in {row["employee_id"] for row in team.json()["data"]}
+        assert await view(f"/v1/employees/{e}") == 200
+        assert await view(f"/v1/leave-applications/{leave['id']}") == 200
+
+        today_is(monkeypatch, "2027-01-01")
         team = await client.get(f"/v1/employees/{a}/direct-reports", headers=a_headers)
         assert e not in {row["employee_id"] for row in team.json()["data"]}
         assert await view(f"/v1/employees/{e}") == 404
@@ -348,15 +355,12 @@ async def test_notice_period_employee_drops_out_of_the_managers_view_but_request
 # --- Future-dated manager change -------------------------------------------------------------
 
 
-async def test_future_dated_manager_change_flips_visibility_at_once_but_not_approval_routing(
-    client: AsyncClient, seeded_plan_catalogue: None
+async def test_future_dated_manager_change_moves_visibility_and_routing_on_its_date(
+    client: AsyncClient, seeded_plan_catalogue: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Characterization of the previously-suspected defect.
-
-    A manager change dated in the future closes the current assignment immediately and the new
-    one is already "current". Approval routing is looked up by date and is correct; the
-    reporting-tree visibility (direct reports, data scope) is not, so the new manager gains the
-    employee early and the old manager loses them early.
+    """A manager change dated in the future closes the current assignment immediately, but both
+    approval routing and the reporting-tree visibility (direct reports, data scope) go by date:
+    the old manager keeps the employee until the day before, the new one has them from that day.
     """
     headers, company_id, user_id = await _register_tenant(client)
     try:
@@ -366,11 +370,13 @@ async def test_future_dated_manager_change_flips_visibility_at_once_but_not_appr
         moved = await change_manager(client, headers, e, manager_id=b, effective_from=future)
         assert moved.status_code == 201, moved.text
 
-        team_a = await client.get(f"/v1/employees/{a}/direct-reports", headers=headers)
-        team_b = await client.get(f"/v1/employees/{b}/direct-reports", headers=headers)
-        # Reproduced: B already has E, A already lost them, months before the change date.
-        assert e not in {row["employee_id"] for row in team_a.json()["data"]}
-        assert e in {row["employee_id"] for row in team_b.json()["data"]}
+        for day, holder, other in (("2027-01-14", a, b), (future, b, a)):
+            today_is(monkeypatch, day)
+            has = await client.get(f"/v1/employees/{holder}/direct-reports", headers=headers)
+            lacks = await client.get(f"/v1/employees/{other}/direct-reports", headers=headers)
+            assert e in {row["employee_id"] for row in has.json()["data"]}, day
+            assert e not in {row["employee_id"] for row in lacks.json()["data"]}, day
+        monkeypatch.undo()
 
         # Approval routing is date-correct.
         before = await submit_leave(client, headers, world, "2026-11-10")

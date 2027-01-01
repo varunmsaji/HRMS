@@ -14,7 +14,7 @@ from hrms.core.db.locks import lock_calendar_policy_dependencies, lock_company_l
 from hrms.core.db.repositories.identity import IdentityRepository
 from hrms.core.db.session import set_rls_company_id
 from hrms.core.errors.base import ConflictError, NotFoundError, ValidationError
-from hrms.core.rbac.types import DataScopeLevel
+from hrms.core.rbac.types import DataScope, DataScopeLevel
 from hrms.core.tenancy.context import TenantContext, tenant_scope
 from hrms.modules.employee.permissions import (
     EMPLOYEE_PERMISSIONS,
@@ -1164,8 +1164,12 @@ class OrganisationService:
             features=sorted(features_by_code.values(), key=lambda item: item.code),
         )
 
-    async def get_dashboard_summary(self, company_id: UUID) -> CompanyDashboardSummary:
-        """Company Admin dashboard aggregation (04_API_Design.md §7)."""
+    async def get_dashboard_summary(
+        self, company_id: UUID, *, branch_ids: frozenset[UUID] | None = None
+    ) -> CompanyDashboardSummary:
+        """Dashboard aggregation (04_API_Design.md §7). With `branch_ids` (HR limited to assigned
+        branches) the branch and employee counts cover only those branches, and the company's
+        subscription is left out."""
         setup = await self.get_setup_progress(company_id)
         # Registration steps plus the essentials still needed for the company to run (shift,
         # working days, attendance rules), so the card does not say "done" while those are open.
@@ -1184,20 +1188,35 @@ class OrganisationService:
         )
 
         subscription_block: DashboardSubscription | None = None
-        try:
-            subscription = await self.get_subscription_summary(company_id)
-            subscription_block = DashboardSubscription(
-                plan_code=subscription.plan.code,
-                status=subscription.status,
-                trial_ends_at=subscription.trial_ends_at,
-            )
-        except NotFoundError:
-            subscription_block = None
+        if branch_ids is None:
+            try:
+                subscription = await self.get_subscription_summary(company_id)
+                subscription_block = DashboardSubscription(
+                    plan_code=subscription.plan.code,
+                    status=subscription.status,
+                    trial_ends_at=subscription.trial_ends_at,
+                )
+            except NotFoundError:
+                subscription_block = None
 
         branches = await self._repo.list_branches(self._session, company_id=company_id)
         departments = await self._repo.list_departments(self._session, company_id=company_id)
+        visible_ids: frozenset[UUID] | None = None
+        if branch_ids is not None:
+            from hrms.modules.employee.service import EmployeeService
+
+            branches = [branch for branch in branches if branch.id in branch_ids]
+            visible_ids = await EmployeeService(
+                self._session, self._settings
+            ).resolve_visible_employee_ids(
+                company_id,
+                DataScope(
+                    levels=frozenset({DataScopeLevel.ASSIGNED_BRANCHES}), branch_ids=branch_ids
+                ),
+                None,
+            )
         employee_count = await self._employee_repo.count_employees(
-            self._session, company_id=company_id
+            self._session, company_id=company_id, visible_employee_ids=visible_ids
         )
 
         return CompanyDashboardSummary(

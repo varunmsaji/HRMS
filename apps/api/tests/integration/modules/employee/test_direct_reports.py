@@ -16,6 +16,7 @@ from uuid import UUID
 import pytest
 from httpx import AsyncClient
 
+from .manager_change_support import today_is
 from .test_employee_assignment import _cleanup_scoped_users, _create_permission_scoped_user
 from .test_reporting_manager_lifecycle import (
     _hire,
@@ -473,18 +474,24 @@ async def test_deactivated_and_deleted_reports_are_hidden_unless_inactive_is_req
         await _teardown(company_id=company_id, user_id=user_id)
 
 
-async def test_a_terminated_report_no_longer_appears(
-    client: AsyncClient, seeded_plan_catalogue: None
+async def test_a_terminated_report_appears_until_their_last_working_day(
+    client: AsyncClient, seeded_plan_catalogue: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Termination closes the employee's open assignment (`effective_to = last_working_day`), and
-    "direct report" means a *current* (open) assignment — the same definition the `REPORTEES` data
-    scope uses, so this list and the manager's visibility never disagree."""
+    "direct report" means the placement in effect today — the same definition the `REPORTEES` data
+    scope uses, so this list and the manager's visibility never disagree. Someone serving notice
+    is still on the team."""
     headers, company_id, user_id = await _register_tenant(client)
     try:
         team = await _team(client, headers, company_id)
         leaver = team["reports"][0]
         await _terminate(client, headers, leaver, last_working_day="2027-02-15")
 
+        today_is(monkeypatch, "2027-02-15")
+        serving = await _get(client, headers, team["mgr"]["id"], include_inactive=True)
+        assert leaver["id"] in _ids(serving)
+
+        today_is(monkeypatch, "2027-02-16")
         response = await _get(client, headers, team["mgr"]["id"], include_inactive=True)
 
         assert leaver["id"] not in _ids(response)
@@ -510,7 +517,7 @@ async def test_a_departed_manager_can_still_be_queried_to_find_orphaned_reports(
 
 
 async def test_changing_or_removing_a_manager_moves_the_report_between_lists(
-    client: AsyncClient, seeded_plan_catalogue: None
+    client: AsyncClient, seeded_plan_catalogue: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers, company_id, user_id = await _register_tenant(client)
     try:
@@ -530,6 +537,11 @@ async def test_changing_or_removing_a_manager_moves_the_report_between_lists(
         )
         assert moved.status_code == 201, moved.text
 
+        today_is(monkeypatch, "2027-02-28")  # the day before it takes effect: nothing has moved
+        assert mover["id"] in _ids(await _get(client, headers, team["mgr"]["id"]))
+        assert (await _get(client, headers, team["other"]["id"])).json()["data"] == []
+
+        today_is(monkeypatch, "2027-03-01")
         old = await _get(client, headers, team["mgr"]["id"])
         new = await _get(client, headers, team["other"]["id"])
         assert mover["id"] not in _ids(old)
@@ -553,6 +565,7 @@ async def test_changing_or_removing_a_manager_moves_the_report_between_lists(
             },
         )
         assert removed.status_code == 201, removed.text
+        today_is(monkeypatch, "2027-05-01")
         assert (await _get(client, headers, team["other"]["id"])).json()["data"] == []
     finally:
         await _teardown(company_id=company_id, user_id=user_id)

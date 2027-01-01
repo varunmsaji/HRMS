@@ -37,6 +37,18 @@ _PUBLIC = {("GET", "/companies/registration-config"), ("POST", "/companies/regis
 _IMPERATIVE = {
     ("POST", "/employees/{employee_id}/assignments"): {"EMPLOYEE.PROMOTE", "EMPLOYEE.TRANSFER"},
 }
+#: Read-only routes opened by either of two codes (`organisation/access.py`). Same meaning as
+#: `_IMPERATIVE`; `test_either_code_opens_the_shared_reads` fires every code at every one.
+_EITHER_CODE = {
+    ("GET", "/legal-entities"): {"ORG.LEGAL_ENTITY.MANAGE", "EMPLOYEE.VIEW_ALL"},
+    ("GET", "/branches"): {"ORG.BRANCH.MANAGE", "EMPLOYEE.VIEW_ALL"},
+    ("GET", "/departments"): {"ORG.DEPARTMENT.MANAGE", "EMPLOYEE.VIEW_ALL"},
+    ("GET", "/designations"): {"ORG.DESIGNATION.MANAGE", "EMPLOYEE.VIEW_ALL"},
+    ("GET", "/grades"): {"ORG.GRADE.MANAGE", "EMPLOYEE.VIEW_ALL"},
+    ("GET", "/shifts"): {"ORG.SHIFT.MANAGE", "EMPLOYEE.VIEW_ALL"},
+    ("GET", "/dashboards/company"): {"DASHBOARD.COMPANY.VIEW", "EMPLOYEE.CREATE"},
+    ("GET", "/dashboards/company/insights"): {"DASHBOARD.COMPANY.VIEW", "EMPLOYEE.CREATE"},
+}
 
 
 @dataclass(frozen=True)
@@ -119,6 +131,7 @@ def test_only_known_routes_pick_permissions_imperatively() -> None:
     unexpected = (
         uncoded
         - set(_IMPERATIVE)
+        - set(_EITHER_CODE)
         - {
             ("GET", "/policy-assignments"),
             ("POST", "/policy-assignments"),
@@ -185,6 +198,28 @@ async def test_authorization_truth_table(client: AsyncClient) -> None:
         assert not failures, f"{len(failures)} authorization mismatches:\n" + "\n".join(
             failures[:60]
         )
+    finally:
+        await teardown(tenant)
+
+
+async def test_either_code_opens_the_shared_reads(client: AsyncClient) -> None:
+    """Each listed code alone opens the route; no code, or any other one in use, does not."""
+    tenant = await register_tenant(client)
+    try:
+        routes = [r for r in PROTECTED if (r.method, r.path) in _EITHER_CODE]
+        assert len(routes) == len(_EITHER_CODE)
+        opening = set().union(*_EITHER_CODE.values())
+        failures: list[str] = []
+        for code in [None, *sorted(opening | set(ALL_CODES))]:
+            headers, _ = await _register_second_user(
+                company_id=tenant.company_id, permission_codes=[code] if code else []
+            )
+            for route in routes:
+                want = 200 if code in _EITHER_CODE[(route.method, route.path)] else 403
+                status = await _fire(client, route, headers)
+                if status != want:
+                    failures.append(f"[only {code}] {route.label} -> {status} (want {want})")
+        assert not failures, "\n".join(failures)
     finally:
         await teardown(tenant)
 

@@ -170,6 +170,11 @@ async def _reviewers_and_blocked(
 ) -> tuple[list[UUID], UUID | None]:
     """Who to tell, and the approver the request is stuck on when that person has no login."""
     approver = named_approver(flow, row)
+    if approver is not None and flow.unblock_is_invite:
+        from hrms.modules.employee.service import EmployeeService
+
+        if await EmployeeService(session).former_employee_ids(company_id, {approver}):
+            approver = None  # the manager has left, so HR decides (`departed_approvers.py`)
     if approver is not None:
         user_id = await employee_user_id(session, company_id, approver)
         if user_id is not None:

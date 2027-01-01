@@ -13,17 +13,19 @@ interface UseApiResourceState<T> {
   notImplemented: boolean;
 }
 
-/** Shared fetch-on-mount + loading/error/retry for authenticated resource screens. */
-export function useApiResource<T>(path: string) {
+/** Shared fetch-on-mount + loading/error/retry for authenticated resource screens. A `null` path
+ * requests nothing and is never loading: for a resource the user may not read. */
+export function useApiResource<T>(path: string | null) {
   const [state, setState] = useState<UseApiResourceState<T>>({
     data: null,
-    loading: true,
+    loading: path !== null,
     error: null,
     notImplemented: false,
   });
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
+    if (path === null) return;
     let cancelled = false;
     setState((current) => ({ ...current, loading: true, error: null, notImplemented: false }));
 
@@ -56,5 +58,8 @@ export function useApiResource<T>(path: string) {
 
   const retry = useCallback(() => setReloadToken((token) => token + 1), []);
 
+  if (path === null) {
+    return { data: null, loading: false, error: null, notImplemented: false, retry };
+  }
   return { ...state, retry };
 }

@@ -99,6 +99,7 @@ def _compensation(**overrides: object) -> EmployeeCompensation:
 @pytest.fixture
 def service() -> EmployeeCompensationService:
     session = MagicMock()
+    session.scalar = AsyncMock(return_value=None)  # own_record.py: the employee has no login
     svc = EmployeeCompensationService(session)
     svc._repo = AsyncMock()
     svc._employee_repo = AsyncMock()

@@ -179,15 +179,14 @@ async def test_get_dashboard_requires_dashboard_permission(
                     select(Role).where(Role.company_id == company_id, Role.code == "COMPANY_ADMIN")
                 )
             ).scalar_one()
-            dash_perm = (
-                await session.execute(
-                    select(Permission).where(Permission.code == DASHBOARD_COMPANY_VIEW)
-                )
-            ).scalar_one()
+            # Either code opens it: the company-wide one, or HR's (limited to their branches).
+            opens = select(Permission.id).where(
+                Permission.code.in_([DASHBOARD_COMPANY_VIEW, "EMPLOYEE.CREATE"])
+            )
             await session.execute(
                 RolePermission.__table__.delete().where(
                     RolePermission.role_id == role.id,
-                    RolePermission.permission_id == dash_perm.id,
+                    RolePermission.permission_id.in_(opens),
                 )
             )
             await session.commit()

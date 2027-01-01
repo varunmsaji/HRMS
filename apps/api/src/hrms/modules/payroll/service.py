@@ -34,6 +34,7 @@ from hrms.core.db.locks import (
 from hrms.core.errors.base import NotFoundError
 from hrms.core.observability.operations import logged_operation
 from hrms.core.rbac.types import DataScope
+from hrms.modules.employee.own_record import is_own_record, refuse_own_record_change
 from hrms.modules.notification.producer import employee_user_ids, notify
 from hrms.modules.notification.types import MY_PAYSLIPS_PATH, PAYSLIP_AVAILABLE
 from hrms.modules.payroll.breakup import (
@@ -639,6 +640,20 @@ class SalaryStructureService:
             raise SalaryStructureNotFoundError()
         return row
 
+    async def _get_row_to_change(
+        self, company_id: UUID, structure_id: UUID, actor_user_id: UUID | None
+    ) -> SalaryStructure:
+        """A structure can be one employee's own; changing that changes their pay."""
+        row = await self._get_row(company_id, structure_id)
+        if row.employee_id is not None:
+            await refuse_own_record_change(
+                self._session,
+                company_id=company_id,
+                employee_id=row.employee_id,
+                actor_user_id=actor_user_id,
+            )
+        return row
+
     async def get(self, company_id: UUID, structure_id: UUID) -> SalaryStructureRead:
         row = await self._get_row(company_id, structure_id)
         return (await self._read_many(company_id, [row]))[0]
@@ -805,7 +820,7 @@ class SalaryStructureService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> SalaryStructureRead:
-        await self._get_row(company_id, structure_id)
+        await self._get_row_to_change(company_id, structure_id, actor_user_id)
         before = await self.get(company_id, structure_id)
         values = {field: getattr(patch, field) for field in patch.model_fields_set}
         if values:
@@ -842,7 +857,7 @@ class SalaryStructureService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> SalaryStructureRead:
-        await self._get_row(company_id, structure_id)
+        await self._get_row_to_change(company_id, structure_id, actor_user_id)
         before = await self.get(company_id, structure_id)
         if any(v.status == "DRAFT" for v in before.versions):
             raise SalaryStructureDraftExistsError()
@@ -924,6 +939,7 @@ class SalaryStructureService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> SalaryStructureRead:
+        await self._get_row_to_change(company_id, structure_id, actor_user_id)
         await self._get_draft(company_id, structure_id, version_id)
         before = await self.get(company_id, structure_id)
         line_rows = await self._line_rows(company_id, version_id, lines)
@@ -968,6 +984,7 @@ class SalaryStructureService:
         """The draft becomes the structure's version from `effective_from`; the previously open
         published version ends the day before. Employees assigned to the structure pick the new
         version up from that date — past breakups and (from 5.2) pay runs keep what they used."""
+        await self._get_row_to_change(company_id, structure_id, actor_user_id)
         await self._get_draft(company_id, structure_id, version_id)
         before = await self.get(company_id, structure_id)
         lines = await self._version_lines(company_id, version_id)
@@ -1028,6 +1045,7 @@ class SalaryStructureService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> SalaryStructureRead:
+        await self._get_row_to_change(company_id, structure_id, actor_user_id)
         await self._get_draft(company_id, structure_id, version_id)
         before = await self.get(company_id, structure_id)
         await self._repo.delete_version(self._session, company_id=company_id, version_id=version_id)
@@ -1423,6 +1441,12 @@ class EmployeeSalaryService:
         user_agent: str | None = None,
     ) -> EmployeeSalaryRead:
         await self._ensure_visible(company_id, employee_id, scope=None, caller_employee_id=None)
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
+        )
         await self._structures.ensure_defaults(company_id)
         await self._validate(company_id, employee_id, body)
         return await self._insert(
@@ -1594,6 +1618,12 @@ class EmployeeSalaryService:
         await self._ensure_visible(
             company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
         )
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
+        )
         await self._structures.ensure_defaults(company_id)
         day = body.effective_from
         template = await self._structure_repo.get(
@@ -1738,6 +1768,16 @@ class EmployeeSalaryService:
             if employee_id in covered:
                 skipped.append(EmployeeSalaryBulkSkip(
                     employee_id=employee_id, reason="Already has a salary assignment"
+                ))  # fmt: skip
+                continue
+            if await is_own_record(
+                self._session,
+                company_id=company_id,
+                employee_id=employee_id,
+                actor_user_id=actor_user_id,
+            ):
+                skipped.append(EmployeeSalaryBulkSkip(
+                    employee_id=employee_id, reason="You cannot change your own pay"
                 ))  # fmt: skip
                 continue
             if await self._pay_basis(company_id, employee_id, day) == "DAILY_WAGE":
@@ -3668,6 +3708,12 @@ class PayRunService:
     ) -> PayRunEmployeeRead:
         """Before the run is finalised, the hold is removed and the employee is paid in this run.
         Afterwards the month becomes payable by the next run whose inputs are locked."""
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
+        )
         run = await self._get_row(company_id, run_id)
         if run.status == "APPROVED":
             raise PayHoldInvalidError(
@@ -4880,6 +4926,12 @@ class PayAdjustmentService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> PayAdjustmentRead:
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=body.employee_id,
+            actor_user_id=actor_user_id,
+        )
         # Each correction is bounded by the sum of the earlier ones (PAY-B04): without this two
         # concurrent corrections could each pass the check and together exceed the payable days.
         await lock_pay_adjustment(
@@ -4975,6 +5027,12 @@ class PayAdjustmentService:
         )
         if row is None:
             raise PayAdjustmentNotFoundError()
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=row.employee_id,
+            actor_user_id=actor_user_id,
+        )
         before = pay_adjustment_to_read(row)
         if not await self._repo.delete_pending(
             self._session, company_id=company_id, adjustment_id=adjustment_id

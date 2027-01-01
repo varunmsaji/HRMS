@@ -122,6 +122,7 @@ def _create_body(**overrides: object) -> StatutoryCreate:
 @pytest.fixture
 def service() -> EmployeeStatutoryService:
     session = MagicMock()
+    session.scalar = AsyncMock(return_value=None)  # own_record.py: the employee has no login
     svc = EmployeeStatutoryService(session)
     svc._repo = AsyncMock()
     svc._employee_repo = AsyncMock()

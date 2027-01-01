@@ -179,3 +179,14 @@ export function describeLifecycleError(error: unknown): string {
   if (error.status === 422 && detail?.message) return detail.message;
   return describeApiError(error);
 }
+
+/**
+ * The line for a refused (403) change. Usually the person lacks the permission; when they tried
+ * to change their own pay, bank or job details (`OWN_RECORD_CHANGE_NOT_ALLOWED`) the server says
+ * who can do it instead, so that is shown.
+ */
+export function describeRefusal(error: ApiError): string {
+  return error.code === "OWN_RECORD_CHANGE_NOT_ALLOWED"
+    ? describeApiError(error)
+    : "You don't have permission to do that";
+}

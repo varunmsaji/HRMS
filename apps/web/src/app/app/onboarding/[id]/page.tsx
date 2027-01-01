@@ -30,6 +30,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { ReferenceListNotice } from "@/components/common/reference-list-notice";
 import { Collapse } from "@/components/common/collapse";
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/loading-state";
@@ -50,6 +51,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/lib/api/client";
+import { referenceLists } from "@/lib/api/reference-lists";
 import { ApiError, describeApiError, describeError } from "@/lib/api/errors";
 import { useAuth } from "@/lib/auth/auth-context";
 import { usePermissions } from "@/lib/auth/use-permissions";
@@ -70,7 +72,6 @@ import {
   type OnboardingInvite,
   type OnboardingSectionName,
 } from "@/lib/onboarding/types";
-import { reportedFallback } from "@/lib/observability/report-client-error";
 
 function ReviewStatusBadge({ status }: { status: string }) {
   if (status === "VERIFIED") return <Badge variant="success" dot>Verified</Badge>;
@@ -250,6 +251,7 @@ interface ReferenceData {
   departments: Department[];
   designations: Designation[];
   legalEntities: LegalEntity[];
+  failed: string[];
 }
 
 function DetailRow({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: ReactNode }) {
@@ -350,15 +352,16 @@ export default function OnboardingCaseDetailPage() {
     setLoading(true);
     setError(null);
     try {
+      const lists = referenceLists();
       const [data, branches, departments, designations, legalEntities] = await Promise.all([
         apiClient.get<OnboardingCaseDetail>(`/onboarding-cases/${params.id}`),
-        apiClient.get<Branch[]>("/branches").catch(reportedFallback([])),
-        apiClient.get<Department[]>("/departments").catch(reportedFallback([])),
-        apiClient.get<Designation[]>("/designations").catch(reportedFallback([])),
-        apiClient.get<LegalEntity[]>("/legal-entities").catch(reportedFallback([])),
+        lists.load<Branch>("/branches", "branches"),
+        lists.load<Department>("/departments", "departments"),
+        lists.load<Designation>("/designations", "designations"),
+        lists.load<LegalEntity>("/legal-entities", "companies"),
       ]);
       setOnboardingCase(data);
-      setRefs({ branches, departments, designations, legalEntities });
+      setRefs({ branches, departments, designations, legalEntities, failed: lists.failed });
       // The create flow lands here with `?compose=1`: open the composer once (never sends
       // anything), then drop the param so a refresh or back-navigation doesn't reopen it.
       if (!autoOpenHandledRef.current) {
@@ -723,6 +726,8 @@ export default function OnboardingCaseDetailPage() {
           </>
         }
       />
+
+      <ReferenceListNotice failed={refs?.failed} onRetry={() => void load()} />
 
       {canInvite ? (
         <InvitationComposer

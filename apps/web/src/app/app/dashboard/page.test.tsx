@@ -1,8 +1,24 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const ADMIN = {
+  id: "user-1",
+  employee_id: null as string | null,
+  permissions: ["DASHBOARD.COMPANY.VIEW", "ORG.COMPANY.MANAGE"],
+  company_timezone: "Asia/Kolkata",
+  branch_restricted: false,
+};
+let mockUser = ADMIN;
+
 vi.mock("@/lib/auth/auth-context", () => ({
-  useAuth: () => ({ session: { companyId: "company-1", accessToken: "token", companies: [] } }),
+  useAuth: () => ({
+    session: {
+      companyId: "company-1",
+      accessToken: "token",
+      companies: [{ id: "company-1", name: "Acme from session", is_primary: true }],
+    },
+    user: mockUser,
+  }),
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -12,6 +28,10 @@ vi.mock("@/lib/api/client", () => ({
 // The body is covered by dashboard-overview.test.tsx; here only the page chrome is under test.
 vi.mock("@/components/dashboard/dashboard-overview", () => ({
   DashboardOverview: () => <div data-testid="overview" />,
+}));
+
+vi.mock("@/components/dashboard/employee-dashboard", () => ({
+  EmployeeDashboard: () => <div data-testid="employee-dashboard" />,
 }));
 
 // Covered by welcome-setup-dialog.test.tsx; it needs the app router, which this page test lacks.
@@ -65,6 +85,7 @@ function mockCalls(
 describe("CompanyDashboardPage", () => {
   afterEach(() => {
     mockedGet.mockReset();
+    mockUser = ADMIN;
   });
 
   it("shows a loading state before the responses resolve", () => {
@@ -112,5 +133,38 @@ describe("CompanyDashboardPage", () => {
       await screen.findByText("You do not have permission to view the company dashboard."),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("overview")).not.toBeInTheDocument();
+  });
+
+  const HR = {
+    ...ADMIN,
+    employee_id: "employee-1",
+    permissions: ["EMPLOYEE.CREATE", "EMPLOYEE.VIEW_ALL"],
+    branch_restricted: true,
+  };
+
+  it("gives HR with an employee record the company dashboard, without asking for what HR is refused", async () => {
+    mockUser = HR;
+    mockCalls({ ...dashboard, branch_count: 2 }, profile);
+    render(<CompanyDashboardPage />);
+
+    expect(await screen.findByTestId("overview")).toBeInTheDocument();
+    expect(screen.queryByTestId("employee-dashboard")).not.toBeInTheDocument();
+    expect(screen.getByText(/in Acme from session today/)).toBeInTheDocument();
+    expect(mockedGet.mock.calls.map(([path]) => path)).toEqual(["/dashboards/company"]);
+    expect(screen.queryByText(/No branch is assigned/)).not.toBeInTheDocument();
+  });
+
+  it("tells HR with no branch why the dashboard is empty", async () => {
+    mockUser = HR;
+    mockCalls({ ...dashboard, branch_count: 0 }, profile);
+    render(<CompanyDashboardPage />);
+    expect(await screen.findByText(/No branch is assigned to you yet/)).toBeInTheDocument();
+  });
+
+  it("keeps the personal workday view for an employee and for a branch manager", () => {
+    mockedGet.mockImplementation(() => new Promise(() => {}));
+    mockUser = { ...HR, permissions: ["EMPLOYEE.VIEW_ALL", "ATTENDANCE.VIEW"] };
+    render(<CompanyDashboardPage />);
+    expect(screen.getByTestId("employee-dashboard")).toBeInTheDocument();
   });
 });

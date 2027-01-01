@@ -66,6 +66,7 @@ from hrms.modules.employee.exceptions import (
     TaxRegimeSwitchNotAllowedError,
     UnsupportedEmployeeDocumentContentError,
 )
+from hrms.modules.employee.own_record import refuse_own_record_change
 from hrms.modules.employee.repository import (
     REPORTEE_TREE_MAX_DEPTH,
     EmployeeAssignmentRepository,
@@ -180,6 +181,8 @@ class EmployeeService:
         company_id: UUID,
         scope: DataScope,
         caller_employee_id: UUID | None,
+        *,
+        include_former: bool = False,
     ) -> frozenset[UUID] | None:
         """Turns a `core.rbac` `DataScope` (scope *levels* only — `core/rbac` cannot know about
         `employee_assignment`, `hrms.core` may not import `hrms.modules`,
@@ -201,11 +204,22 @@ class EmployeeService:
         regardless of `caller_employee_id`. `BRANCH` is independent of the REPORTEES/REPORTEE_TREE
         axis (a caller can hold both, e.g. REPORTEE_TREE for cross-branch reports plus BRANCH for
         the rest of their own branch) so it is resolved in its own, separately-unioned branch.
+
+        Branch and reporting line are read as of the company's own current date
+        (`EmployeeAssignmentRepository.placement_condition`): a transfer moves access on its
+        effective date, and someone serving notice stays visible until their last day.
+
+        `include_former` also returns people who have left a branch the caller is assigned to.
+        Pass it only for reads and for deciding requests made before they left: everything else
+        uses the default, which is what keeps a former employee's record read-only.
         """
         if DataScopeLevel.COMPANY in scope.levels:
             return None
 
         visible: set[UUID] = set()
+        if scope.levels == {DataScopeLevel.SELF}:
+            return frozenset({caller_employee_id}) if caller_employee_id else frozenset()
+        today = await self._company_today(company_id)
 
         if DataScopeLevel.ASSIGNED_BRANCHES in scope.levels:
             # The admin-assigned branch list (`user_branch_access`), not the caller's own job
@@ -216,6 +230,8 @@ class EmployeeService:
                 self._session,
                 company_id=company_id,
                 branch_ids=await self._live_branch_ids(company_id, scope.branch_ids),
+                as_of=today,
+                include_former=include_former,
             )
 
         if DataScopeLevel.SELF in scope.levels and caller_employee_id is not None:
@@ -225,16 +241,25 @@ class EmployeeService:
             if DataScopeLevel.REPORTEE_TREE in scope.levels:
                 # Superset of REPORTEES for the same root — no need to also run REPORTEES.
                 visible |= await self._assignment_repo.get_reportee_tree_ids(
-                    self._session, company_id=company_id, manager_employee_id=caller_employee_id
+                    self._session,
+                    company_id=company_id,
+                    manager_employee_id=caller_employee_id,
+                    as_of=today,
                 )
             elif DataScopeLevel.REPORTEES in scope.levels:
                 visible |= await self._assignment_repo.get_direct_report_ids(
-                    self._session, company_id=company_id, manager_employee_id=caller_employee_id
+                    self._session,
+                    company_id=company_id,
+                    manager_employee_id=caller_employee_id,
+                    as_of=today,
                 )
 
             if DataScopeLevel.BRANCH in scope.levels:
-                caller_assignment = await self._assignment_repo.get_current_assignment(
-                    self._session, company_id=company_id, employee_id=caller_employee_id
+                caller_assignment = await self._assignment_repo.get_placement(
+                    self._session,
+                    company_id=company_id,
+                    employee_id=caller_employee_id,
+                    as_of=today,
                 )
                 # No current assignment, or one with no `branch_id` set, yields no BRANCH grant —
                 # fails closed (no colleagues resolved), never an error and never COMPANY.
@@ -243,6 +268,7 @@ class EmployeeService:
                         self._session,
                         company_id=company_id,
                         branch_id=caller_assignment.branch_id,
+                        as_of=today,
                     )
 
         # `caller_employee_id is None` with only SELF/REPORTEES/REPORTEE_TREE/BRANCH granted (no
@@ -264,14 +290,20 @@ class EmployeeService:
     async def is_employee_in_assigned_branches(
         self, company_id: UUID, employee_id: UUID, scope: DataScope
     ) -> bool:
-        """Whether the employee's *current* branch is one of the caller's assigned, live branches.
+        """Whether the employee's branch today is one of the caller's assigned, live branches.
+        Someone who has left counts under their last branch, so requests they made before leaving
+        can still be settled.
         HR-stage approvals use this for a caller whose `COMPANY` grant was narrowed to assigned
         branches (`DataScope.company_grant_restricted`); an employee with no current branch is
         in none."""
         if not scope.branch_ids:
             return False
-        assignment = await self._assignment_repo.get_current_assignment(
-            self._session, company_id=company_id, employee_id=employee_id
+        assignment = await self._assignment_repo.get_placement(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            as_of=await self._company_today(company_id),
+            include_former=True,
         )
         if assignment is None or assignment.branch_id not in scope.branch_ids:
             return False
@@ -282,17 +314,42 @@ class EmployeeService:
     async def employee_ids_in_assigned_branches(
         self, company_id: UUID, employee_ids: Iterable[UUID], scope: DataScope
     ) -> set[UUID]:
-        """Bulk form of `is_employee_in_assigned_branches`: of `employee_ids`, those whose current
-        branch is one of the caller's assigned, live branches, using two queries however many
-        employees there are."""
+        """Bulk form of `is_employee_in_assigned_branches`, using the same number of queries
+        however many employees there are."""
         if not scope.branch_ids:
             return set()
-        current = await self._assignment_repo.current_branch_ids(
-            self._session, company_id=company_id, employee_ids=employee_ids
+        current = await self._assignment_repo.placement_branch_ids(
+            self._session,
+            company_id=company_id,
+            employee_ids=employee_ids,
+            as_of=await self._company_today(company_id),
+            include_former=True,
         )
         wanted = frozenset(b for b in current.values() if b is not None and b in scope.branch_ids)
         live = await self._live_branch_ids(company_id, wanted)
         return {e for e, b in current.items() if b is not None and b in live}
+
+    async def former_employee_ids(self, company_id: UUID, employee_ids: set[UUID]) -> set[UUID]:
+        """Of `employee_ids`, those who no longer work here: deactivated, or every employment has
+        ended and none covers today. Someone serving notice still works here."""
+        if not employee_ids:
+            return set()
+        return await self._employment_repo.list_former_employee_ids(
+            self._session,
+            company_id=company_id,
+            employee_ids=employee_ids,
+            as_of=await self._company_today(company_id),
+        )
+
+    async def reporting_manager_today(self, company_id: UUID, employee_id: UUID) -> UUID | None:
+        placement = await self._assignment_repo.get_placement(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            as_of=await self._company_today(company_id),
+            include_former=True,
+        )
+        return placement.reporting_manager_id if placement is not None else None
 
     async def resolve_employee_id_for_user(self, company_id: UUID, user_id: UUID) -> UUID | None:
         """Resolves the `employee_id` claim that login/refresh embeds in the JWT
@@ -497,7 +554,9 @@ class EmployeeService:
         set *before* the SQL-level `LIMIT`/`OFFSET` ever runs — a caller can only page through
         rows already inside their own `DataScope`, never around it."""
         visible_ids = (
-            await self.resolve_visible_employee_ids(company_id, scope, caller_employee_id)
+            await self.resolve_visible_employee_ids(
+                company_id, scope, caller_employee_id, include_former=True
+            )
             if scope is not None
             else None
         )
@@ -557,7 +616,9 @@ class EmployeeService:
         branching, matching the existing cross-tenant convention
         (`docs/modules/employee/25_EMPLOYEE_RBAC_DATA_SCOPE_IMPLEMENTATION_PLAN.md` §15)."""
         visible_ids = (
-            await self.resolve_visible_employee_ids(company_id, scope, caller_employee_id)
+            await self.resolve_visible_employee_ids(
+                company_id, scope, caller_employee_id, include_former=True
+            )
             if scope is not None
             else None
         )
@@ -746,7 +807,9 @@ class EmployeeService:
         `require_permission(EMPLOYEE_VIEW_SENSITIVE)` dependency, resolved before this method is
         ever called) — mirrors `EmployeeBankService._decrypt_bank`'s exact contract."""
         visible_ids = (
-            await self.resolve_visible_employee_ids(company_id, scope, caller_employee_id)
+            await self.resolve_visible_employee_ids(
+                company_id, scope, caller_employee_id, include_former=True
+            )
             if scope is not None
             else None
         )
@@ -1266,6 +1329,7 @@ class EmploymentService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         """`scope=None` preserves this method's pre-data-scope "exists" behavior exactly (every
         internal caller of this service except the routes that now resolve a real `DataScope`).
@@ -1275,7 +1339,7 @@ class EmploymentService:
         (`docs/modules/employee/39_EMPLOYEE_ACCESS_CONTROL_IMPLEMENTATION_PLAN.md` Phase 1/2)."""
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -1513,7 +1577,11 @@ class EmploymentService:
         `COMPANY` per `_assert_employee_visible`, resolved *before* the `as_of` branch so
         `as_of` cannot bypass scope."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         if as_of is not None:
             employment = await self._repo.get_employment_as_of(
@@ -1537,7 +1605,11 @@ class EmploymentService:
         """`scope=None` preserves pre-data-scope behavior exactly, mirroring
         `list_employments`."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         employment = await self._repo.get_employment(
             self._session,
@@ -1889,6 +1961,10 @@ class EmploymentService:
                     ip_address=ip_address,
                     user_agent=user_agent,
                 )
+            # Their team's open corrections and overtime move on with the same commit.
+            from hrms.modules.attendance.departed_approvers import reroute_departed_approvers
+
+            await reroute_departed_approvers(self._session, company_id)
         return after_read
 
     async def _assert_no_leave_after(
@@ -2052,6 +2128,7 @@ class EmployeeAssignmentService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         """`scope=None` preserves this method's pre-data-scope "exists" behavior exactly (every
         internal caller of this service except the routes that now resolve a real `DataScope`).
@@ -2061,7 +2138,7 @@ class EmployeeAssignmentService:
         (`docs/modules/employee/39_EMPLOYEE_ACCESS_CONTROL_IMPLEMENTATION_PLAN.md` Phase 1B/2)."""
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -2266,6 +2343,12 @@ class EmployeeAssignmentService:
     ) -> AssignmentRead:
         await self._assert_employee_visible(
             company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+        )
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
         )
         # Only a branch the caller explicitly sent is checked: one carried forward from the old
         # assignment is not their choice, and an unrelated edit must not start failing.
@@ -2689,8 +2772,10 @@ class EmployeeAssignmentService:
         `include_inactive` is set; reports whose employment ended have already had their
         assignment closed by termination and so no longer appear.
         """
+        # Former employees are included for the manager lookup only: the rows are always people who
+        # report to them today.
         visible_ids = await self._employee_service.resolve_visible_employee_ids(
-            company_id, scope, caller_employee_id
+            company_id, scope, caller_employee_id, include_former=True
         )
         manager_lookup_ids = (
             None
@@ -2710,10 +2795,12 @@ class EmployeeAssignmentService:
         if manager is None:
             raise NotFoundError("Resource not found")
 
+        today = await self._employee_service._company_today(company_id)  # noqa: SLF001
         rows = await self._repo.list_direct_reports(
             self._session,
             company_id=company_id,
             manager_employee_id=manager_id,
+            as_of=today,
             visible_employee_ids=visible_ids,
             include_inactive=include_inactive,
             limit=page.limit,
@@ -2724,6 +2811,7 @@ class EmployeeAssignmentService:
             self._session,
             company_id=company_id,
             manager_employee_id=manager_id,
+            as_of=today,
             visible_employee_ids=visible_ids,
             include_inactive=include_inactive,
         )
@@ -2772,7 +2860,11 @@ class EmployeeAssignmentService:
         `COMPANY` per `_assert_employee_visible`, resolved *before* the `as_of` branch so
         `as_of` cannot bypass scope."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         if as_of is not None:
             assignment = await self._repo.get_assignment_as_of(
@@ -2796,7 +2888,11 @@ class EmployeeAssignmentService:
         """`scope=None` preserves pre-data-scope behavior exactly, mirroring
         `list_assignments`."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         assignment = await self._repo.get_assignment(
             self._session,
@@ -2874,6 +2970,7 @@ class EmployeeCompensationService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         """`scope=None` preserves this method's pre-data-scope "exists" behavior exactly (every
         internal caller of this service except the two `GET` routes and `create_compensation`,
@@ -2882,7 +2979,7 @@ class EmployeeCompensationService:
         branching, mirroring `EmployeeBankService._assert_employee_visible`'s exact pattern."""
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -2920,6 +3017,12 @@ class EmployeeCompensationService:
     ) -> CompensationRead:
         await self._assert_employee_visible(
             company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+        )
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
         )
 
         covering_employment = await self._employment_repo.get_employment_as_of(
@@ -3031,7 +3134,11 @@ class EmployeeCompensationService:
         `DataScope` (`router.py`), narrowing visibility to `SELF`/`REPORTEES`/`REPORTEE_TREE`/
         `COMPANY` per `_assert_employee_visible`."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         if as_of is not None:
             compensation = await self._repo.get_compensation_as_of(
@@ -3055,7 +3162,11 @@ class EmployeeCompensationService:
         """`scope=None` preserves pre-data-scope behavior exactly, mirroring
         `list_compensations`."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         compensation = await self._repo.get_compensation(
             self._session,
@@ -3115,6 +3226,7 @@ class EmployeeStatutoryService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         """`scope=None` preserves this method's pre-data-scope "exists" behavior exactly (every
         internal caller of this service except the two `GET` routes and `create_statutory`, all
@@ -3123,7 +3235,7 @@ class EmployeeStatutoryService:
         branching, mirroring `EmployeeBankService._assert_employee_visible`'s exact pattern."""
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -3152,6 +3264,12 @@ class EmployeeStatutoryService:
     ) -> StatutoryRead:
         await self._assert_employee_visible(
             company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+        )
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
         )
 
         covering_employment = await self._employment_repo.get_employment_as_of(
@@ -3273,7 +3391,11 @@ class EmployeeStatutoryService:
         `DataScope` (`router.py`), narrowing visibility to `SELF`/`REPORTEES`/`REPORTEE_TREE`/
         `COMPANY` per `_assert_employee_visible`."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         if as_of is not None:
             statutory = await self._repo.get_statutory_as_of(
@@ -3296,7 +3418,11 @@ class EmployeeStatutoryService:
     ) -> StatutoryRead:
         """`scope=None` preserves pre-data-scope behavior exactly, mirroring `list_statutories`."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         statutory = await self._repo.get_statutory(
             self._session,
@@ -3379,6 +3505,7 @@ class EmployeeBankService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         """`scope=None` preserves this method's pre-data-scope "exists" behavior exactly (every
         internal caller of this service except the two `GET` routes and `create_bank`, all of
@@ -3387,7 +3514,7 @@ class EmployeeBankService:
         branching, mirroring `EmployeeService.get_employee`'s own data-scope convention."""
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -3416,6 +3543,12 @@ class EmployeeBankService:
     ) -> BankRead:
         await self._assert_employee_visible(
             company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+        )
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
         )
 
         covering_employment = await self._employment_repo.get_employment_as_of(
@@ -3541,7 +3674,11 @@ class EmployeeBankService:
         (`router.py`), narrowing visibility to `SELF`/`REPORTEES`/`REPORTEE_TREE`/`COMPANY` per
         `_assert_employee_visible` — see class docstring."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         if as_of is not None:
             bank = await self._repo.get_bank_as_of(
@@ -3564,7 +3701,11 @@ class EmployeeBankService:
     ) -> BankRead:
         """`scope=None` preserves pre-data-scope behavior exactly, mirroring `list_banks`."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         bank = await self._repo.get_bank(
             self._session,
@@ -3613,10 +3754,11 @@ class EmployeeExperienceService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -3694,7 +3836,11 @@ class EmployeeExperienceService:
         caller_employee_id: UUID | None = None,
     ) -> list[EmployeeExperienceRead]:
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         experiences = await self._repo.list_experiences(
             self._session, company_id=company_id, employee_id=employee_id
@@ -3711,7 +3857,11 @@ class EmployeeExperienceService:
         caller_employee_id: UUID | None = None,
     ) -> EmployeeExperienceRead:
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         experience = await self._repo.get_experience(
             self._session,
@@ -3804,10 +3954,11 @@ class EmployeeEducationService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -3878,7 +4029,11 @@ class EmployeeEducationService:
         caller_employee_id: UUID | None = None,
     ) -> list[EmployeeEducationRead]:
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         educations = await self._repo.list_educations(
             self._session, company_id=company_id, employee_id=employee_id
@@ -3895,7 +4050,11 @@ class EmployeeEducationService:
         caller_employee_id: UUID | None = None,
     ) -> EmployeeEducationRead:
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         education = await self._repo.get_education(
             self._session,
@@ -4004,10 +4163,11 @@ class EmployeeDependentService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -4125,7 +4285,11 @@ class EmployeeDependentService:
         caller_employee_id: UUID | None = None,
     ) -> list[EmployeeDependentRead]:
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         dependents = await self._repo.list_dependents(
             self._session, company_id=company_id, employee_id=employee_id
@@ -4142,7 +4306,11 @@ class EmployeeDependentService:
         caller_employee_id: UUID | None = None,
     ) -> EmployeeDependentRead:
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         dependent = await self._repo.get_dependent(
             self._session,
@@ -4245,10 +4413,11 @@ class EmployeeDocumentService:
         *,
         scope: DataScope | None,
         caller_employee_id: UUID | None,
+        include_former: bool = False,
     ) -> None:
         visible_ids = (
             await self._employee_service.resolve_visible_employee_ids(
-                company_id, scope, caller_employee_id
+                company_id, scope, caller_employee_id, include_former=include_former
             )
             if scope is not None
             else None
@@ -4352,7 +4521,11 @@ class EmployeeDocumentService:
         "candidate might still replace an unreviewed upload" case here to justify withholding
         the URL from one of the two caller types."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         documents = await self._repo.list_documents(
             self._session, company_id=company_id, employee_id=employee_id
@@ -4379,7 +4552,11 @@ class EmployeeDocumentService:
         """The newest PHOTO on the record that is a picture and was not rejected, as bytes: shown
         inside a screen, where the browser's content policy refuses the storage's own URLs."""
         await self._assert_employee_visible(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            include_former=True,
         )
         documents = await self._repo.list_documents(
             self._session, company_id=company_id, employee_id=employee_id

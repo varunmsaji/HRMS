@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hrms.modules.employee.placement_sql import placement_join
+
 LeaveScope = Literal["month", "year"]
 
 # Same verdicts the attendance overview counts as "present" (attendance.overview.PRESENT_STATUSES).
@@ -99,19 +101,19 @@ def leave_period(today: date, scope: LeaveScope) -> tuple[date, date]:
     return start, end
 
 
-def _in_branch(employee_col: str, on_date: str, branch_id: UUID | None) -> str:
+def _in_branch(employee_col: str, on_date: str, branch_ids: frozenset[UUID] | None) -> str:
     """An extra `AND` clause keeping only employees whose assignment on `on_date` places them in
-    the requested branch, or "" when no branch is requested. Same rule as the attendance
-    overview's branch filter: the assignment in effect on that day, so a transfer only moves
-    someone's figures from the day it took effect. Both arguments are trusted SQL fragments
-    written in this module; the branch id itself is always bound as `:bid`."""
-    if branch_id is None:
+    one of the given branches, or "" for the whole company (`None`). An empty set matches nobody.
+    Same rule as the attendance overview's branch filter: the assignment in effect on that day, so
+    a transfer only moves someone's figures from the day it took effect. Both string arguments are
+    trusted SQL fragments written in this module; the branch ids are always bound as `:bids`."""
+    if branch_ids is None:
         return ""
     return f"""
         AND EXISTS (
           SELECT 1 FROM employee_assignment ba
           WHERE ba.employee_id = {employee_col} AND ba.company_id = :cid
-            AND ba.deleted_at IS NULL AND ba.branch_id = :bid
+            AND ba.deleted_at IS NULL AND ba.branch_id = ANY(:bids)
             AND ba.effective_from <= {on_date}
             AND (ba.effective_to IS NULL OR ba.effective_to >= {on_date}))"""
 
@@ -133,16 +135,16 @@ async def build_company_insights(
     *,
     growth_months: int = 6,
     leave_scope: LeaveScope = "month",
-    branch_id: UUID | None = None,
+    branch_ids: frozenset[UUID] | None = None,
     birthday_limit: int = 5,
     activity_limit: int = 6,
 ) -> CompanyDashboardInsights:
-    """With `branch_id`, every figure only counts people placed in that branch on the date the
+    """With `branch_ids`, every figure only counts people placed in those branches on the date the
     figure is about. Recent activity then also drops company-level entries that name no employee
     (payroll runs), since those do not belong to any one branch."""
     params: dict[str, object] = {"cid": company_id}
-    if branch_id is not None:
-        params["bid"] = branch_id
+    if branch_ids is not None:
+        params["bids"] = list(branch_ids)
 
     today = (
         await session.execute(
@@ -170,7 +172,7 @@ async def build_company_insights(
                            AND em.joining_date <= {month_end}
                            AND (em.last_working_day IS NULL
                                 OR em.last_working_day > {month_end})
-                           {_in_branch("em.employee_id", month_end, branch_id)}) AS headcount
+                           {_in_branch("em.employee_id", month_end, branch_ids)}) AS headcount
                 FROM months ORDER BY m
                 """
             ),
@@ -191,7 +193,7 @@ async def build_company_insights(
                 JOIN leave_type lt ON lt.id = la.leave_type_id
                 WHERE la.company_id = :cid AND la.status = 'APPROVED'
                   AND la.start_date BETWEEN :start AND :end
-                  {_in_branch("la.employee_id", "la.start_date", branch_id)}
+                  {_in_branch("la.employee_id", "la.start_date", branch_ids)}
                 GROUP BY lt.id, lt.name, lt.code
                 ORDER BY days DESC, lt.name
                 """
@@ -225,12 +227,11 @@ async def build_company_insights(
                 SELECT e.id, {_NAME_SQL} AS name, e.date_of_birth, e.photo_url,
                        d.title AS designation
                 FROM employee e
-                LEFT JOIN employee_assignment a
-                       ON a.employee_id = e.id AND a.effective_to IS NULL
+                {placement_join("e.id")}
                 LEFT JOIN designation d ON d.id = a.designation_id
                 WHERE e.company_id = :cid AND e.deleted_at IS NULL AND e.is_active
                   AND e.status IN ('ACTIVE', 'PROBATION') AND e.date_of_birth IS NOT NULL
-                  {_in_branch("e.id", "CAST(:today AS date)", branch_id)}
+                  {_in_branch("e.id", "CAST(:today AS date)", branch_ids)}
                 """
             ),
             {**params, "today": today},
@@ -277,7 +278,7 @@ async def build_company_insights(
                                    WHEN 'attendance_regularization_request' THEN rr.employee_id
                                  END
                 WHERE al.company_id = :cid AND al.action = ANY(:actions)
-                  {_in_branch("e.id", "CAST(al.occurred_at AS date)", branch_id)}
+                  {_in_branch("e.id", "CAST(al.occurred_at AS date)", branch_ids)}
                 ) ranked
                 WHERE rn <= 2
                 ORDER BY occurred_at DESC
@@ -309,7 +310,7 @@ async def build_company_insights(
                 WHERE em.company_id = :cid AND em.deleted_at IS NULL
                   AND em.joining_date <= :d
                   AND (em.last_working_day IS NULL OR em.last_working_day > :d)
-                  {_in_branch("em.employee_id", "CAST(:d AS date)", branch_id)}
+                  {_in_branch("em.employee_id", "CAST(:d AS date)", branch_ids)}
                 """
             ),
             {**params, "d": prev_month_end},
@@ -323,7 +324,7 @@ async def build_company_insights(
                        count(*) FILTER (WHERE attendance_status = 'LEAVE') AS on_leave
                 FROM attendance_day ad
                 WHERE ad.company_id = :cid AND ad.attendance_date = :d
-                  {_in_branch("ad.employee_id", "CAST(:d AS date)", branch_id)}
+                  {_in_branch("ad.employee_id", "CAST(:d AS date)", branch_ids)}
                 """
             ),
             {**params, "d": yesterday, "present": list(_PRESENT_STATUSES)},

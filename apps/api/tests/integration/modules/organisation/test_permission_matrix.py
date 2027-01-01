@@ -16,6 +16,7 @@ from sqlalchemy import select, text
 
 from hrms.core.db.models.identity import Permission, Role, RolePermission
 from hrms.core.db.session import get_session_factory
+from hrms.modules.employee.permissions import EMPLOYEE_CREATE, EMPLOYEE_VIEW_ALL
 from hrms.modules.organisation.permissions import (
     DASHBOARD_COMPANY_VIEW,
     ORG_BRANCH_MANAGE,
@@ -108,6 +109,7 @@ async def test_zero_permission_denied_dashboard(
     headers, company_id, user_id = await _register_tenant(client)
     try:
         await _strip_permission(company_id, DASHBOARD_COMPANY_VIEW)
+        await _strip_permission(company_id, EMPLOYEE_CREATE)  # also opens the dashboard
         response = await client.get(DASHBOARD_PATH[1], headers=headers)
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "PERMISSION_DENIED"
@@ -199,6 +201,7 @@ async def test_legal_entity_zero_permission_denied(
     headers, company_id, user_id = await _register_tenant(client)
     try:
         await _strip_permission(company_id, ORG_LEGAL_ENTITY_MANAGE)
+        await _strip_permission(company_id, EMPLOYEE_VIEW_ALL)  # also opens the list
 
         list_response = await client.get("/v1/legal-entities", headers=headers)
         assert list_response.status_code == 403
@@ -245,6 +248,7 @@ async def test_branch_zero_permission_denied(
     headers, company_id, user_id = await _register_tenant(client)
     try:
         await _strip_permission(company_id, ORG_BRANCH_MANAGE)
+        await _strip_permission(company_id, EMPLOYEE_VIEW_ALL)  # also opens the list
 
         list_response = await client.get("/v1/branches", headers=headers)
         assert list_response.status_code == 403
@@ -285,6 +289,7 @@ async def test_department_zero_permission_denied(
     headers, company_id, user_id = await _register_tenant(client)
     try:
         await _strip_permission(company_id, ORG_DEPARTMENT_MANAGE)
+        await _strip_permission(company_id, EMPLOYEE_VIEW_ALL)  # also opens the list
 
         list_response = await client.get("/v1/departments", headers=headers)
         assert list_response.status_code == 403
@@ -327,6 +332,7 @@ async def test_designation_zero_permission_denied(
     headers, company_id, user_id = await _register_tenant(client)
     try:
         await _strip_permission(company_id, ORG_DESIGNATION_MANAGE)
+        await _strip_permission(company_id, EMPLOYEE_VIEW_ALL)  # also opens the list
 
         list_response = await client.get("/v1/designations", headers=headers)
         assert list_response.status_code == 403
@@ -367,6 +373,7 @@ async def test_grade_zero_permission_denied(
     headers, company_id, user_id = await _register_tenant(client)
     try:
         await _strip_permission(company_id, ORG_GRADE_MANAGE)
+        await _strip_permission(company_id, EMPLOYEE_VIEW_ALL)  # also opens the list
 
         list_response = await client.get("/v1/grades", headers=headers)
         assert list_response.status_code == 403

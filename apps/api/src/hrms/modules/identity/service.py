@@ -339,6 +339,14 @@ class IdentityService:
         if company is None:
             raise InvalidCredentialsError("Invalid email or password")
         permissions = sorted(await self._rbac.get_permission_codes(user_id, company_id))
+        from hrms.modules.employee.permissions import EMPLOYEE_CREATE
+        from hrms.modules.onboarding.permissions import ONBOARDING_CREATE
+
+        branch_restricted = False
+        for code in (ONBOARDING_CREATE, EMPLOYEE_CREATE):
+            if code in permissions:
+                scope = await self._rbac.resolve_data_scope(user_id, company_id, code)
+                branch_restricted = branch_restricted or scope.is_branch_restricted
         return MeResponseData(
             user=UserProfile(
                 id=user.id,
@@ -348,6 +356,7 @@ class IdentityService:
                 permissions=permissions,
                 company_timezone=company.timezone,
                 company_status=company.status,
+                branch_restricted=branch_restricted,
             )
         )
 

@@ -20,7 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiClient } from "@/lib/api/client";
-import { ApiError, describeApiError, describeLifecycleError, getFieldError } from "@/lib/api/errors";
+import { ApiError, describeApiError, describeLifecycleError, describeRefusal, getFieldError } from "@/lib/api/errors";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import type { Compensation } from "@/lib/employee/types";
 import {
@@ -143,7 +143,7 @@ export function CompensationPanel({ employeeId }: CompensationPanelProps) {
         }
         if (err.status === 403) {
           setCreateOpen(false);
-          toast({ title: "You don't have permission to do that", variant: "danger" });
+          toast({ title: describeRefusal(err), variant: "danger" });
           return;
         }
       }

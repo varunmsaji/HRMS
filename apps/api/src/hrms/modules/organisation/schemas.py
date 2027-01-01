@@ -700,6 +700,24 @@ def _validate_pattern(value: str | None, pattern: str, field: str) -> str | None
     return normalized
 
 
+def legal_entity_summary(entity: LegalEntityRead) -> LegalEntityRead:
+    """The entity as someone who cannot manage it sees it: enough to pick it from a list."""
+    return LegalEntityRead(
+        **{field: None for field in LegalEntityRead.model_fields}
+        | entity.model_dump(
+            include={
+                "id",
+                "company_id",
+                "name",
+                "is_active",
+                "version",
+                "created_at",
+                "updated_at",
+            }
+        )
+    )
+
+
 def legal_entity_to_read(entity: "LegalEntity") -> LegalEntityRead:
     return LegalEntityRead(
         id=entity.id,

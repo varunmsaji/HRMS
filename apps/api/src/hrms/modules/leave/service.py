@@ -23,6 +23,7 @@ from hrms.core.errors.base import NotFoundError, PermissionDeniedError
 from hrms.core.observability.logging import get_logger, safe_error
 from hrms.core.observability.operations import logged_operation
 from hrms.core.rbac.types import DataScope, DataScopeLevel
+from hrms.modules.employee.own_record import refuse_own_record_change
 from hrms.modules.leave.approval_chain import effective_stage_sequence, next_approval_stage
 from hrms.modules.leave.exceptions import (
     LeaveApplicationApproverMismatchError,
@@ -1354,13 +1355,21 @@ class LeaveLedgerService:
         *,
         scope: DataScope,
         caller_employee_id: UUID | None,
+        actor_user_id: UUID | None,
     ) -> None:
         """DEF-B10-01 - the target employee must lie inside the data scope `LEAVE.BALANCE_ADJUST`
         was granted with (`None` visible set = COMPANY). An out-of-scope, unknown or foreign
-        employee is the same 404. Routers call this before the idempotency wrapper so a denied
+        employee is the same 404. Nobody adjusts their own balance
+        (`employee/own_record.py`). Routers call this before the idempotency wrapper so a denied
         request leaves no idempotency record; the mutating methods call it again themselves."""
         await self._ensure_employee_visible(
             company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+        )
+        await refuse_own_record_change(
+            self._session,
+            company_id=company_id,
+            employee_id=employee_id,
+            actor_user_id=actor_user_id,
         )
 
     @logged_operation("leave.ledger.adjust")
@@ -1380,7 +1389,11 @@ class LeaveLedgerService:
         employee before any lock or write (DEF-B10-01). The shipped roles hold the permission
         at COMPANY, which resolves to "no filter". `scope` is required, never defaulted."""
         await self.ensure_can_adjust_balance(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            actor_user_id=actor_user_id,
         )
         leave_type = await self._type_repo.get(
             self._session, company_id=company_id, leave_type_id=body.leave_type_id
@@ -1480,7 +1493,11 @@ class LeaveLedgerService:
         validates against it before writing — the one real difference from a plain adjustment,
         which writes unconditionally."""
         await self.ensure_can_adjust_balance(
-            company_id, employee_id, scope=scope, caller_employee_id=caller_employee_id
+            company_id,
+            employee_id,
+            scope=scope,
+            caller_employee_id=caller_employee_id,
+            actor_user_id=actor_user_id,
         )
         leave_type = await self._type_repo.get(
             self._session, company_id=company_id, leave_type_id=body.leave_type_id
@@ -2545,12 +2562,17 @@ class LeaveApplicationService:
     # -----------------------------------------------------------------
 
     async def _resolve_visible_employee_ids(
-        self, company_id: UUID, scope: DataScope, caller_employee_id: UUID | None
+        self,
+        company_id: UUID,
+        scope: DataScope,
+        caller_employee_id: UUID | None,
+        *,
+        include_former: bool = False,
     ) -> frozenset[UUID] | None:
         from hrms.modules.employee.service import EmployeeService
 
         return await EmployeeService(self._session).resolve_visible_employee_ids(
-            company_id, scope, caller_employee_id
+            company_id, scope, caller_employee_id, include_former=include_former
         )
 
     async def _hr_stage_allowed(
@@ -4477,7 +4499,7 @@ class LeaveApplicationService:
         Day/action records are then batch-loaded for just this page's application IDs
         (`_read_many`), not per-row — the N+1 fix (API-01 §5)."""
         visible_ids = await self._resolve_visible_employee_ids(
-            company_id, scope, caller_employee_id
+            company_id, scope, caller_employee_id, include_former=True
         )
         rows = await self._repo.list_filtered(
             self._session,
@@ -4516,7 +4538,7 @@ class LeaveApplicationService:
         if row is None:
             raise LeaveApplicationNotFoundError()
         visible_ids = await self._resolve_visible_employee_ids(
-            company_id, scope, caller_employee_id
+            company_id, scope, caller_employee_id, include_former=True
         )
         if visible_ids is not None and row.employee_id not in visible_ids:
             raise LeaveApplicationNotFoundError()

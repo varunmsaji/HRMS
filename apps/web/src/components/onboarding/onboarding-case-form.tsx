@@ -18,6 +18,8 @@ interface OnboardingCaseFormProps {
   departments: Department[];
   designations: Designation[];
   idPrefix?: string;
+  /** The user is limited to their assigned branches, so the case must name one of them. */
+  branchRequired?: boolean;
 }
 
 export function OnboardingCaseForm({
@@ -28,6 +30,7 @@ export function OnboardingCaseForm({
   departments,
   designations,
   idPrefix = "",
+  branchRequired = false,
 }: OnboardingCaseFormProps) {
   function update<K extends keyof OnboardingCaseFormValues>(
     key: K,
@@ -99,9 +102,19 @@ export function OnboardingCaseForm({
               onChange={(e) => update("proposedJoiningDate", e.target.value)}
             />
           </FormField>
-          <FormField id={id("branchId")} label="Branch" error={errors.branchId}>
+          <FormField
+            id={id("branchId")}
+            label="Branch"
+            required={branchRequired}
+            error={errors.branchId}
+            description={
+              branchRequired && branches.length === 0
+                ? "No branch is assigned to you yet. Ask your Company Admin to assign one."
+                : undefined
+            }
+          >
             <NativeSelect value={values.branchId} onChange={(e) => update("branchId", e.target.value)}>
-              <option value="">Not set</option>
+              <option value="">{branchRequired ? "Select a branch" : "Not set"}</option>
               {branches.map((branch) => (
                 <option key={branch.id} value={branch.id}>
                   {branch.name}

@@ -10,10 +10,11 @@ Approvers use the company's real default `REPORTING_MANAGER` role (not a hand-bu
 they can and cannot see is what a real manager gets.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, text
 from tests.integration.modules.attendance.test_attendance_day import (
@@ -47,6 +48,7 @@ from hrms.core.auth.jwt import create_access_token
 from hrms.core.auth.passwords import hash_password
 from hrms.core.db.models.identity import Role, Session, User, UserCompany, UserRole
 from hrms.core.db.session import get_session_factory, set_rls_company_id
+from hrms.modules.employee.service import EmployeeService
 
 CONFIRMATION_REQUIRED = "MANAGER_CHANGE_REQUIRES_CONFIRMATION"
 
@@ -341,3 +343,12 @@ async def fetch(
 def approver_of(kind: str, request: dict[str, Any]) -> str | None:
     key = "resolved_approver_manager_id"
     return request.get(key)
+
+
+def today_is(monkeypatch: pytest.MonkeyPatch, day: str) -> None:
+    """Fixes the company's business date, which decides who is on whose team."""
+
+    async def today(self: EmployeeService, company_id: UUID) -> date:
+        return date.fromisoformat(day)
+
+    monkeypatch.setattr(EmployeeService, "_company_today", today)

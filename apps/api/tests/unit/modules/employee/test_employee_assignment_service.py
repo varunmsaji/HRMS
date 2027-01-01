@@ -114,6 +114,7 @@ def _assignment(**overrides: object) -> EmployeeAssignment:
 @pytest.fixture
 def service() -> EmployeeAssignmentService:
     session = MagicMock()
+    session.scalar = AsyncMock(return_value=None)  # own_record.py: the employee has no login
     svc = EmployeeAssignmentService(session)
     svc._repo = AsyncMock()
     svc._employee_repo = AsyncMock()

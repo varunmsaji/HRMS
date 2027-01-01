@@ -198,7 +198,7 @@ from hrms.modules.attendance.statement import StatementService
 from hrms.modules.attendance.summary import AttendanceSummaryService, SummaryFilters
 from hrms.modules.attendance.summary_schemas import AttendanceSummaryRead
 from hrms.modules.identity.schemas import build_meta
-from hrms.modules.organisation.permissions import DASHBOARD_COMPANY_VIEW
+from hrms.modules.organisation.access import chosen_branches, dashboard_branches
 from hrms.shared.if_match import parse_if_match
 from hrms.shared.pagination import (
     DataEnvelope,
@@ -1120,18 +1120,19 @@ async def get_company_attendance_overview(
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session, scope="function")],
-    _dashboard: Annotated[object, Depends(require_permission(DASHBOARD_COMPANY_VIEW))],
+    allowed: Annotated[frozenset[UUID] | None, Depends(dashboard_branches)],
     scope: Annotated[DataScope, Depends(require_permission(ATTENDANCE_VIEW))],
     attendance_date: Annotated[date | None, Query(alias="date")] = None,
     department_id: Annotated[UUID | None, Query()] = None,
     branch_id: Annotated[UUID | None, Query()] = None,
 ) -> DataEnvelope[AttendanceOverviewRead]:
     """Today's (or a past date's) workforce status, grouped from the persisted attendance days
-    the calculation engine already wrote. Needs both the company-dashboard grant and attendance
+    the calculation engine already wrote. Needs both dashboard access and attendance
     view; the headcount is limited to the employees the caller's attendance scope can see."""
     from hrms.modules.employee.service import EmployeeService
     from hrms.modules.organisation.service import OrganisationService
 
+    chosen_branches(allowed, branch_id)  # 404 for a branch the caller's dashboard does not cover
     company = await OrganisationService(session).get_company_profile(tenant.company_id)
     visible_ids = await EmployeeService(session).resolve_visible_employee_ids(
         tenant.company_id, scope, user.employee_id
@@ -1910,7 +1911,7 @@ async def get_regularization_decision_center(
     from hrms.modules.employee.service import EmployeeService
 
     visible = await EmployeeService(session).resolve_visible_employee_ids(
-        tenant.company_id, scope, user.employee_id
+        tenant.company_id, scope, user.employee_id, include_former=True
     )
     data = await build_regularization_decision_center(session, tenant.company_id, visible, tab=tab)
     return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))

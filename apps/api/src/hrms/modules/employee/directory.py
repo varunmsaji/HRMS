@@ -5,11 +5,14 @@ Pure aggregation over rows this module and `organisation` own — nothing is wri
 invented. Visibility is the caller's `DataScope`, resolved by `EmployeeService`; ids outside it are
 simply not returned."""
 
+from datetime import date
 from uuid import UUID
 
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from hrms.modules.employee.placement_sql import placement_join
 
 _NAME_SQL = (
     "coalesce(nullif({a}.display_name, ''), "
@@ -38,10 +41,25 @@ class DirectoryRow(BaseModel):
     shift_name: str | None
 
 
+async def _company_today(session: AsyncSession, company_id: UUID) -> date:
+    return (
+        await session.execute(
+            text(
+                "SELECT (now() AT TIME ZONE coalesce(timezone, 'UTC'))::date"
+                " FROM company WHERE id = :cid"
+            ),
+            {"cid": company_id},
+        )
+    ).scalar_one_or_none() or date.today()
+
+
 async def directory_summary(
     session: AsyncSession, company_id: UUID, visible_ids: frozenset[UUID] | None
 ) -> DirectorySummary:
-    params: dict[str, object] = {"cid": company_id}
+    params: dict[str, object] = {
+        "cid": company_id,
+        "today": await _company_today(session, company_id),
+    }
     scope = ""
     if visible_ids is not None:
         scope = "AND e.id = ANY(:ids)"
@@ -67,9 +85,10 @@ async def directory_summary(
                 f"""
                 SELECT d.name, count(*) AS n
                 FROM employee e
-                JOIN employee_assignment a ON a.employee_id = e.id AND a.effective_to IS NULL
+                {placement_join("e.id")}
                 JOIN department d ON d.id = a.department_id
                 WHERE e.company_id = :cid AND e.deleted_at IS NULL {scope}
+                  AND (a.effective_to IS NULL OR a.effective_to >= :today)
                 GROUP BY d.name ORDER BY n DESC, d.name
                 """
             ),
@@ -104,7 +123,7 @@ async def directory_rows(
                        d.id AS department_id, b.id AS branch_id,
                        {_NAME_SQL.format(a="m")} AS manager_name, s.name AS shift_name
                 FROM employee e
-                LEFT JOIN employee_assignment a ON a.employee_id = e.id AND a.effective_to IS NULL
+                {placement_join("e.id")}
                 LEFT JOIN designation dg ON dg.id = a.designation_id
                 LEFT JOIN department d ON d.id = a.department_id
                 LEFT JOIN branch b ON b.id = a.branch_id
@@ -113,7 +132,11 @@ async def directory_rows(
                 WHERE e.company_id = :cid AND e.deleted_at IS NULL AND e.id = ANY(:ids)
                 """
             ),
-            {"cid": company_id, "ids": employee_ids},
+            {
+                "cid": company_id,
+                "ids": employee_ids,
+                "today": await _company_today(session, company_id),
+            },
         )
     ).all()
     return [

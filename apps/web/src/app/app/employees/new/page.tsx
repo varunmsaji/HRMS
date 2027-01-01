@@ -1,10 +1,12 @@
 "use client";
 
-import { Paperclip, Trash2 } from "lucide-react";
+import { Paperclip, Trash2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { ReferenceListNotice } from "@/components/common/reference-list-notice";
+import { EmptyState } from "@/components/common/empty-state";
 import { ErrorState } from "@/components/common/error-state";
 import { FormField } from "@/components/common/form-field";
 import { PageHeader } from "@/components/common/page-header";
@@ -22,6 +24,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { apiClient } from "@/lib/api/client";
+import { referenceLists } from "@/lib/api/reference-lists";
 import { ApiError, describeApiError, getFieldError } from "@/lib/api/errors";
 import { usePermissions } from "@/lib/auth/use-permissions";
 import type { Branch } from "@/lib/branch/types";
@@ -51,7 +54,6 @@ import {
   type EmployeeDocumentType,
 } from "@/lib/employee/types";
 import type { LegalEntity } from "@/lib/legal-entity/types";
-import { reportedFallback } from "@/lib/observability/report-client-error";
 
 /** Which form section each `POST /employees` field belongs to, for a 422 from the server. */
 const CREATE_FIELD_SECTIONS: Array<[string, NewEmployeeSection, string]> = [
@@ -133,8 +135,9 @@ let documentRowCounter = 0;
 export default function NewEmployeePage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { can } = usePermissions();
-  const canCreate = can(CREATE);
+  const { can, branchRestricted } = usePermissions();
+  // The API refuses this form to anyone limited to their branches; onboarding records the branch.
+  const canCreate = can(CREATE) && !branchRestricted;
   const canSensitive = can(SENSITIVE);
   const canPlace = can(TRANSFER);
   const canPay = can(COMPENSATION);
@@ -144,6 +147,7 @@ export default function NewEmployeePage() {
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
 
+  const [failedLists, setFailedLists] = useState<string[]>([]);
   const [legalEntities, setLegalEntities] = useState<LegalEntity[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -152,13 +156,15 @@ export default function NewEmployeePage() {
   useEffect(() => {
     if (!canCreate) return;
     let cancelled = false;
+    const lists = referenceLists();
     void Promise.all([
-      apiClient.get<LegalEntity[]>("/legal-entities").catch(reportedFallback<LegalEntity[]>([])),
-      apiClient.get<Branch[]>("/branches").catch(reportedFallback<Branch[]>([])),
-      apiClient.get<Department[]>("/departments").catch(reportedFallback<Department[]>([])),
-      apiClient.get<Designation[]>("/designations").catch(reportedFallback<Designation[]>([])),
+      lists.load<LegalEntity>("/legal-entities", "companies"),
+      lists.load<Branch>("/branches", "branches"),
+      lists.load<Department>("/departments", "departments"),
+      lists.load<Designation>("/designations", "designations"),
     ]).then(([entities, branchList, departmentList, designationList]) => {
       if (cancelled) return;
+      setFailedLists(lists.failed);
       const activeEntities = entities.filter((entity) => entity.is_active);
       setLegalEntities(activeEntities);
       setBranches(branchList.filter((item) => item.is_active));
@@ -310,7 +316,20 @@ export default function NewEmployeePage() {
     return (
       <div className="space-y-6">
         <PageHeader title="Add employee" backHref="/app/employees" backLabel="Employees" />
-        <ErrorState message="You do not have permission to add employees." />
+        {branchRestricted ? (
+          <EmptyState
+            icon={UserPlus}
+            title="Add people through onboarding"
+            description="You look after specific branches, so new people are added with an onboarding case for one of them."
+            action={
+              <Button asChild>
+                <Link href="/app/onboarding">Go to onboarding</Link>
+              </Button>
+            }
+          />
+        ) : (
+          <ErrorState message="You do not have permission to add employees." />
+        )}
       </div>
     );
   }
@@ -325,6 +344,8 @@ export default function NewEmployeePage() {
         backHref="/app/employees"
         backLabel="Employees"
       />
+
+      <ReferenceListNotice failed={failedLists} />
 
       <fieldset disabled={saving} className="space-y-6">
         <FormSection

@@ -26,6 +26,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function validateOnboardingCaseForm(
   values: OnboardingCaseFormValues,
+  { branchRequired = false }: { branchRequired?: boolean } = {},
 ): OnboardingCaseFormErrors {
   const errors: OnboardingCaseFormErrors = {};
 
@@ -39,6 +40,9 @@ export function validateOnboardingCaseForm(
   }
   if (!values.proposedJoiningDate) {
     errors.proposedJoiningDate = "Proposed joining date is required.";
+  }
+  if (branchRequired && !values.branchId) {
+    errors.branchId = "Choose one of the branches assigned to you.";
   }
 
   return errors;

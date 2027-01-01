@@ -5,6 +5,7 @@ import {
   ApiError,
   describeApiError,
   describeLifecycleError,
+  describeRefusal,
   errorReference,
   isRetryableError,
   NetworkError,
@@ -108,5 +109,15 @@ describe("support references and retryability", () => {
       false, false, false, false, false, false,
     ]);
     expect(isRetryableError(new Error("x"))).toBe(false);
+  });
+});
+
+describe("describeRefusal", () => {
+  it("says who can change a person's own pay instead of a plain refusal", () => {
+    const own = apiError(403, "OWN_RECORD_CHANGE_NOT_ALLOWED", "Ask another HR administrator.");
+    expect(describeRefusal(own)).toBe("Ask another HR administrator.");
+    expect(describeRefusal(apiError(403, "PERMISSION_DENIED", "Permission X is required"))).toBe(
+      "You don't have permission to do that",
+    );
   });
 });

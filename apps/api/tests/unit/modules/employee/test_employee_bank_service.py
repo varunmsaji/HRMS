@@ -156,6 +156,7 @@ def _create_body(**overrides: object) -> BankCreate:
 @pytest.fixture
 def service() -> EmployeeBankService:
     session = MagicMock()
+    session.scalar = AsyncMock(return_value=None)  # own_record.py: the employee has no login
     svc = EmployeeBankService(session)
     svc._repo = AsyncMock()
     svc._employee_repo = AsyncMock()
@@ -542,7 +543,7 @@ async def test_list_banks_with_self_scope_resolves_and_passes_visible_ids(
         await service.list_banks(company_id, employee_id, scope=scope, caller_employee_id=caller_id)
 
     service._employee_service.resolve_visible_employee_ids.assert_awaited_once_with(
-        company_id, scope, caller_id
+        company_id, scope, caller_id, include_former=True
     )
     kwargs = service._employee_repo.get_employee.call_args.kwargs
     assert kwargs["visible_employee_ids"] == frozenset({caller_id})

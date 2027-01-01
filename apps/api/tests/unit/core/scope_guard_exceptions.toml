@@ -106,11 +106,6 @@ kind = "company_level"
 reason = "Company-level resource or action, not a per-employee record; shipped roles hold it at COMPANY only (asserted against a freshly registered tenant by the integration guard). A grant below COMPANY is unsupported until the handler enforces scope."
 
 [[permission]]
-code = "DASHBOARD.COMPANY.VIEW"
-kind = "company_level"
-reason = "Company-level resource or action, not a per-employee record; shipped roles hold it at COMPANY only (asserted against a freshly registered tenant by the integration guard). A grant below COMPANY is unsupported until the handler enforces scope."
-
-[[permission]]
 code = "PAYROLL.RUN_PROCESS"
 kind = "company_level"
 reason = "Payroll is prepared, processed and approved company-wide (pay runs, structures, statutory rates, bank advice); there is no per-employee payroll scope in the model. Shipped roles hold these at COMPANY only (asserted live). Maker-checker and state-machine rules are tested separately (test_hr_admin_separation.py, test_pay_run.py)."
