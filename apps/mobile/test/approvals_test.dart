@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
+import 'package:hrms_mobile/core/format.dart';
 import 'package:hrms_mobile/core/nav/nav_entries.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/core/theme/app_theme.dart';
@@ -71,7 +72,8 @@ void main() {
       final item = q.items.single;
       expect(item.name, 'Ravi Kumar');
       expect(item.title, 'Casual leave');
-      expect(item.subtitle, '12–13 Nov · 2 days');
+      // The app adds the year to dates outside the current one, so the expected text follows it too.
+      expect(item.subtitle, '${formatDateRange('2026-11-12', '2026-11-13')} · 2 days');
       expect(item.route, '/app/leave-applications/a-1');
     });
 

@@ -110,7 +110,7 @@ class _RegularizationCard extends StatelessWidget {
           code: item.employeeCode,
           lines: [
             where.isEmpty ? '—' : where,
-            'Dispute: ${formatDayDate(item.attendanceDate)}${item.shiftName == null ? '' : ' · Shift: ${item.shiftName}'}',
+            'Dispute: ${formatDayDate(item.attendanceDate, now: now)}${item.shiftName == null ? '' : ' · Shift: ${item.shiftName}'}',
             'Submitted ${relativeTime(item.submittedAt, now: now)}',
           ],
           status: item.isPending ? StatusChip(label: item.stageLabel, tone: Tone.warning) : StatusChip.request(item.status),
