@@ -271,6 +271,19 @@ export function addressInfoToPayload(values: AddressInfoFormValues): Record<stri
 }
 
 const PINCODE_PATTERN = /^[1-9][0-9]{5}$/;
+/** The API's rule for an address in any country (`Pincode` in `employee/schemas.py`). */
+const POSTCODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 -]{1,8}[A-Za-z0-9]$/;
+
+/** A six-digit PIN code is required only when the address is in India; a blank country accepts any
+ * postcode. Same rule as the mobile app. */
+function postcodeError(postcode: string, countryCode: string): string | undefined {
+  const value = postcode.trim();
+  if (!value) return undefined;
+  if (countryCode.trim().toUpperCase() === "IN") {
+    return PINCODE_PATTERN.test(value) ? undefined : "Enter a valid 6-digit PIN code.";
+  }
+  return POSTCODE_PATTERN.test(value) ? undefined : "Enter a valid postcode.";
+}
 
 export function validateAddressInfo(
   values: AddressInfoFormValues,
@@ -279,9 +292,8 @@ export function validateAddressInfo(
   if (values.stateCode && !(values.stateCode.toUpperCase() in INDIA_STATE_CODES)) {
     errors.stateCode = "Select a valid state or union territory.";
   }
-  if (values.pincode.trim() && !PINCODE_PATTERN.test(values.pincode.trim())) {
-    errors.pincode = "Enter a valid 6-digit PIN code.";
-  }
+  const presentPostcodeError = postcodeError(values.pincode, values.countryCode);
+  if (presentPostcodeError) errors.pincode = presentPostcodeError;
   if (!values.permanentSameAsPresent) {
     if (
       values.permanentStateCode &&
@@ -289,9 +301,8 @@ export function validateAddressInfo(
     ) {
       errors.permanentStateCode = "Select a valid state or union territory.";
     }
-    if (values.permanentPincode.trim() && !PINCODE_PATTERN.test(values.permanentPincode.trim())) {
-      errors.permanentPincode = "Enter a valid 6-digit PIN code.";
-    }
+    const permanentPostcodeError = postcodeError(values.permanentPincode, values.permanentCountryCode);
+    if (permanentPostcodeError) errors.permanentPincode = permanentPostcodeError;
   }
   return errors;
 }

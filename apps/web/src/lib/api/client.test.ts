@@ -121,6 +121,40 @@ describe("apiClient", () => {
     window.removeEventListener(SESSION_EXPIRED_EVENT, expiredHandler);
   });
 
+  it.each([
+    ["a server fault", () => Promise.resolve(jsonResponse(null, 503))],
+    ["rate limiting", () => Promise.resolve(jsonResponse(null, 429))],
+    ["a lost connection", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("keeps the session when the refresh fails through %s, and recovers on the next try", async (_name, failRefresh) => {
+    saveSession(SAMPLE_SESSION);
+    const unauthorised = () =>
+      Promise.resolve(
+        jsonResponse({ error: { code: "INVALID_TOKEN", message: "expired", details: [], request_id: "r1" } }, 401),
+      );
+    const fetchMock = vi.fn().mockImplementationOnce(unauthorised).mockImplementationOnce(failRefresh);
+    vi.stubGlobal("fetch", fetchMock);
+    const expiredHandler = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expiredHandler);
+
+    await expect(apiClient.get("/protected")).rejects.toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    expect(loadSession()).toEqual(SAMPLE_SESSION);
+    expect(expiredHandler).not.toHaveBeenCalled();
+
+    fetchMock
+      .mockImplementationOnce(unauthorised)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: { access_token: "access-2", token_type: "Bearer", expires_in_minutes: 15, company_id: "company-1", companies: [] },
+          meta: { request_id: "r2" },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ data: { ok: true }, meta: { request_id: "r3" } }));
+    await expect(apiClient.get("/protected")).resolves.toEqual({ ok: true });
+    expect(loadSession()?.accessToken).toBe("access-2");
+
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expiredHandler);
+  });
+
   it("SEC-06: sends credentials: include so the HttpOnly refresh cookie travels cross-origin", async () => {
     saveSession(SAMPLE_SESSION);
     const fetchMock = vi
