@@ -153,6 +153,7 @@ void main() {
     ('adm', 'team_attendance', '/app/team-attendance'),
     ('adm', 'attendance_calendar', '/app/attendance/calendar'),
     ('adm', 'attendance_insights', '/app/attendance-insights'),
+    ('adm', 'face_enrollment', '/app/attendance/face-enrollment'),
     ('adm', 'geofences', '/app/attendance-geofences'),
     ('adm', 'rosters', '/app/rosters'),
     ('adm', 'shift_board', '/app/rosters/board'),

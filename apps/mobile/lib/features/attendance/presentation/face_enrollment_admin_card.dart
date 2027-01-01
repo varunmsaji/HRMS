@@ -305,14 +305,17 @@ class _FaceEnrollmentAdminCardState extends ConsumerState<FaceEnrollmentAdminCar
         Row(children: [
           const IconBadge(icon: Icons.face_retouching_natural, size: 34),
           const SizedBox(width: 10),
-          Text('Face attendance', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(width: 8),
-          if (!_loading && _loadError == null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(color: badgeColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-              child: Text(badge, style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w600)),
-            ),
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('Face attendance', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              if (!_loading && _loadError == null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: badgeColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                  child: Text(badge, style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w600)),
+                ),
+            ]),
+          ),
         ]),
         const SizedBox(height: 6),
         Text(_loading ? 'Loading…' : (_loadError ?? description), style: TextStyle(color: scheme.onSurfaceVariant)),

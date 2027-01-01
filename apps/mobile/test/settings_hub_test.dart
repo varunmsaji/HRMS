@@ -134,6 +134,14 @@ void main() {
       expect(_t('No matches'), findsOneWidget);
     });
 
+    testWidgets('HR on the employee surface finds Face Enrollment', (tester) async {
+      await _pump(tester, [..._employeeGrants, attendanceFaceEnrollmentManage]);
+      await _search(tester, 'Face Enrollment');
+      expect(_t('Face Enrollment'), findsWidgets);
+      await _search(tester, 'Users');
+      expect(_t('No matches'), findsOneWidget);
+    });
+
     testWidgets('an administrator keeps the original labels', (tester) async {
       await _pump(tester, [dashboardCompanyView, attendanceView, leaveBalanceView, payrollPayslipViewOwn]);
       expect(_t('Attendance Corrections'), findsOneWidget);

@@ -204,14 +204,24 @@ async function rawRequest<T>(path: string, options: RequestOptions): Promise<T> 
   return (payload as DataEnvelope<T>).data;
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
+/** What a refresh attempt says about the session:
+ * - `renewed`: a new access token is saved;
+ * - `rejected`: the server looked at the refresh token and refused it, so the session is over;
+ * - `unknown`: no verdict (no network, timeout, 429, 5xx). The session is kept: signing someone out
+ *   over a brief fault would lose their unsaved work. The mobile app follows the same rule. */
+type RefreshOutcome = "renewed" | "rejected" | "unknown";
 
-async function refreshSession(): Promise<boolean> {
+/** The statuses that are a verdict on the refresh token; any other failure says nothing about it. */
+const REFRESH_REJECTED_STATUSES = new Set([400, 401, 403]);
+
+let refreshInFlight: Promise<RefreshOutcome> | null = null;
+
+async function refreshSession(): Promise<RefreshOutcome> {
   // SEC-06 — no token to read or send here anymore: the refresh token lives only in the
   // HttpOnly `hrms_refresh` cookie, which the browser attaches automatically because of
   // `credentials: "include"`. `loadSession()` is still checked first so a page with no prior
   // session at all doesn't fire a doomed refresh call on every 401.
-  if (!loadSession()) return false;
+  if (!loadSession()) return "rejected";
   try {
     const res = await fetch(`${API_BASE_URL}/v1/auth/token/refresh`, {
       method: "POST",
@@ -223,12 +233,12 @@ async function refreshSession(): Promise<boolean> {
           ? AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
           : undefined,
     });
-    if (!res.ok) return false;
+    if (!res.ok) return REFRESH_REJECTED_STATUSES.has(res.status) ? "rejected" : "unknown";
     const envelope = (await res.json()) as DataEnvelope<TokenResponseData>;
     saveSession(sessionFromTokenResponse(envelope.data));
-    return true;
+    return "renewed";
   } catch {
-    return false;
+    return "unknown";
   }
 }
 
@@ -244,11 +254,11 @@ const REFRESH_LOCK_NAME = "hrms-session-refresh";
  * untouched: replay detection and its revocation are unchanged. Without Web Locks (old browsers,
  * non-secure contexts) this falls back to the previous per-tab behaviour.
  */
-async function refreshAcrossTabs(staleAccessToken: string | undefined): Promise<boolean> {
-  const renewIfStale = async (): Promise<boolean> => {
+async function refreshAcrossTabs(staleAccessToken: string | undefined): Promise<RefreshOutcome> {
+  const renewIfStale = async (): Promise<RefreshOutcome> => {
     const current = loadSession();
     if (current && staleAccessToken !== undefined && current.accessToken !== staleAccessToken) {
-      return true; // another tab already renewed the shared session
+      return "renewed"; // another tab already renewed the shared session
     }
     return refreshSession();
   };
@@ -258,7 +268,7 @@ async function refreshAcrossTabs(staleAccessToken: string | undefined): Promise<
 }
 
 /** Ensures concurrent 401s during one page trigger a single refresh call, not one per request. */
-function refreshOnce(staleAccessToken: string | undefined): Promise<boolean> {
+function refreshOnce(staleAccessToken: string | undefined): Promise<RefreshOutcome> {
   if (!refreshInFlight) {
     refreshInFlight = refreshAcrossTabs(staleAccessToken).finally(() => {
       refreshInFlight = null;
@@ -281,9 +291,14 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}): Promis
       loadSession() !== null;
 
     if (shouldAttemptRefresh) {
-      const refreshed = await refreshOnce(staleAccessToken);
-      if (refreshed) {
+      const outcome = await refreshOnce(staleAccessToken);
+      if (outcome === "renewed") {
         return rawRequest<T>(path, options);
+      }
+      if (outcome === "unknown") {
+        // Not the original 401: its "token expired" wording would read as being signed out. The
+        // server refused this request before acting on it, so trying again is safe.
+        throw new NetworkError({ requestId: error.requestId });
       }
       clearSession();
       notifySessionExpired();

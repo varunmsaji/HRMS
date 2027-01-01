@@ -49,25 +49,45 @@ class AppNotification {
 
 /// The server only stores app-relative paths; refuse anything else before navigating. Mobile
 /// additionally restricts to the app's own `/app/...` routes.
-String? safeNotificationPath(String? url) {
+///
+/// [type] is the notification's type, for the few whose web path means a different screen here.
+/// [canSeeTeam] says whether the user may open Team Attendance. A reporting manager may not, so a team
+/// alert then has no screen to open (null) and its own text is all there is to show.
+String? safeNotificationPath(String? url, {String? type, bool canSeeTeam = false}) {
   if (url == null || !url.startsWith('/app/') || url.startsWith('//') || url.contains('://')) return null;
+  if (url == '/app/attendance' && _teamAttendanceTypes.contains(type)) return canSeeTeam ? teamAttendancePath : null;
   return mobileRouteFor(url);
 }
 
 /// Web paths whose screen lives at a different path in this app.
 const _mobileAliases = {'/app/rosters/schedule': '/app/shift-swaps'};
 
+const teamAttendancePath = '/app/team-attendance';
+
+/// Alerts to a manager about their team. Web's `/app/attendance` shows the team to a manager; here it
+/// is the person's own attendance, so these open Team Attendance. Other notifications with that path
+/// (a face enrollment decision) are about the person's own attendance and keep it.
+const _teamAttendanceTypes = {'AUTOMATION_MISSING_PUNCH', 'AUTOMATION_ABSENCE_PATTERN'};
+
+final _employeePath = RegExp(r'^(/app/employees/[A-Za-z0-9-]+)(\?.*)?$');
+final _faceReviewPath = RegExp(r'^/app/employees/[^/?]+\?tab=attendance$');
+
 /// A notification's `action_url` is the web path; this maps it onto a route this app has. Item
 /// paths (`/app/leave-applications/<id>`, `/app/regularizations/<id>`, `/app/overtime/<id>`,
 /// `/app/onboarding/<id>`, `/app/me/payslips/<run id>`) have the same route here, so they open the
 /// item itself (MOB-UX-003).
 ///
-/// The app has an employee list (`/app/employees`) but no employee-detail screen, so a path under
-/// it (the probation-ending reminder sends `/app/employees/<id>`) opens the list instead of a
-/// route that does not exist.
+/// HR's "face photos are waiting" alert sends `/app/employees/<id>?tab=attendance`, where the web
+/// shows the photos. Here they are reviewed from the face enrollment list, so it opens that.
+///
+/// `/app/employees/<id>` (the probation-ending reminder) opens that employee. Anything deeper has no
+/// screen here, so it opens the list instead of a route that does not exist.
 String mobileRouteFor(String path) {
   final alias = _mobileAliases[path];
   if (alias != null) return alias;
+  if (_faceReviewPath.hasMatch(path)) return '/app/attendance/face-enrollment';
+  final employee = _employeePath.firstMatch(path);
+  if (employee != null) return employee.group(1)!;
   if (path.startsWith('/app/employees/')) return '/app/employees';
   return path;
 }

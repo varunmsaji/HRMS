@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hrms_mobile/core/auth/permissions.dart';
 import 'package:hrms_mobile/core/widgets/ui.dart';
 import 'package:hrms_mobile/core/api/envelope.dart';
 import 'support/fake_auth.dart';
@@ -106,13 +107,15 @@ class _AttRepo implements AttendanceRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Widget _app(_Repo repo, {_AttRepo? att, Widget? home}) {
+Widget _app(_Repo repo, {_AttRepo? att, Widget? home, List<String> permissions = const []}) {
   final router = GoRouter(routes: [
     GoRoute(path: '/', builder: (c, s) => home ?? const NotificationsScreen()),
     GoRoute(path: '/app/attendance/face-setup', builder: (c, s) => const FaceSetupScreen()),
+    GoRoute(path: '/app/team-attendance', builder: (c, s) => const Text('team attendance')),
   ]);
   return ProviderScope(
     overrides: [
+      fakeAuth(permissions),
       notificationRepositoryProvider.overrideWithValue(repo),
       unreadCountProvider.overrideWith((ref) => UnreadCountNotifier(repo, signedIn: true)),
       if (att != null) attendanceRepositoryProvider.overrideWithValue(att),
@@ -142,9 +145,25 @@ void main() {
     expect(safeNotificationPath('/app/overtime-policies/abc'), '/app/overtime-policies/abc');
   });
 
-  test('an employee path has no detail screen here, so it opens the employee list', () {
+  test('the face photos alert opens the face enrollment list', () {
+    expect(safeNotificationPath('/app/employees/3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44?tab=attendance'), '/app/attendance/face-enrollment');
+    expect(safeNotificationPath('/app/employees/abc?tab=documents'), '/app/employees/abc');
+  });
+
+  test('a team alert opens Team Attendance, and never the manager\'s own attendance', () {
+    for (final type in ['AUTOMATION_MISSING_PUNCH', 'AUTOMATION_ABSENCE_PATTERN']) {
+      expect(safeNotificationPath('/app/attendance', type: type, canSeeTeam: true), '/app/team-attendance');
+      expect(safeNotificationPath('/app/attendance', type: type), isNull);
+    }
+    // The employee's own missing-punch alert, and a face decision, are about the person themselves.
+    expect(safeNotificationPath('/app/regularizations', type: 'AUTOMATION_MISSING_PUNCH'), '/app/regularizations');
+    expect(safeNotificationPath('/app/attendance', type: 'FACE_PROFILE_DECIDED', canSeeTeam: true), '/app/attendance');
+    expect(PushTap.fromData({'action_url': '/app/attendance', 'type': 'AUTOMATION_MISSING_PUNCH'}).type, 'AUTOMATION_MISSING_PUNCH');
+  });
+
+  test('an employee path opens that employee; anything deeper opens the list', () {
     // The probation-ending reminder links to /app/employees/<id>.
-    expect(safeNotificationPath('/app/employees/3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44'), '/app/employees');
+    expect(safeNotificationPath('/app/employees/3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44'), '/app/employees/3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44');
     expect(safeNotificationPath('/app/employees/'), '/app/employees');
     expect(safeNotificationPath('/app/employees/abc/edit'), '/app/employees');
     expect(safeNotificationPath('/app/employees/../../etc'), '/app/employees');
@@ -156,7 +175,22 @@ void main() {
     expect(safeNotificationPath(''), isNull);
   });
 
-  testWidgets('tapping the probation-ending notification (in-app or Android push) lands on the list', (tester) async {
+  for (final (who, permissions, opens) in [('who may see the team opens it', const [employeeViewAll], true), ('who may not stays on the list', const <String>[], false)]) {
+    testWidgets('a team alert tapped by a manager $who', (tester) async {
+      final repo = _Repo(items: [
+        {..._json(title: 'Missing punches on your team', url: '/app/attendance'), 'type': 'AUTOMATION_MISSING_PUNCH'},
+      ]);
+      await tester.pumpWidget(_app(repo, permissions: permissions));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Missing punches on your team'));
+      await tester.pumpAndSettle();
+      expect(repo.read, ['n1']);
+      expect(find.text('team attendance'), opens ? findsOneWidget : findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('tapping the probation-ending notification (in-app or Android push) opens that employee', (tester) async {
     // A tap from the system tray arrives as FCM data, exactly as the server builds it.
     final tap = PushTap.fromData({
       'notification_id': 'n1',
@@ -167,14 +201,14 @@ void main() {
       initialLocation: '/app/home',
       routes: [
         GoRoute(path: '/app/home', builder: (c, s) => const Text('home')),
-        GoRoute(path: '/app/employees', builder: (c, s) => const Text('employee list')),
+        GoRoute(path: '/app/employees/:id', builder: (c, s) => Text('employee ${s.pathParameters['id']}')),
         GoRoute(path: '/app/notifications', builder: (c, s) => const Text('notifications')),
       ],
     );
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     router.push(safeNotificationPath(tap.actionUrl) ?? '/app/notifications');
     await tester.pumpAndSettle();
-    expect(find.text('employee list'), findsOneWidget);
+    expect(find.text('employee 3f2a9c1e-0b7d-4c55-9a1e-2d6f8b7a1c44'), findsOneWidget);
 
     // Unavailable or unusable destinations fall back to the notifications list, never an error.
     for (final url in [null, '', 'javascript:alert(1)', 'https://evil.example/app/employees/1']) {

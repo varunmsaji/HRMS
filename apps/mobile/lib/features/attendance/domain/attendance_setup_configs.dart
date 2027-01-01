@@ -154,13 +154,8 @@ FormSpec _shiftRules() {
   FieldSpec f(String key, {String? showWhen, bool? required}) => adjusted(all[key]!, showWhen: showWhen, required: required);
   return FormSpec(name: 'shift_setup', label: 'Shift', fields: [
     f('shift_type', required: true),
-    f('start_time', showWhen: 'shift_type=FIXED', required: true),
-    f('end_time', showWhen: 'shift_type=FIXED', required: true),
-    f('window_start', showWhen: 'shift_type=FLEXIBLE', required: true),
-    f('window_end', showWhen: 'shift_type=FLEXIBLE', required: true),
-    f('required_minutes', showWhen: 'shift_type=FLEXIBLE', required: true),
-    f('core_start', showWhen: 'shift_type=FLEXIBLE'),
-    f('core_end', showWhen: 'shift_type=FLEXIBLE'),
+    f('start_time', required: true),
+    f('end_time', required: true),
     f('is_night_shift'),
     f('is_ot_eligible'),
     f('breaks'),
@@ -176,8 +171,9 @@ final shiftSetup = PolicySetupConfig(
   title: 'New shift',
   path: '/shifts',
   rules: _shiftRules(),
-  everydayKeys: const ['shift_type', 'start_time', 'end_time', 'window_start', 'window_end', 'required_minutes', 'core_start', 'core_end', 'is_night_shift', 'is_ot_eligible', 'breaks'],
+  everydayKeys: const ['shift_type', 'start_time', 'end_time', 'is_night_shift', 'is_ot_eligible', 'breaks'],
   base: const {
+    'shift_type': 'FIXED',
     'timezone': 'Asia/Kolkata',
     'is_night_shift': false,
     'is_ot_eligible': false,
@@ -190,13 +186,6 @@ final shiftSetup = PolicySetupConfig(
     SetupTemplate(key: 'morning', label: 'Morning (6 to 2)', description: 'A fixed shift from 06:00 to 14:00.', defaultName: 'Morning shift', values: _fixed('06:00', '14:00')),
     SetupTemplate(key: 'evening', label: 'Evening (2 to 10)', description: 'A fixed shift from 14:00 to 22:00.', defaultName: 'Evening shift', values: _fixed('14:00', '22:00')),
     SetupTemplate(key: 'night', label: 'Night (10 to 6)', description: 'A fixed shift from 22:00 to 06:00 the next morning, marked as a night shift.', defaultName: 'Night shift', values: _fixed('22:00', '06:00', night: true)),
-    const SetupTemplate(
-      key: 'flexible',
-      label: 'Flexible hours',
-      description: 'Arrive any time between 08:00 and 11:00 and work 8 hours.',
-      defaultName: 'Flexible shift',
-      values: {'shift_type': 'FLEXIBLE', 'window_start': '08:00', 'window_end': '11:00', 'required_minutes': 480},
-    ),
     const SetupTemplate(key: 'blank', label: 'Start from scratch', description: 'Set the schedule yourself.', defaultName: ''),
   ],
 );

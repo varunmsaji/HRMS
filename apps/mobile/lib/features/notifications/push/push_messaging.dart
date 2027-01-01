@@ -8,12 +8,15 @@ import '../../../core/diagnostics/app_diagnostics.dart';
 
 /// A push the user tapped (from the system tray, with the app in the background or closed).
 class PushTap {
-  const PushTap({this.notificationId, this.actionUrl});
+  const PushTap({this.notificationId, this.actionUrl, this.type});
   final String? notificationId;
 
   /// The web-style path the server put in the notification (`/app/leave-applications/<id>`).
   /// Always run it through `safeNotificationPath` before navigating.
   final String? actionUrl;
+
+  /// The notification's type, which decides the screen for a few paths.
+  final String? type;
 
   static PushTap fromData(Map<String, dynamic> data) {
     String? clean(Object? v) {
@@ -21,7 +24,7 @@ class PushTap {
       return s == null || s.isEmpty ? null : s;
     }
 
-    return PushTap(notificationId: clean(data['notification_id']), actionUrl: clean(data['action_url']));
+    return PushTap(notificationId: clean(data['notification_id']), actionUrl: clean(data['action_url']), type: clean(data['type']));
   }
 }
 

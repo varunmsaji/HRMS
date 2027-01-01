@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/nav/nav_entries.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../auth/state/auth_state.dart';
 import '../data/notification_repository.dart';
@@ -65,7 +66,7 @@ class _NotificationPopupHostState extends ConsumerState<NotificationPopupHost> w
     _pendingTap = null;
     final id = tap.notificationId;
     if (id != null) unawaited(ref.read(notificationRepositoryProvider).markRead(id).catchError((Object e, StackTrace s) { AppDiagnostics.instance.recordHandled(e, s); }));
-    widget.router.push(safeNotificationPath(tap.actionUrl) ?? _notificationsPath);
+    widget.router.push(safeNotificationPath(tap.actionUrl, type: tap.type, canSeeTeam: menuAllows(teamAttendancePath, ref.read(authControllerProvider).user?.permissions ?? const [])) ?? _notificationsPath);
     _check();
   }
 
@@ -117,7 +118,7 @@ class _NotificationPopupHostState extends ConsumerState<NotificationPopupHost> w
       widget.router.push(_notificationsPath);
       return;
     }
-    final path = safeNotificationPath(n.actionUrl) ?? _notificationsPath;
+    final path = safeNotificationPath(n.actionUrl, type: n.type, canSeeTeam: menuAllows(teamAttendancePath, ref.read(authControllerProvider).user?.permissions ?? const [])) ?? _notificationsPath;
     unawaited(controller.markRead(n));
     widget.router.push(path);
   }

@@ -155,7 +155,10 @@ class _SpecFormState extends State<SpecForm> {
   Widget _dropdown(FieldSpec f, List<Choice> options, String? error) {
     final current = (widget.values[f.key] ?? '').toString();
     final items = [...options];
-    if (current.isNotEmpty && !items.any((o) => o.value == current)) items.add((value: current, label: current));
+    if (current.isNotEmpty && !items.any((o) => o.value == current)) {
+      // No longer offered, but still this record's value: shown in words like the offered ones.
+      items.add((value: current, label: f.kind == FieldKind.select ? f.optionLabels[current] ?? prettyEnum(current) : current));
+    }
     if (items.length > kSearchableChoiceThreshold) {
       return AuthFormField(
         label: f.label,
