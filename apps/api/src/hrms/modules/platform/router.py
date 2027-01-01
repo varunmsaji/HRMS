@@ -229,14 +229,18 @@ async def unlock_admin(
 
 @router.get("/audit-log")
 async def audit_log(
-    _p: Principal,
+    principal: Principal,
     service: Service,
     page: Annotated[PageParams, Depends(pagination_params)],
     company_id: UUID | None = None,
     action: Annotated[str | None, Query(max_length=60)] = None,
 ) -> ListEnvelope[PlatformAuditEntry]:
     items, total = await service.list_audit(
-        company_id=company_id, action=action, limit=page.limit, offset=page.offset
+        company_id=company_id,
+        action=action,
+        limit=page.limit,
+        offset=page.offset,
+        include_restricted=principal.role == "SUPER_ADMIN",
     )
     return ListEnvelope(
         data=items,

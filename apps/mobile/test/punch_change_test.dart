@@ -7,6 +7,7 @@ import 'package:hrms_mobile/core/api/api_client.dart';
 import 'package:hrms_mobile/core/api/api_error.dart';
 import 'package:hrms_mobile/core/api/envelope.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
+import 'package:hrms_mobile/core/format.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/core/theme/app_theme.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
@@ -243,7 +244,8 @@ void main() {
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(find.text('Record punch'), findsOneWidget);
-      expect(find.textContaining('1 Oct · 18:00'), findsOneWidget);
+      // The app adds the year to dates outside the current one, so the expected text follows it too.
+      expect(find.textContaining('${formatDayDate('2026-10-01')} · 18:00'), findsOneWidget);
       expect(find.text('Out'), findsOneWidget);
     });
     testWidgets('not on your own day', (tester) async {

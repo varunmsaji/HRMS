@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hrms_mobile/core/auth/permissions.dart';
+import 'package:hrms_mobile/core/format.dart';
 import 'package:hrms_mobile/core/providers.dart';
 import 'package:hrms_mobile/features/attendance/data/attendance_repository.dart';
 import 'package:hrms_mobile/features/attendance/domain/attendance_insights.dart';
@@ -126,7 +127,8 @@ void main() {
       expect(find.text('Out'), findsOneWidget); // the direction, already set
       // The time starts at the shift's own end (12:30Z = 6:00 pm IST on the day), not "now".
       final fields = tester.widgetList<EditableText>(find.byType(EditableText)).map((t) => t.controller.text);
-      expect(fields, contains('Fri, 13 Nov · 18:00'));
+      // The app adds the year to dates outside the current one, so the expected text follows it too.
+      expect(fields, contains('${formatDayDate('2026-11-13')} · 18:00'));
     });
 
     testWidgets("offers the employee's own correction request first instead of a second fix", (tester) async {

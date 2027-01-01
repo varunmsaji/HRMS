@@ -15,6 +15,7 @@ import {
   type CompanyStatus,
   type PlanItem,
 } from "@/lib/platform/api";
+import { auditChanges } from "@/lib/platform/audit";
 import { trialEnded } from "@/lib/platform/trial";
 
 import { ACTION_COPY, ActionDialog, type DialogAction } from "../../action-dialog";
@@ -191,7 +192,7 @@ export default function CompanyDetailPage() {
             <ul className="text-sm">
               {history.map((e) => (
                 <li key={e.id} className="flex flex-wrap justify-between gap-2 border-t border-border px-4 py-2 first:border-t-0">
-                  <span><span className="font-medium">{e.actor_username ?? "system"}</span> · {e.action.replaceAll("_", " ").toLowerCase()}{e.before_status && e.after_status ? ` (${e.before_status} → ${e.after_status})` : ""}{e.reason ? ` — ${e.reason}` : ""}</span>
+                  <span><span className="font-medium">{e.actor_username ?? "system"}</span> · {e.action.replaceAll("_", " ").toLowerCase()}{auditChanges(e).length > 0 ? ` (${auditChanges(e).join("; ")})` : ""}{e.reason ? ` — ${e.reason}` : ""}</span>
                   <span className="text-foreground-muted">{new Date(e.created_at).toLocaleString()}</span>
                 </li>
               ))}
