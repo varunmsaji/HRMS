@@ -487,6 +487,7 @@ class OrganisationService:
         # rationale as `calendar_permission_rows` above; a local import avoids a module-top-level
         # organisation -> attendance dependency (mirrors `_validate_policy_reference`).
         from hrms.modules.attendance.permissions import (
+            ATTENDANCE_FACE_ENROLLMENT_MANAGE,
             ATTENDANCE_OVERTIME_APPROVE,
             ATTENDANCE_PERMISSIONS,
             ATTENDANCE_PUNCH,
@@ -704,6 +705,8 @@ class OrganisationService:
             attendance_permission_by_code[ATTENDANCE_REGULARIZATION_REQUEST_ON_BEHALF],
             # HR decides which approved sites their employees may punch at.
             attendance_permission_by_code[ATTENDANCE_WORKPLACE_ASSIGN],
+            # HR checks and approves employees' face photos, and is told when some are waiting.
+            attendance_permission_by_code[ATTENDANCE_FACE_ENROLLMENT_MANAGE],
             leave_permission_by_code[LEAVE_APPLICATION_APPROVE],
             leave_permission_by_code[LEAVE_APPLICATION_CANCEL_APPROVED],
             # Decision 12 - normal company-level Leave administration: see every application and

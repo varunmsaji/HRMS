@@ -33,7 +33,9 @@ _MIGRATION = (
 )
 _PUNCH_MIGRATION = _MIGRATION.with_name("20261223090000_hr_admin_punch_on_behalf.py")
 _WORKPLACE_MIGRATION = _MIGRATION.with_name("20261225090000_workplace_assign_permission.py")
+_FACE_MIGRATION = _MIGRATION.with_name("20270101090000_hr_admin_face_enrollment_grant.py")
 WORKPLACE_ASSIGN = "ATTENDANCE.WORKPLACE_ASSIGN"
+FACE_MANAGE = "ATTENDANCE.FACE_ENROLLMENT_MANAGE"
 PUNCH_GRANTS = {"ATTENDANCE.PUNCH_ON_BEHALF", "ATTENDANCE.REGULARIZATION_REQUEST_ON_BEHALF"}
 NEW_GRANTS = {
     "ATTENDANCE.VIEW",
@@ -240,6 +242,63 @@ async def test_workplace_assign_grants_for_new_and_existing_tenants(
     finally:
         await _run("upgrade", _WORKPLACE_MIGRATION)
         await teardown(tenant)
+
+
+async def _set_hr_face_grant(company_id: UUID, data_scope: str | None) -> None:
+    """Replace this company's HR_ADMIN face grant; `None` leaves the role without one."""
+    async with get_session_factory()() as session:
+        await set_rls_company_id(session, str(company_id))
+        params = {"c": str(company_id), "code": FACE_MANAGE}
+        await session.execute(
+            text(
+                "DELETE FROM role_permission rp USING role r, permission p "
+                "WHERE rp.role_id = r.id AND rp.permission_id = p.id AND r.company_id = :c "
+                "AND r.code = 'HR_ADMIN' AND p.code = :code"
+            ),
+            params,
+        )
+        if data_scope is not None:
+            await session.execute(
+                text(
+                    "INSERT INTO role_permission (role_id, permission_id, data_scope) "
+                    "SELECT r.id, p.id, :scope FROM role r, permission p "
+                    "WHERE r.company_id = :c AND r.code = 'HR_ADMIN' AND p.code = :code"
+                ),
+                {**params, "scope": data_scope},
+            )
+        await session.commit()
+
+
+async def test_face_enrollment_grant_backfill_for_existing_tenants(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """A company registered while HR_ADMIN was missing the code gets it; a company that already
+    had it keeps its own scope; a downgrade takes the code from neither."""
+    missing, missing_id = await _new_tenant(client)
+    custom, custom_id = await _new_tenant(client)
+    other_roles = ("COMPANY_ADMIN", "REPORTING_MANAGER", "BRANCH_MANAGER", "EMPLOYEE")
+    try:
+        hr = await _role_grants(missing_id, "HR_ADMIN")
+        others = {r: await _role_grants(missing_id, r) for r in other_roles}
+        await _set_hr_face_grant(missing_id, None)
+        await _set_hr_face_grant(custom_id, "BRANCH")
+        assert FACE_MANAGE not in await _role_grants(missing_id, "HR_ADMIN")
+
+        await _run("upgrade", _FACE_MIGRATION)
+        await _run("upgrade", _FACE_MIGRATION)  # idempotent
+        # exactly what a new company gets: the code at COMPANY scope and nothing else
+        assert hr[FACE_MANAGE] == "COMPANY"
+        assert await _role_grants(missing_id, "HR_ADMIN") == hr
+        assert (await _role_grants(custom_id, "HR_ADMIN"))[FACE_MANAGE] == "BRANCH"
+        assert {r: await _role_grants(missing_id, r) for r in other_roles} == others
+
+        await _run("downgrade", _FACE_MIGRATION)
+        assert await _role_grants(missing_id, "HR_ADMIN") == hr
+        assert (await _role_grants(custom_id, "HR_ADMIN"))[FACE_MANAGE] == "BRANCH"
+        assert {r: await _role_grants(missing_id, r) for r in other_roles} == others
+    finally:
+        await teardown(custom)
+        await teardown(missing)
 
 
 async def test_hr_admin_runtime_access_and_limits(

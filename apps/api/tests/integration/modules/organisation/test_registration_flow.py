@@ -647,6 +647,28 @@ async def _role_grants(company_id: UUID, role_code: str) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
+async def test_registration_lets_hr_admin_approve_face_enrollment(
+    client: AsyncClient, seeded_plan_catalogue: None
+) -> None:
+    """HR approves face photos and receives the approval alerts, so a new company's `HR_ADMIN`
+    must hold the code both depend on. Managers and employees must not."""
+    code = "ATTENDANCE.FACE_ENROLLMENT_MANAGE"
+    response, company_id, user_id = await _register(client)
+    try:
+        assert response.status_code == 201, response.text
+        roles = ("COMPANY_ADMIN", "HR_ADMIN", "REPORTING_MANAGER", "BRANCH_MANAGER", "EMPLOYEE")
+        assert {r: (await _role_grants(company_id, r)).get(code) for r in roles} == {
+            "COMPANY_ADMIN": "COMPANY",
+            "HR_ADMIN": "COMPANY",
+            "REPORTING_MANAGER": None,
+            "BRANCH_MANAGER": None,
+            "EMPLOYEE": None,
+        }
+    finally:
+        await _cleanup(company_id=company_id, user_id=user_id)
+
+
+@pytest.mark.asyncio
 async def test_registration_seeds_branch_manager_role(
     client: AsyncClient, seeded_plan_catalogue: None
 ) -> None:
