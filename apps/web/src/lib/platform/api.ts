@@ -148,12 +148,28 @@ export interface FaceComparisonQuery {
   shadow_provider: string;
 }
 
+/** What an action changed. A null field was not part of it. */
+export interface AuditDetails {
+  plan: { before: string | null; after: string | null } | null;
+  /** A null side is the plan's own limit. */
+  seat_limit: { before: number | null; after: number | null } | null;
+  /** `before` is null when there was none, and on entries from before the old date was recorded. */
+  trial_ends_at: { before: string | null; after: string } | null;
+  /** Null for a plain admin, like the two below. */
+  admin_username: string | null;
+  admin_role: string | null;
+  email_kind: string | null;
+}
+
 export interface AuditEntry {
   id: string;
   created_at: string;
   actor_username: string | null;
   action: string;
   company_id: string | null;
+  /** Absent on an older API, like `details`. */
+  company_name?: string | null;
+  details?: AuditDetails | null;
   reason: string | null;
   before_status: string | null;
   after_status: string | null;

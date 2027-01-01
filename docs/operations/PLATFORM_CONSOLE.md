@@ -91,7 +91,10 @@ Migration `20261019090000` adds the statuses/columns and the `platform_admin`, `
 
 Every platform action writes `platform_audit_log` (actor, action, company, reason, before/after
 status, IP, request id). It is append-only: a trigger rejects UPDATE/DELETE for every role, and the
-runtime role has no UPDATE/DELETE/TRUNCATE grant. The company's own `audit_log` also gets a
+runtime role has no UPDATE/DELETE/TRUNCATE grant. The Audit log page and a company's history show what
+changed: the old and new plan, seat limit and trial end (entries written by older versions have only
+the new trial end). The affected platform admin and the type of a resent email are sent to a super admin
+only. The company's own `audit_log` also gets a
 `COMPANY_STATUS_CHANGED_BY_PLATFORM` row. Logs: `security.platform.*` events. Company admins get a
 best-effort email on approve/reject/activate/suspend/reactivate/terminate (a failed email never undoes the change).
 

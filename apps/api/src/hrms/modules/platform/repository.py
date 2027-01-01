@@ -279,6 +279,19 @@ class PlatformRepository:
         )
         return list(rows), int(total)
 
+    async def company_names(self, session: AsyncSession, ids: set[UUID]) -> dict[UUID, str]:
+        if not ids:
+            return {}
+        rows = await session.execute(select(Company.id, Company.name).where(Company.id.in_(ids)))
+        return {row.id: row.name for row in rows}
+
+    async def plan_names(self, session: AsyncSession, codes: set[str]) -> dict[str, str]:
+        """Withdrawn plans included: history still names them."""
+        if not codes:
+            return {}
+        rows = await session.execute(select(Plan.code, Plan.name).where(Plan.code.in_(codes)))
+        return {row.code: row.name for row in rows}
+
     # ---- dashboard extras ----------------------------------------------------------------
     async def registrations_per_day(
         self, session: AsyncSession, since: datetime

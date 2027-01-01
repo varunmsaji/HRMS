@@ -129,15 +129,47 @@ class DashboardData(BaseModel):
     recent_activity: list["PlatformAuditEntry"]
 
 
+class AuditTextChange(BaseModel):
+    before: str | None
+    after: str | None
+
+
+class AuditNumberChange(BaseModel):
+    """Null is the plan's own limit (no override)."""
+
+    before: int | None
+    after: int | None
+
+
+class AuditDateChange(BaseModel):
+    #: Null when there was none, and on entries from before the old date was recorded.
+    before: datetime | None
+    after: datetime
+
+
+class AuditDetails(BaseModel):
+    """What an action changed. A null field was not part of it."""
+
+    plan: AuditTextChange | None = None
+    seat_limit: AuditNumberChange | None = None
+    trial_ends_at: AuditDateChange | None = None
+    #: The three below are sent to a super admin only.
+    admin_username: str | None = None
+    admin_role: str | None = None
+    email_kind: str | None = None
+
+
 class PlatformAuditEntry(BaseModel):
     id: UUID
     created_at: datetime
     actor_username: str | None
     action: str
     company_id: UUID | None
+    company_name: str | None = None
     reason: str | None
     before_status: str | None
     after_status: str | None
+    details: AuditDetails | None = None
     request_id: str | None
 
 

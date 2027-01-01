@@ -28,6 +28,7 @@ from hrms.core.observability.security_events import security_event
 from hrms.core.tenancy.context import TenantContext, current_request_id, tenant_scope
 from hrms.modules.onboarding.email_sender import get_email_sender, log_email_failure
 from hrms.modules.organisation.service import TRIAL_PERIOD_DAYS
+from hrms.modules.platform.audit_details import plan_codes, read_details
 from hrms.modules.platform.email_log_service import count_unresolved
 from hrms.modules.platform.email_templates import build_status_email
 from hrms.modules.platform.exceptions import (
@@ -273,10 +274,23 @@ class PlatformService:
         )
 
     async def list_audit(
-        self, *, company_id: UUID | None, action: str | None, limit: int, offset: int
+        self,
+        *,
+        company_id: UUID | None,
+        action: str | None,
+        limit: int,
+        offset: int,
+        include_restricted: bool = False,
     ) -> tuple[list[PlatformAuditEntry], int]:
+        """`include_restricted`: also name other platform admins and emails (super admin only)."""
         rows, total = await self._repo.list_audit(
             self._session, company_id=company_id, action=action, limit=limit, offset=offset
+        )
+        companies = await self._repo.company_names(
+            self._session, {r.company_id for r in rows if r.company_id}
+        )
+        plans = await self._repo.plan_names(
+            self._session, {code for r in rows for code in plan_codes(r.details)}
         )
         return [
             PlatformAuditEntry(
@@ -285,9 +299,13 @@ class PlatformService:
                 actor_username=r.actor_username,
                 action=r.action,
                 company_id=r.company_id,
+                company_name=companies.get(r.company_id) if r.company_id else None,
                 reason=r.reason,
                 before_status=r.before_status,
                 after_status=r.after_status,
+                details=read_details(
+                    r.details, plan_names=plans, include_restricted=include_restricted
+                ),
                 request_id=r.request_id,
             )
             for r in rows
@@ -424,7 +442,10 @@ class PlatformService:
         if patch.extend_trial_days is not None:
             base = max(sub.trial_ends_at or now, now)
             new_end = base + timedelta(days=patch.extend_trial_days)
-            changes["trial_ends_at"] = new_end.isoformat()
+            changes["trial_ends_at"] = {
+                "from": sub.trial_ends_at.isoformat() if sub.trial_ends_at else None,
+                "to": new_end.isoformat(),
+            }
             sub.trial_ends_at = new_end
             if company.status == "TRIAL":
                 company.trial_ends_at = new_end

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/common/page-header";
@@ -19,6 +20,7 @@ import {
 import type { PaginationMeta } from "@/lib/api/types";
 import { describeApiError } from "@/lib/api/errors";
 import { platformApi, type AuditEntry } from "@/lib/platform/api";
+import { auditChanges } from "@/lib/platform/audit";
 
 const ACTIONS = [
   "COMPANY_APPROVED",
@@ -38,6 +40,12 @@ const ACTIONS = [
   "PLATFORM_LOGIN",
   "PLATFORM_LOGOUT",
 ];
+
+function AuditChanges({ entry }: { entry: AuditEntry }) {
+  const lines = auditChanges(entry);
+  if (lines.length === 0) return "—";
+  return lines.map((line) => <div key={line}>{line}</div>);
+}
 
 export default function PlatformAuditPage() {
   const [items, setItems] = useState<AuditEntry[]>([]);
@@ -92,6 +100,7 @@ export default function PlatformAuditPage() {
               <TableHead>When</TableHead>
               <TableHead>Who</TableHead>
               <TableHead>Action</TableHead>
+              <TableHead>Company</TableHead>
               <TableHead>Change</TableHead>
               <TableHead>Reason</TableHead>
             </TableRow>
@@ -110,10 +119,20 @@ export default function PlatformAuditPage() {
                     {e.action}
                   </Badge>
                 </TableCell>
+                <TableCell>
+                  {e.company_id && e.company_name ? (
+                    <Link
+                      href={`/platform/companies/${e.company_id}`}
+                      className="text-primary hover:underline"
+                    >
+                      {e.company_name}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                </TableCell>
                 <TableCell className="text-xs text-foreground-secondary">
-                  {e.before_status && e.after_status
-                    ? `${e.before_status} → ${e.after_status}`
-                    : "—"}
+                  <AuditChanges entry={e} />
                 </TableCell>
                 <TableCell className="text-foreground-secondary">{e.reason ?? "—"}</TableCell>
               </TableRow>
