@@ -19,6 +19,7 @@ import { NomineeInfoStep } from "@/components/onboarding/wizard/nominee-info-ste
 import { PersonalInfoStep } from "@/components/onboarding/wizard/personal-info-step";
 import { PreviousEmploymentStep } from "@/components/onboarding/wizard/previous-employment-step";
 import { StatutoryInfoStep } from "@/components/onboarding/wizard/statutory-info-step";
+import { ChosenIdDialog } from "@/components/employee/chosen-id-dialog";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,14 @@ import {
   type NewEmployeeSection,
   type NewEmployeeValues,
 } from "@/lib/employee/new-employee";
+import {
+  EMPLOYEE_ID_MAX_LENGTH,
+  INVALID_EMPLOYEE_ID_MESSAGE,
+  employeeIdTakenMessage,
+  isValidEmployeeId,
+  type EmployeeIdCheck,
+  type EmployeeIdSequence,
+} from "@/lib/employee/id-sequence";
 import {
   EMPLOYEE_DOCUMENT_TYPES,
   EMPLOYEE_DOCUMENT_TYPE_LABELS,
@@ -84,6 +93,8 @@ const CREATE_FIELD_SECTIONS: Array<[string, NewEmployeeSection, string]> = [
   ["emergency_contact_relationship", "emergency", "relationship"],
   ["emergency_contact_phone", "emergency", "phone"],
 ];
+
+const EMPLOYEE_ID_ANCHOR = "section-employee-id";
 
 const SECTION_ANCHORS: Record<NewEmployeeSection, string> = {
   personal: "section-personal",
@@ -147,6 +158,14 @@ export default function NewEmployeePage() {
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
 
+  /** The next ID in the sequence; null until it loads, or if it can't be loaded. */
+  const [suggestedId, setSuggestedId] = useState<string | null>(null);
+  const [suggestionFailed, setSuggestionFailed] = useState(false);
+  /** What was typed in its place; null while the suggestion is untouched. */
+  const [typedId, setTypedId] = useState<string | null>(null);
+  const [idError, setIdError] = useState<string>();
+  const [idToConfirm, setIdToConfirm] = useState<EmployeeIdCheck | null>(null);
+
   const [failedLists, setFailedLists] = useState<string[]>([]);
   const [legalEntities, setLegalEntities] = useState<LegalEntity[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -179,6 +198,23 @@ export default function NewEmployeePage() {
         );
       }
     });
+    return () => {
+      cancelled = true;
+    };
+  }, [canCreate]);
+
+  useEffect(() => {
+    if (!canCreate) return;
+    let cancelled = false;
+    apiClient
+      .get<EmployeeIdSequence>("/employees/id-sequence")
+      .then((sequence) => {
+        if (!cancelled) setSuggestedId(sequence.next_codes[0]);
+      })
+      .catch(() => {
+        // The form still works: left empty, the ID is assigned when the employee is saved.
+        if (!cancelled) setSuggestionFailed(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -224,6 +260,12 @@ export default function NewEmployeePage() {
     document.getElementById(SECTION_ANCHORS[first])?.scrollIntoView({ behavior: "smooth" });
   }
 
+  function showIdError(message: string) {
+    setIdError(message);
+    toast({ title: "Check the employee ID", description: message, variant: "danger" });
+    document.getElementById(EMPLOYEE_ID_ANCHOR)?.scrollIntoView({ behavior: "smooth" });
+  }
+
   async function handleSubmit() {
     const clientErrors = validateNewEmployee(values);
     const bad = errorSections(clientErrors);
@@ -234,16 +276,54 @@ export default function NewEmployeePage() {
       return;
     }
 
+    // An untouched suggestion is not sent: if someone else is added first, this employee simply
+    // gets the next ID instead of an error.
+    const chosenId = typedId?.trim() ?? "";
+    if (!chosenId || chosenId === suggestedId) {
+      await createEmployee({});
+      return;
+    }
+    if (!isValidEmployeeId(chosenId)) {
+      showIdError(INVALID_EMPLOYEE_ID_MESSAGE);
+      return;
+    }
+    setSaving(true);
+    try {
+      const check = await apiClient.get<EmployeeIdCheck>(
+        `/employees/id-sequence/check?employee_code=${encodeURIComponent(chosenId)}`,
+      );
+      if (check.in_use) showIdError(employeeIdTakenMessage(chosenId));
+      else setIdToConfirm(check);
+    } catch (err) {
+      showIdError(describeApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createEmployee(chosen: { employee_code?: string; continue_from_employee_code?: boolean }) {
     setSaving(true);
     setProgress("Creating the employee…");
 
     let created: Employee;
     try {
-      created = await apiClient.post<Employee>("/employees", buildNewEmployeePayload(values));
+      created = await apiClient.post<Employee>("/employees", {
+        ...buildNewEmployeePayload(values),
+        ...chosen,
+      });
     } catch (err) {
       setSaving(false);
       setProgress(null);
+      if (err instanceof ApiError && err.code === "DUPLICATE_EMPLOYEE_CODE") {
+        showIdError(employeeIdTakenMessage(chosen.employee_code ?? "This ID"));
+        return;
+      }
       if (err instanceof ApiError && err.status === 422) {
+        const idMessage = getFieldError(err.details, "employee_code");
+        if (idMessage) {
+          showIdError(idMessage);
+          return;
+        }
         const serverErrors: NewEmployeeErrors = structuredClone(NO_ERRORS);
         for (const [field, section, key] of CREATE_FIELD_SECTIONS) {
           const message = getFieldError(err.details, field);
@@ -299,7 +379,7 @@ export default function NewEmployeePage() {
     if (failed.length === 0) {
       toast({
         title: "Employee added",
-        description: `Employee code ${created.employee_code} has been generated.`,
+        description: `Their employee ID is ${created.employee_code}.`,
         variant: "success",
       });
     } else {
@@ -348,6 +428,40 @@ export default function NewEmployeePage() {
       <ReferenceListNotice failed={failedLists} />
 
       <fieldset disabled={saving} className="space-y-6">
+        <FormSection id={EMPLOYEE_ID_ANCHOR} title="Employee ID" hasError={Boolean(idError)}>
+          <FormField
+            id="employeeId"
+            label="Employee ID"
+            error={idError}
+            description={
+              suggestedId
+                ? `${suggestedId} is the next ID in your sequence. Change it only to use a different one.`
+                : suggestionFailed
+                  ? "The next ID could not be loaded. Leave this empty and it will be assigned when you save."
+                  : "Leave this empty to use the next ID in your sequence."
+            }
+            className="sm:max-w-xs"
+          >
+            <Input
+              value={typedId ?? suggestedId ?? ""}
+              maxLength={EMPLOYEE_ID_MAX_LENGTH}
+              autoComplete="off"
+              onChange={(e) => {
+                setTypedId(e.target.value);
+                setIdError(undefined);
+              }}
+            />
+          </FormField>
+          {can("ORG.COMPANY.MANAGE") ? (
+            <Link
+              href="/app/employee-ids"
+              className="mt-2 inline-block text-xs font-medium text-primary hover:underline"
+            >
+              Change how employee IDs are numbered
+            </Link>
+          ) : null}
+        </FormSection>
+
         <FormSection
           id={SECTION_ANCHORS.personal}
           title="Personal details"
@@ -644,6 +758,16 @@ export default function NewEmployeePage() {
           </>
         ) : null}
       </fieldset>
+
+      <ChosenIdDialog
+        check={idToConfirm}
+        onCancel={() => setIdToConfirm(null)}
+        onConfirm={(continueFromIt) => {
+          const code = idToConfirm?.employee_code;
+          setIdToConfirm(null);
+          void createEmployee({ employee_code: code, continue_from_employee_code: continueFromIt });
+        }}
+      />
 
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-3 border-t border-border bg-background/95 px-1 py-3 backdrop-blur">
         {progress ? (

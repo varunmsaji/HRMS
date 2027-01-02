@@ -39,6 +39,7 @@ from hrms.modules.employee.exceptions import (
     CompensationDatesOverlapError,
     CompensationVersionRequiredError,
     DuplicateEmployeeCodeError,
+    EmployeeCodeNotSequentialError,
     EmployeeDocumentTooLargeError,
     EmployeeNotOnProbationError,
     EmployeeSeatLimitExceededError,
@@ -66,6 +67,7 @@ from hrms.modules.employee.exceptions import (
     TaxRegimeSwitchNotAllowedError,
     UnsupportedEmployeeDocumentContentError,
 )
+from hrms.modules.employee.id_sequence import EmployeeIdSequence, sequence_continuing_from
 from hrms.modules.employee.own_record import refuse_own_record_change
 from hrms.modules.employee.repository import (
     REPORTEE_TREE_MAX_DEPTH,
@@ -100,8 +102,11 @@ from hrms.modules.employee.schemas import (
     EmployeeEducationRead,
     EmployeeExperienceCreate,
     EmployeeExperienceRead,
+    EmployeeIdCheckRead,
     EmployeeIdentityRead,
     EmployeeIdentityUpdate,
+    EmployeeIdSequenceRead,
+    EmployeeIdSequenceUpdate,
     EmployeeRead,
     EmployeeUpdate,
     EmploymentCreate,
@@ -164,6 +169,14 @@ def _chained_version(expected_version: int | None) -> int:
     by an earlier revision — match the *next* row, silently stacking one user's change on top of
     another's they never saw (ABA). `None` means there was no prior row: the chain starts at 1."""
     return 1 if expected_version is None else expected_version + 2
+
+
+def _requested_sequence(body: EmployeeIdSequenceUpdate) -> EmployeeIdSequence:
+    return EmployeeIdSequence(
+        prefix=body.prefix,
+        current_number=int(body.next_number) - 1,
+        padding=len(body.next_number),
+    )
 
 
 class EmployeeService:
@@ -453,17 +466,30 @@ class EmployeeService:
         *,
         actor_user_id: UUID | None,
         employee_code_override: str | None = None,
+        chosen_employee_code: str | None = None,
+        continue_from_chosen_code: bool = False,
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> EmployeeRead:
         """`employee_code_override` exists only for internal callers (bulk import,
         `modules/employee_import/service.py`) migrating a client's existing employee IDs — it is
-        deliberately not a field on `EmployeeCreate` itself. When omitted, the `number_series`
-        allocator assigns the next free code; an admin can change it later via `update_employee`."""
+        deliberately not a field on `EmployeeCreate` itself. `chosen_employee_code` is an ID typed
+        while adding one person; `continue_from_chosen_code` also numbers later employees on from
+        it. With neither, the `number_series` allocator assigns the next free code."""
         await self._check_seat_limit(company_id)
 
         if employee_code_override is not None:
             employee_code = employee_code_override
+        elif chosen_employee_code is not None:
+            employee_code = chosen_employee_code
+            await self._claim_chosen_code(
+                company_id,
+                employee_code,
+                continue_from_it=continue_from_chosen_code,
+                actor_user_id=actor_user_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
         else:
             employee_code = await self._repo.allocate_employee_code(
                 self._session, company_id=company_id
@@ -514,7 +540,7 @@ class EmployeeService:
                 },
             )
         except IntegrityError as exc:
-            # Normally only `employee_code_override`: the allocator skips codes already in use.
+            # Normally only `employee_code_override`: the other two paths check first.
             raise DuplicateEmployeeCodeError(employee_code=employee_code) from exc
 
         read = employee_to_read(employee)
@@ -530,6 +556,136 @@ class EmployeeService:
             user_agent=user_agent,
         )
         return read
+
+    async def _claim_chosen_code(
+        self,
+        company_id: UUID,
+        employee_code: str,
+        *,
+        continue_from_it: bool,
+        actor_user_id: UUID | None,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> None:
+        series_id, current = await self._repo.lock_employee_id_sequence(
+            self._session, company_id=company_id
+        )
+        if await self._repo.employee_code_in_use(
+            self._session, company_id=company_id, employee_code=employee_code
+        ):
+            raise DuplicateEmployeeCodeError(employee_code=employee_code)
+        if not continue_from_it:
+            return
+        sequence = sequence_continuing_from(employee_code, current)
+        if sequence is None:
+            raise EmployeeCodeNotSequentialError(employee_code=employee_code)
+        await self._save_id_sequence(
+            company_id,
+            series_id,
+            before=current,
+            after=sequence,
+            actor_user_id=actor_user_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+    async def _save_id_sequence(
+        self,
+        company_id: UUID,
+        series_id: UUID,
+        *,
+        before: EmployeeIdSequence,
+        after: EmployeeIdSequence,
+        actor_user_id: UUID | None,
+        ip_address: str | None,
+        user_agent: str | None,
+    ) -> None:
+        if after == before:
+            return
+        await self._repo.save_employee_id_sequence(
+            self._session, series_id=series_id, sequence=after, now=datetime.now(UTC)
+        )
+        await self._audit.record(
+            self._session,
+            company_id=company_id,
+            actor_user_id=actor_user_id,
+            action="EMPLOYEE_ID_SEQUENCE_CHANGED",
+            entity_type="number_series",
+            entity_id=series_id,
+            before={"next_employee_id": before.code(before.current_number + 1)},
+            after={"next_employee_id": after.code(after.current_number + 1)},
+            ip=ip_address,
+            user_agent=user_agent,
+        )
+
+    async def _describe_id_sequence(
+        self, company_id: UUID, sequence: EmployeeIdSequence
+    ) -> EmployeeIdSequenceRead:
+        numbers = await self._repo.free_employee_id_numbers(
+            self._session, company_id=company_id, sequence=sequence, count=3
+        )
+        return EmployeeIdSequenceRead(
+            prefix=sequence.prefix,
+            next_number=sequence.digits(numbers[0]),
+            next_codes=[sequence.code(number) for number in numbers],
+        )
+
+    async def get_id_sequence(self, company_id: UUID) -> EmployeeIdSequenceRead:
+        sequence = await self._repo.get_employee_id_sequence(self._session, company_id=company_id)
+        return await self._describe_id_sequence(company_id, sequence)
+
+    async def preview_id_sequence(
+        self, company_id: UUID, body: EmployeeIdSequenceUpdate
+    ) -> EmployeeIdSequenceRead:
+        return await self._describe_id_sequence(company_id, _requested_sequence(body))
+
+    @logged_operation("employees.id_sequence.update")
+    async def update_id_sequence(
+        self,
+        company_id: UUID,
+        body: EmployeeIdSequenceUpdate,
+        *,
+        actor_user_id: UUID | None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> EmployeeIdSequenceRead:
+        """Numbers employees added from now on. Nobody's existing ID changes."""
+        series_id, current = await self._repo.lock_employee_id_sequence(
+            self._session, company_id=company_id
+        )
+        sequence = _requested_sequence(body)
+        await self._save_id_sequence(
+            company_id,
+            series_id,
+            before=current,
+            after=sequence,
+            actor_user_id=actor_user_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        return await self._describe_id_sequence(company_id, sequence)
+
+    async def check_employee_id(self, company_id: UUID, employee_code: str) -> EmployeeIdCheckRead:
+        """What giving a new employee this ID would mean for the people added after them."""
+
+        async def next_code(sequence: EmployeeIdSequence) -> str:
+            # Two, because the first can be `employee_code` itself.
+            numbers = await self._repo.free_employee_id_numbers(
+                self._session, company_id=company_id, sequence=sequence, count=2
+            )
+            codes = [sequence.code(number) for number in numbers]
+            return next(code for code in codes if code.upper() != employee_code.upper())
+
+        current = await self._repo.get_employee_id_sequence(self._session, company_id=company_id)
+        continued = sequence_continuing_from(employee_code, current)
+        return EmployeeIdCheckRead(
+            employee_code=employee_code,
+            in_use=await self._repo.employee_code_in_use(
+                self._session, company_id=company_id, employee_code=employee_code
+            ),
+            next_code=await next_code(current),
+            next_code_if_continued=await next_code(continued) if continued else None,
+        )
 
     async def list_employees(
         self,

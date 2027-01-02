@@ -15,13 +15,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, describeApiError } from "@/lib/api/errors";
+import {
+  EMPLOYEE_ID_MAX_LENGTH,
+  INVALID_EMPLOYEE_ID_MESSAGE,
+  employeeIdTakenMessage,
+  isValidEmployeeId,
+} from "@/lib/employee/id-sequence";
 import type { Employee } from "@/lib/employee/types";
-
-const MAX_LENGTH = 30;
-/** Mirrors the API's `EmployeeCode`. */
-const VALID_CODE = /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/;
-const INVALID_MESSAGE =
-  "Start with a letter or number. You can use letters, numbers, spaces and - _ . /";
 
 interface ChangeEmployeeIdDialogProps {
   employee: Employee;
@@ -73,8 +73,8 @@ function ChangeEmployeeIdForm({
       setError("Employee ID is required.");
       return;
     }
-    if (!VALID_CODE.test(code)) {
-      setError(INVALID_MESSAGE);
+    if (!isValidEmployeeId(code)) {
+      setError(INVALID_EMPLOYEE_ID_MESSAGE);
       return;
     }
     setSaving(true);
@@ -88,13 +88,13 @@ function ChangeEmployeeIdForm({
       onSaved(updated);
     } catch (err) {
       if (err instanceof ApiError && err.code === "DUPLICATE_EMPLOYEE_CODE") {
-        setError(`${code} is already used by another employee, or was used by a deleted one.`);
+        setError(employeeIdTakenMessage(code));
       } else if (err instanceof ApiError && err.code === "STALE_RESOURCE") {
         setError("This employee record was changed by someone else. Reload the page and try again.");
       } else if (err instanceof ApiError && err.status === 403) {
         setError("You don't have permission to change this employee's ID.");
       } else if (err instanceof ApiError && err.status === 422) {
-        setError(INVALID_MESSAGE);
+        setError(INVALID_EMPLOYEE_ID_MESSAGE);
       } else {
         setError(describeApiError(err));
       }
@@ -115,7 +115,7 @@ function ChangeEmployeeIdForm({
       <FormField id={fieldId} label="Employee ID" required error={error}>
         <Input
           value={value}
-          maxLength={MAX_LENGTH}
+          maxLength={EMPLOYEE_ID_MAX_LENGTH}
           autoComplete="off"
           disabled={saving}
           onChange={(event) => {

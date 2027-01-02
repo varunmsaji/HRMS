@@ -6,6 +6,7 @@ export const SETTINGS_ITEM_DESCRIPTIONS: Record<string, string> = {
   "/app/departments": "Teams and reporting structure",
   "/app/designations": "Job titles across the company",
   "/app/grades": "Levels and pay bands",
+  "/app/employee-ids": "The prefix and number new employees get",
   "/app/shifts": "Working hours and shift timings",
   "/app/attendance-periods": "Open and lock attendance months",
   "/app/attendance-geofences": "Approved workplaces for location checks",

@@ -104,8 +104,9 @@ from hrms.modules.employee.schemas import (
     CompensationCreate,
     CompensationRead,
     DirectReportRead,
+    EmployeeCode,
     EmployeeConfirmInput,
-    EmployeeCreate,
+    EmployeeCreateRequest,
     EmployeeDependentCreate,
     EmployeeDependentRead,
     EmployeeDocumentRead,
@@ -115,8 +116,13 @@ from hrms.modules.employee.schemas import (
     EmployeeEducationRead,
     EmployeeExperienceCreate,
     EmployeeExperienceRead,
+    EmployeeIdCheckRead,
     EmployeeIdentityRead,
     EmployeeIdentityUpdate,
+    EmployeeIdNumber,
+    EmployeeIdPrefix,
+    EmployeeIdSequenceRead,
+    EmployeeIdSequenceUpdate,
     EmployeeRead,
     EmployeeUpdate,
     EmploymentCreate,
@@ -141,6 +147,7 @@ from hrms.modules.employee.service import (
 )
 from hrms.modules.identity.permissions import EMPLOYEE_VIEW
 from hrms.modules.identity.schemas import build_meta
+from hrms.modules.organisation.permissions import ORG_COMPANY_MANAGE
 from hrms.shared.if_match import parse_if_match
 from hrms.shared.pagination import (
     DataEnvelope,
@@ -210,7 +217,7 @@ async def list_employees(
 
 @router.post("/employees", status_code=status.HTTP_201_CREATED)
 async def create_employee(
-    body: EmployeeCreate,
+    body: EmployeeCreateRequest,
     request: Request,
     response: Response,
     tenant: Annotated[TenantContext, Depends(get_tenant_context)],
@@ -237,6 +244,8 @@ async def create_employee(
             tenant.company_id,
             body,
             actor_user_id=tenant.user_id,
+            chosen_employee_code=body.employee_code,
+            continue_from_chosen_code=body.continue_from_employee_code,
             ip_address=request.client.host if request.client else None,
             user_agent=request.headers.get("User-Agent"),
         )
@@ -257,6 +266,76 @@ async def create_employee(
     )
     mark_replay(response, result.replayed, result.status_code)
     return DataEnvelope(data=result.data, meta=build_meta(current_request_id() or "unknown"))
+
+
+async def _require_id_sequence_reader(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    rbac: Annotated[RbacService, Depends(get_rbac_service)],
+) -> None:
+    """Whoever sets the numbering, and whoever adds the people it numbers."""
+    for code in (ORG_COMPANY_MANAGE, EMPLOYEE_CREATE):
+        scope = await rbac.resolve_data_scope(user.user_id, user.company_id, code)
+        if scope.levels:
+            return
+    raise PermissionDeniedError(
+        f"Permission {ORG_COMPANY_MANAGE} is required", code="PERMISSION_DENIED"
+    )
+
+
+# These come before `/employees/{employee_id}`, which would otherwise read the path as an id.
+@router.get("/employees/id-sequence", status_code=status.HTTP_200_OK)
+async def get_employee_id_sequence(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _reader: Annotated[None, Depends(_require_id_sequence_reader)],
+    service: Annotated[EmployeeService, Depends(get_employee_service)],
+) -> DataEnvelope[EmployeeIdSequenceRead]:
+    data = await service.get_id_sequence(tenant.company_id)
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
+
+
+@router.put("/employees/id-sequence", status_code=status.HTTP_200_OK)
+async def update_employee_id_sequence(
+    body: EmployeeIdSequenceUpdate,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _scope: Annotated[DataScope, Depends(require_permission(ORG_COMPANY_MANAGE))],
+    service: Annotated[EmployeeService, Depends(get_employee_service)],
+) -> DataEnvelope[EmployeeIdSequenceRead]:
+    data = await service.update_id_sequence(
+        tenant.company_id,
+        body,
+        actor_user_id=tenant.user_id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+    )
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
+
+
+@router.get("/employees/id-sequence/preview", status_code=status.HTTP_200_OK)
+async def preview_employee_id_sequence(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _reader: Annotated[None, Depends(_require_id_sequence_reader)],
+    service: Annotated[EmployeeService, Depends(get_employee_service)],
+    next_number: Annotated[EmployeeIdNumber, Query()],
+    prefix: Annotated[EmployeeIdPrefix, Query()] = "",
+) -> DataEnvelope[EmployeeIdSequenceRead]:
+    """The IDs this numbering would give out. Saves nothing."""
+    data = await service.preview_id_sequence(
+        tenant.company_id, EmployeeIdSequenceUpdate(prefix=prefix, next_number=next_number)
+    )
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
+
+
+@router.get("/employees/id-sequence/check", status_code=status.HTTP_200_OK)
+async def check_employee_id(
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+    _reader: Annotated[None, Depends(_require_id_sequence_reader)],
+    service: Annotated[EmployeeService, Depends(get_employee_service)],
+    employee_code: Annotated[EmployeeCode, Query()],
+) -> DataEnvelope[EmployeeIdCheckRead]:
+    """Whether an ID is free for a new employee, and which ID the one after them would get."""
+    data = await service.check_employee_id(tenant.company_id, employee_code)
+    return DataEnvelope(data=data, meta=build_meta(current_request_id() or "unknown"))
 
 
 @router.get("/employees/{employee_id}", status_code=status.HTTP_200_OK)

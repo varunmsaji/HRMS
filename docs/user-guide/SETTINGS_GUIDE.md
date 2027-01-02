@@ -15,6 +15,7 @@ What each setting is, what every option does, and how to use it, in plain Englis
   - [Departments](#departments)
   - [Designations](#designations)
   - [Grades](#grades)
+  - [Employee IDs](#employee-ids)
 - **When people work**
   - [Shifts](#shifts)
   - [Work Calendars](#work-calendars)
@@ -284,6 +285,31 @@ Every field except the name is optional.
 - The grade code is generated and cannot be duplicated.
 - At present the pay range, notice, probation and approval limit are recorded for reference. Other parts of the system do not yet enforce them, so they will not block a salary outside the range.
 - Grades can be the scope of a policy assignment, for example one leave policy for managers and another for trainees.
+
+<a id="employee-ids"></a>
+## Employee IDs
+
+How new employees are numbered: a prefix followed by a number that goes up by one each time.
+
+**When to use it:** Set it before you add your first employee, or after importing people who already have IDs, so that new employees carry on from the last one.
+
+### The format
+
+- **Prefix:** What every new ID starts with, such as SS-. Up to 10 characters, and it can be left empty.
+- **Next number:** The number the next employee gets. Leading zeros are kept: 0101 gives SS-0101, then SS-0102.
+
+### Choosing an ID while adding an employee
+
+- **Use for this employee only:** The sequence stays where it was, so the next employee gets the ID this one would have had.
+- **Continue from this ID:** Employees added later are numbered on from the ID you typed. It needs a number at the end.
+
+**Example:** The next ID is SS-0046 and you add a director as CEO-01. Used for that employee only, the next person is SS-0046. Continued from, the next person is CEO-02.
+
+**Good to know**
+
+- Changing the format never changes anyone's existing ID.
+- IDs that are already in use are skipped.
+- Importing employees with their own IDs does not move the sequence. Set the next number here afterwards.
 
 # When people work
 

@@ -228,7 +228,11 @@
 | GET | `/employees/directory/summary` | `get_directory_summary` (157) | perm | `EMPLOYEE.VIEW_ALL` | — | `DataEnvelope[DirectorySummary]` | 200_OK |
 | GET | `/employees/directory/rows` | `get_directory_rows` (169) | perm | `EMPLOYEE.VIEW_ALL` | — | `ListEnvelope[DirectoryRow]` | 200_OK |
 | GET | `/employees` | `list_employees` (185) | perm | `EMPLOYEE.VIEW_ALL` | — | `ListEnvelope[EmployeeRead]` | 200_OK |
-| POST | `/employees` | `create_employee` (210) | perm | `EMPLOYEE.CREATE` | `EmployeeCreate` | `DataEnvelope[EmployeeRead]` | 201_CREATED |
+| POST | `/employees` | `create_employee` (210) | perm | `EMPLOYEE.CREATE` | `EmployeeCreateRequest` | `DataEnvelope[EmployeeRead]` | 201_CREATED |
+| GET | `/employees/id-sequence` | `get_employee_id_sequence` | perm | `ORG.COMPANY.MANAGE` or `EMPLOYEE.CREATE` | — | `DataEnvelope[EmployeeIdSequenceRead]` | 200_OK |
+| PUT | `/employees/id-sequence` | `update_employee_id_sequence` | perm | `ORG.COMPANY.MANAGE` | `EmployeeIdSequenceUpdate` | `DataEnvelope[EmployeeIdSequenceRead]` | 200_OK |
+| GET | `/employees/id-sequence/preview` | `preview_employee_id_sequence` | perm | `ORG.COMPANY.MANAGE` or `EMPLOYEE.CREATE` | — | `DataEnvelope[EmployeeIdSequenceRead]` | 200_OK |
+| GET | `/employees/id-sequence/check` | `check_employee_id` | perm | `ORG.COMPANY.MANAGE` or `EMPLOYEE.CREATE` | — | `DataEnvelope[EmployeeIdCheckRead]` | 200_OK |
 | GET | `/employees/{employee_id}` | `get_employee` (261) | perm | `EMPLOYEE.VIEW` | — | `DataEnvelope[EmployeeRead]` | 200_OK |
 | PATCH | `/employees/{employee_id}` | `update_employee` (275) | perm | `EMPLOYEE.UPDATE` | `EmployeeUpdate` | `DataEnvelope[EmployeeRead]` | 200_OK |
 | DELETE | `/employees/{employee_id}` | `deactivate_employee` (300) | perm | `EMPLOYEE.DEACTIVATE` | — | `DataEnvelope[EmployeeRead]` | 200_OK |

@@ -9,6 +9,7 @@ subclass the shared `core.errors.base` hierarchy.
 from typing import Any
 
 from hrms.core.errors.base import ConflictError, ValidationError
+from hrms.modules.employee.id_sequence import MAX_NUMBER_DIGITS, MAX_PREFIX_LENGTH
 
 
 class StaleResourceError(ConflictError):
@@ -567,8 +568,8 @@ class BankVersionRequiredError(ValidationError):
 
 
 class DuplicateEmployeeCodeError(ConflictError):
-    """The requested `employee_code` already belongs to someone in the company: an admin changing
-    an employee's code (`EmployeeService.update_employee`), or a bulk-import row that carries one.
+    """The requested `employee_code` already belongs to someone in the company: one chosen while
+    adding an employee or changing theirs, or a bulk-import row that carries one.
     Codes the `number_series` allocator assigns skip those already in use."""
 
     code = "DUPLICATE_EMPLOYEE_CODE"
@@ -581,6 +582,28 @@ class DuplicateEmployeeCodeError(ConflictError):
                 {
                     "field": "employee_code",
                     "code": "DUPLICATE_EMPLOYEE_CODE",
+                    "message": message,
+                }
+            ],
+        )
+
+
+class EmployeeCodeNotSequentialError(ValidationError):
+    """`continue_from_employee_code` was asked for with an ID there is no next number after."""
+
+    code = "EMPLOYEE_CODE_NOT_SEQUENTIAL"
+
+    def __init__(self, *, employee_code: str) -> None:
+        message = (
+            f"New IDs cannot continue from '{employee_code}'. It must end in a number of up to "
+            f"{MAX_NUMBER_DIGITS} digits, with at most {MAX_PREFIX_LENGTH} characters before it"
+        )
+        super().__init__(
+            message,
+            details=[
+                {
+                    "field": "employee_code",
+                    "code": "EMPLOYEE_CODE_NOT_SEQUENTIAL",
                     "message": message,
                 }
             ],

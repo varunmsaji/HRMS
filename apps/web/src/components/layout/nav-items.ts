@@ -20,6 +20,7 @@ import {
   FileClock,
   FileText,
   GitMerge,
+  Hash,
   History,
   Landmark,
   Layers,
@@ -191,11 +192,12 @@ export const SETTINGS_MODULES: SettingsModule[] = [
       },
       {
         label: "People structure",
-        description: "Departments, job titles and pay levels.",
+        description: "Departments, job titles, pay levels and how employees are numbered.",
         items: [
           { href: "/app/departments", label: "Departments", icon: Network },
           { href: "/app/designations", label: "Designations", icon: Briefcase },
           { href: "/app/grades", label: "Grades", icon: Layers },
+          { href: "/app/employee-ids", label: "Employee IDs", icon: Hash },
         ],
       },
     ],

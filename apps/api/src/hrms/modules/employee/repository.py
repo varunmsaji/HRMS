@@ -11,6 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from hrms.core.db.models.identity import UserCompany
+from hrms.modules.employee.id_sequence import (
+    DEFAULT_PADDING,
+    DEFAULT_PREFIX,
+    DEFAULT_SEPARATOR,
+    DEFAULT_SEQUENCE,
+    EmployeeIdSequence,
+)
 from hrms.modules.employee.models import (
     Employee,
     EmployeeAssignment,
@@ -22,6 +29,7 @@ from hrms.modules.employee.models import (
     EmployeeExperience,
     EmployeeStatutory,
     Employment,
+    NumberSeries,
 )
 
 #: `REPORTEE_TREE` recursion depth cap — `docs/product/19_RBAC_and_Permission_Matrix.md §5`'s
@@ -284,19 +292,7 @@ class EmployeeRepository:
         Numbers already in use are skipped: an admin or an import may have given someone a code
         the series has not reached yet. Failing on it instead would roll the counter back too, so
         every later create would hit the same number."""
-        await session.execute(
-            text(
-                """
-                INSERT INTO number_series
-                    (id, company_id, entity_type, prefix, separator, current_number, padding,
-                     reset_rule, created_at, updated_at)
-                VALUES
-                    (:id, :company_id, 'EMPLOYEE_CODE', 'EMP', '-', 0, 4, 'NEVER', now(), now())
-                ON CONFLICT (company_id, entity_type) DO NOTHING
-                """
-            ),
-            {"id": str(uuid4()), "company_id": str(company_id)},
-        )
+        await self._ensure_employee_id_sequence(session, company_id=company_id)
         while True:
             result = await session.execute(
                 text(
@@ -315,6 +311,101 @@ class EmployeeRepository:
                 session, company_id=company_id, employee_code=code
             ):
                 return code
+
+    async def _ensure_employee_id_sequence(
+        self, session: AsyncSession, *, company_id: UUID
+    ) -> None:
+        await session.execute(
+            text(
+                """
+                INSERT INTO number_series
+                    (id, company_id, entity_type, prefix, separator, current_number, padding,
+                     reset_rule, created_at, updated_at)
+                VALUES
+                    (:id, :company_id, 'EMPLOYEE_CODE', :prefix, :separator, 0, :padding,
+                     'NEVER', now(), now())
+                ON CONFLICT (company_id, entity_type) DO NOTHING
+                """
+            ),
+            {
+                "id": str(uuid4()),
+                "company_id": str(company_id),
+                "prefix": DEFAULT_PREFIX,
+                "separator": DEFAULT_SEPARATOR,
+                "padding": DEFAULT_PADDING,
+            },
+        )
+
+    async def get_employee_id_sequence(
+        self, session: AsyncSession, *, company_id: UUID
+    ) -> EmployeeIdSequence:
+        """Read-only: a company that has not created anyone yet gets the default, unsaved."""
+        stmt = select(
+            NumberSeries.prefix,
+            NumberSeries.separator,
+            NumberSeries.current_number,
+            NumberSeries.padding,
+        ).where(NumberSeries.company_id == company_id, NumberSeries.entity_type == "EMPLOYEE_CODE")
+        row = (await session.execute(stmt)).one_or_none()
+        if row is None:
+            return DEFAULT_SEQUENCE
+        return EmployeeIdSequence(
+            prefix=f"{row.prefix}{row.separator}",
+            current_number=row.current_number,
+            padding=row.padding,
+        )
+
+    async def lock_employee_id_sequence(
+        self, session: AsyncSession, *, company_id: UUID
+    ) -> tuple[UUID, EmployeeIdSequence]:
+        """Holds the row `allocate_employee_code` updates until the transaction ends, so nobody
+        is given an ID while a chosen one is being checked and written."""
+        await self._ensure_employee_id_sequence(session, company_id=company_id)
+        stmt = (
+            select(NumberSeries.id)
+            .where(
+                NumberSeries.company_id == company_id, NumberSeries.entity_type == "EMPLOYEE_CODE"
+            )
+            .with_for_update()
+        )
+        series_id = (await session.execute(stmt)).scalar_one()
+        return series_id, await self.get_employee_id_sequence(session, company_id=company_id)
+
+    async def save_employee_id_sequence(
+        self, session: AsyncSession, *, series_id: UUID, sequence: EmployeeIdSequence, now: datetime
+    ) -> None:
+        await session.execute(
+            update(NumberSeries)
+            .where(NumberSeries.id == series_id)
+            .values(
+                prefix=sequence.prefix,
+                separator="",
+                current_number=sequence.current_number,
+                padding=sequence.padding,
+                updated_at=now,
+            )
+        )
+
+    async def free_employee_id_numbers(
+        self, session: AsyncSession, *, company_id: UUID, sequence: EmployeeIdSequence, count: int
+    ) -> list[int]:
+        """The next `count` numbers `allocate_employee_code` would give out, skipping IDs in use
+        by the same rule as `employee_code_in_use`. Takes nothing from the sequence."""
+        batch_size = 200
+        free: list[int] = []
+        start = sequence.current_number + 1
+        while len(free) < count:
+            numbers = {
+                sequence.code(number).upper(): number for number in range(start, start + batch_size)
+            }
+            stmt = select(func.upper(Employee.employee_code)).where(
+                Employee.company_id == company_id,
+                func.upper(Employee.employee_code).in_(list(numbers)),
+            )
+            taken = set((await session.execute(stmt)).scalars().all())
+            free.extend(number for code, number in numbers.items() if code not in taken)
+            start += batch_size
+        return free[:count]
 
 
 class EmploymentRepository:

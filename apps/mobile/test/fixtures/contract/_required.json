@@ -869,6 +869,9 @@
  "employee.EmployeeCreate": [
   "first_name"
  ],
+ "employee.EmployeeCreateRequest": [
+  "first_name"
+ ],
  "employee.EmployeeDependentCreate": [
   "full_name",
   "relationship"
@@ -962,6 +965,21 @@
   "to_date",
   "updated_at",
   "version"
+ ],
+ "employee.EmployeeIdCheckRead": [
+  "employee_code",
+  "in_use",
+  "next_code",
+  "next_code_if_continued"
+ ],
+ "employee.EmployeeIdSequenceRead": [
+  "next_codes",
+  "next_number",
+  "prefix"
+ ],
+ "employee.EmployeeIdSequenceUpdate": [
+  "next_number",
+  "prefix"
  ],
  "employee.EmployeeIdentityRead": [
   "aadhaar_number",

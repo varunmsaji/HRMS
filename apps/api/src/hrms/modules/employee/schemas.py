@@ -1,8 +1,9 @@
 """Pydantic request/response schemas for the employee module — E-01 (identity foundation) only.
 
 Fields deliberately excluded from `EmployeeCreate`/`EmployeeUpdate`, and why:
-- `employee_code`: excluded from `EmployeeCreate` only. The `number_series` allocator assigns it;
-  an admin can change it afterwards through `EmployeeUpdate`.
+- `employee_code`: excluded from `EmployeeCreate` only, which onboarding fills from what the
+  candidate entered. `POST /employees` takes `EmployeeCreateRequest`, where it is optional; left
+  out, the `number_series` allocator assigns it.
 - `status`: system-managed via lifecycle actions (FR-EMP-014); no transition exists in this
   slice, so it is set once at creation (`PRE_JOINING`) and never exposed as writable.
 - `display_name`: derived, not directly editable.
@@ -17,7 +18,7 @@ Fields deliberately excluded from `EmployeeCreate`/`EmployeeUpdate`, and why:
 import json
 import re
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -32,6 +33,7 @@ from pydantic import (
 )
 
 from hrms.core.audit.redact import SENSITIVE_FIELD_MASKS, mask_sensitive
+from hrms.modules.employee.id_sequence import MAX_NUMBER_DIGITS, MAX_PREFIX_LENGTH
 from hrms.shared.limits import MAX_CUSTOM_FIELDS_BYTES, MAX_MONEY_MINOR
 
 if TYPE_CHECKING:
@@ -176,6 +178,54 @@ class EmployeeCreate(_EmployeeFieldRules):
     emergency_contact_phone: Mobile | None = None
     photo_url: str | None = None
     custom_fields: dict[str, Any] | None = None
+
+
+class EmployeeCreateRequest(EmployeeCreate):
+    """`POST /employees`: an employee, and optionally the ID to give them."""
+
+    employee_code: EmployeeCode | None = None
+    #: Number everyone added later on from `employee_code`, instead of using it just this once.
+    continue_from_employee_code: bool = False
+
+    @model_validator(mode="after")
+    def _continue_needs_a_code(self) -> Self:
+        if self.continue_from_employee_code and self.employee_code is None:
+            raise ValueError("continue_from_employee_code needs an employee_code")
+        return self
+
+
+#: May be empty: some companies number people 1001, 1002, ...
+EmployeeIdPrefix = Annotated[
+    str,
+    StringConstraints(max_length=MAX_PREFIX_LENGTH, pattern=r"^([A-Za-z0-9][A-Za-z0-9 ._/\-]*)?$"),
+]
+#: Text, because its leading zeros say how many digits to use.
+EmployeeIdNumber = Annotated[
+    str, StringConstraints(max_length=MAX_NUMBER_DIGITS, pattern=r"^[0-9]+$")
+]
+
+
+class EmployeeIdSequenceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prefix: EmployeeIdPrefix
+    next_number: EmployeeIdNumber
+
+
+class EmployeeIdSequenceRead(BaseModel):
+    prefix: str
+    next_number: str
+    #: The IDs the next few employees will get. IDs already in use are skipped.
+    next_codes: list[str]
+
+
+class EmployeeIdCheckRead(BaseModel):
+    employee_code: str
+    in_use: bool
+    #: What the following employee gets if this ID is used for one person only.
+    next_code: str
+    #: What they get if the sequence continues from this ID; null when it cannot.
+    next_code_if_continued: str | None
 
 
 class EmployeeUpdate(_EmployeeFieldRules):
