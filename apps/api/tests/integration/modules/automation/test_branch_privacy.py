@@ -16,7 +16,7 @@ administrator keeps full access.
 """
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -39,7 +39,9 @@ RESTRICTED = "AUTOMATION_DETAILS_RESTRICTED"
 UNKNOWN_ID = "00000000-0000-0000-0000-00000000dead"
 
 
-async def _seed(admin: AsyncEngine, w: s.World, people: int = 6) -> list[str]:
+async def _seed(
+    admin: AsyncEngine, w: s.World, people: int = 6, *, probation_end: date | None = None
+) -> list[str]:
     """Probation employees (more than five, so a suppression floor could not hide the count) and
     one executed day of history."""
     names = []
@@ -51,7 +53,7 @@ async def _seed(admin: AsyncEngine, w: s.World, people: int = 6) -> list[str]:
             w,
             name,
             status="PROBATION",
-            probation_end=s.TODAY + timedelta(days=2),
+            probation_end=probation_end or s.TODAY + timedelta(days=2),
             manager_id=w.manager_id,
         )
     await s.add_rule(admin, w, "PROBATION_ENDING")
@@ -120,7 +122,8 @@ async def test_previews_are_refused_whatever_the_template_or_parameters(
     app_as_runtime_role: Any,
 ) -> None:
     w = worlds[0]
-    await _seed(admin_engine, w)
+    # A preview looks ahead from the real date, not from the fixed `s.TODAY`.
+    await _seed(admin_engine, w, probation_end=date.today() + timedelta(days=2))
     hr = await s.hr_admin_user(admin_engine, w, **WHO[who])
     async with app_as_runtime_role():
         responses = [

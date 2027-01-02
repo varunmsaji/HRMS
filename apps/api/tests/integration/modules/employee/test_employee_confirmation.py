@@ -216,16 +216,23 @@ async def test_rehire_for_confirmed_employee_does_not_reset_to_probation(
             legal_entity_id=legal_entity["id"],
             joining_date="2027-01-01",
         )
-        confirmed = await _get_employee(client, headers, employee["id"])
-        await client.post(
+        on_probation = await _get_employee(client, headers, employee["id"])
+        confirmed = await client.post(
             f"/v1/employees/{employee['id']}/confirm",
-            headers={**headers, "If-Match": str(confirmed["version"])},
+            headers={**headers, "If-Match": str(on_probation["version"])},
             json={},
         )
+        assert confirmed.status_code == 200, confirmed.text
 
+        # Once the joining date has passed, confirming also records the end of probation on the
+        # employment, which changes its version.
+        employments = await client.get(
+            f"/v1/employees/{employee['id']}/employments", headers=headers
+        )
+        (current,) = employments.json()["data"]
         terminated = await client.post(
             f"/v1/employees/{employee['id']}/employments/{first_employment['id']}/terminate",
-            headers={**headers, "If-Match": str(first_employment["version"])},
+            headers={**headers, "If-Match": str(current["version"])},
             json={"last_working_day": "2027-06-01"},
         )
         assert terminated.status_code == 200, terminated.text

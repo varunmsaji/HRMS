@@ -37,7 +37,7 @@ _PUBLIC = {("GET", "/companies/registration-config"), ("POST", "/companies/regis
 _IMPERATIVE = {
     ("POST", "/employees/{employee_id}/assignments"): {"EMPLOYEE.PROMOTE", "EMPLOYEE.TRANSFER"},
 }
-#: Read-only routes opened by either of two codes (`organisation/access.py`). Same meaning as
+#: Read-only routes opened by either of two codes (mostly `organisation/access.py`). Same meaning as
 #: `_IMPERATIVE`; `test_either_code_opens_the_shared_reads` fires every code at every one.
 _EITHER_CODE = {
     ("GET", "/legal-entities"): {"ORG.LEGAL_ENTITY.MANAGE", "EMPLOYEE.VIEW_ALL"},
@@ -48,6 +48,15 @@ _EITHER_CODE = {
     ("GET", "/shifts"): {"ORG.SHIFT.MANAGE", "EMPLOYEE.VIEW_ALL"},
     ("GET", "/dashboards/company"): {"DASHBOARD.COMPANY.VIEW", "EMPLOYEE.CREATE"},
     ("GET", "/dashboards/company/insights"): {"DASHBOARD.COMPANY.VIEW", "EMPLOYEE.CREATE"},
+    # `_require_id_sequence_reader` in employee/router.py: who sets the numbering, or adds people.
+    ("GET", "/employees/id-sequence"): {"ORG.COMPANY.MANAGE", "EMPLOYEE.CREATE"},
+    ("GET", "/employees/id-sequence/preview"): {"ORG.COMPANY.MANAGE", "EMPLOYEE.CREATE"},
+    ("GET", "/employees/id-sequence/check"): {"ORG.COMPANY.MANAGE", "EMPLOYEE.CREATE"},
+}
+#: What these routes need before they can answer 200.
+_QUERY = {
+    "/employees/id-sequence/preview": "?next_number=0001",
+    "/employees/id-sequence/check": "?employee_code=SS-0001",
 }
 
 
@@ -68,7 +77,7 @@ class RouteInfo:
             start = out.index("{")
             end = out.index("}")
             out = out[:start] + str(uuid4()) + out[end + 1 :]
-        return "/v1" + out
+        return "/v1" + out + _QUERY.get(self.path, "")
 
 
 def _walk(dependant, acc: list) -> list:
